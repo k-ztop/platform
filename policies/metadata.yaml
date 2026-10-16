@@ -1,0 +1,8 @@
+# 구성요소 메타데이터 (프로젝트운영구조 v0.3 4절). 형식: docs/development/metadata.md
+name: ztop-policies
+title: 기본 정책·Trust Algorithm 규칙
+title_en: Default policies
+kind: config
+maturity: development  # development | alpha | beta | stable
+wave: 1  # 차년도 (1 = 2026)
+owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게
