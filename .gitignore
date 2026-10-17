@@ -1,0 +1,7 @@
+# Build output
+/runtime/ops/ztopctl
+/.build/
+# Local-only (never commit credentials or rendered secrets)
+_local/
+*.auth.json
+.DS_Store
