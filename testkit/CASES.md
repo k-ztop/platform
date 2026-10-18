@@ -107,6 +107,10 @@
 | T-SSF-07 | pip | aud 불일치 SET 거부 (invalid_audience) | F4 SET 검증 | |
 | T-SSF-08 | pip | risk-level-change 수신 → F2 risk.score 갱신 (HIGH = 90, ttl 포함) | CAEP 1.0 risk-level-change | |
 | T-SSF-09 | pip | device-compliance-change 수신 → F2 device.posture.compliance 갱신 | CAEP 1.0 device-compliance-change | |
+| T-SSF-10 | pip | SET 형식 위반 거부: typ이 secevent+jwt가 아님 | RFC 8417 2.3, 재검증 4-4 | |
+| T-SSF-11 | pip | SET 형식 위반 거부: sub_id 없음, sub 클레임 있음 | SSF 1.0, 재검증 4-4 | |
+| T-SSF-12 | pip | SET 형식 위반 거부: 이벤트가 둘 | CAEP 1.0, 재검증 4-4 | |
+| T-SSF-13 | pip | RISC credential-compromise 수신 (202) | RISC 1.0, 재검증 4-12 RR-6b | |
 | T-TOK-01 | pdp | 허용 결정에만 결정 토큰을 붙임 | | 예 |
 | T-TOK-02 | pdp | 테넌트 JWKS: 비대칭 키만, 허용 알고리즘만 | | |
 | T-TOK-03 | pdp | 결정 토큰 서명·클레임·만료(exp-iat=ttl)·decision_id 일치 | | 예 |

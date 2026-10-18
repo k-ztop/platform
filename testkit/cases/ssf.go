@@ -135,6 +135,37 @@ func ssfCases() []kit.Case {
 				c := e.set(func(c map[string]any) { c["aud"] = strings.Replace(e.aud, "://", "://other-", 1) })
 				expectRejected(t, push(t, e.signer.Sign(c, map[string]any{"typ": "secevent+jwt"})), "invalid_audience")
 			}},
+		{ID: "T-SSF-10", Title: "SET 형식 위반 거부: typ이 secevent+jwt가 아님", Target: pip,
+			Refs: []string{"UT-01", "RFC 8417 2.3", "재검증 4-4", "RT-12"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				expectRejected(t, push(t, e.signer.Sign(e.set(nil), map[string]any{"typ": "JWT"})), "invalid_request")
+			}},
+		{ID: "T-SSF-11", Title: "SET 형식 위반 거부: sub_id 없음, sub 클레임 있음", Target: pip,
+			Refs: []string{"UT-01", "SSF 1.0", "재검증 4-4", "RT-12"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				noSubID := e.set(func(c map[string]any) { delete(c, "sub_id") })
+				expectRejected(t, push(t, e.signer.Sign(noSubID, map[string]any{"typ": "secevent+jwt"})), "invalid_request")
+				withSub := e.set(func(c map[string]any) { c["sub"] = "u-1" })
+				expectRejected(t, push(t, e.signer.Sign(withSub, map[string]any{"typ": "secevent+jwt"})), "invalid_request")
+			}},
+		{ID: "T-SSF-12", Title: "SET 형식 위반 거부: 이벤트가 둘", Target: pip,
+			Refs: []string{"UT-01", "CAEP 1.0", "재검증 4-4", "RT-12"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				two := e.set(func(c map[string]any) {
+					c["events"].(map[string]any)["https://schemas.openid.net/secevent/caep/event-type/credential-change"] =
+						map[string]any{"event_timestamp": time.Now().Unix(), "credential_type": "password", "change_type": "update"}
+				})
+				expectRejected(t, push(t, e.signer.Sign(two, map[string]any{"typ": "secevent+jwt"})), "invalid_request")
+			}},
+		{ID: "T-SSF-13", Title: "RISC credential-compromise 수신 (202)", Target: pip,
+			Refs: []string{"UT-01", "RISC 1.0", "재검증 4-12", "정책모델 v0.2 RR-6b", "RT-12"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				c := e.set(func(c map[string]any) {
+					c["events"] = map[string]any{"https://schemas.openid.net/secevent/risc/event-type/credential-compromise": map[string]any{
+						"event_timestamp": time.Now().Unix(), "credential_type": "password"}}
+				})
+				t.ExpectStatus(push(t, e.signer.Sign(c, map[string]any{"typ": "secevent+jwt"})), 202)
+			}},
 		{ID: "T-SSF-08", Title: "risk-level-change 수신 → F2 risk.score 갱신 (HIGH = 90, ttl 포함)", Target: pip,
 			Refs: []string{"KF-PIP-13", "KR-17", "CAEP 1.0 risk-level-change"}, Run: func(t *kit.T) {
 				e := ssfSetup(t, true)
