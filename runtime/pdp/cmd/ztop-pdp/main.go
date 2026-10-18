@@ -31,6 +31,7 @@ import (
 
 	"github.com/k-ztop/platform/runtime/internal/buildinfo"
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
+	"github.com/k-ztop/platform/runtime/internal/oauth"
 	"github.com/k-ztop/platform/runtime/internal/shell"
 	"github.com/k-ztop/platform/runtime/pdp/server"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
@@ -131,7 +132,7 @@ func run(args []string, stdout io.Writer) int {
 			return 2
 		}
 		if *tokenURL != "" {
-			cc := &server.ClientCredentials{TokenURL: *tokenURL, ClientID: *clientID, SecretFile: *clientSecret,
+			cc := &oauth.ClientCredentials{TokenURL: *tokenURL, ClientID: *clientID, SecretFile: *clientSecret,
 				HTTP: &http.Client{Timeout: 10 * time.Second}}
 			f.Token = cc.Token
 		} else if *bundleToken != "" {
