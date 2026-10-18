@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
@@ -27,7 +28,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
 	} else {
 		rev = b.Revision
-		attrs := s.attributes(ctx, req)
+		attrs := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
 		var err error
 		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep)})
 		if err != nil {
@@ -37,7 +38,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	token, jti := "", ""
 	if res.Allow && s.cfg.Signer != nil && c.x5t != "" {
 		var err error
-		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, filteredAcr(req, res, s.cfg.Peps.Contract(pep)))
+		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, res.Acr)
 		if err != nil {
 			s.cfg.Log.Warn("decision token not issued", "err", err)
 		}
@@ -52,7 +53,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 }
 
 // attributes reads the subject's F2 values the fixed stages and the policies use.
-func (s *Server) attributes(ctx context.Context, req map[string]any) map[string]any {
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) map[string]any {
 	if s.cfg.PIP == nil {
 		return map[string]any{}
 	}
@@ -62,22 +63,25 @@ func (s *Server) attributes(ctx context.Context, req map[string]any) map[string]
 	vals, err := s.cfg.PIP.Attributes(ctx, st, sid, []string{policy.AttrRisk, policy.AttrClearance})
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
-		return map[string]any{}
+		vals = map[string]any{}
 	}
-	return vals
-}
-
-// filteredAcr is the acr the decision used: for C and S resources only when the PEP's contract
-// allows it.
-func filteredAcr(req map[string]any, res policy.Result, contract []string) string {
-	acr := str(path(req, "subject", "properties", "acr"))
-	if res.Grade != "C" && res.Grade != "S" {
-		return acr
+	// Device posture of the device the subject uses (or of a device subject).
+	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
+	// untrusted PEP cannot borrow another device's posture.
+	dev := str(path(req, "subject", "properties", "device_id"))
+	if g := str(path(req, "resource", "properties", "n2sf_grade")); (g == "C" || g == "S") && !slices.Contains(contract, "subject.properties.device_id") {
+		dev = ""
 	}
-	for _, c := range contract {
-		if c == "subject.properties.acr" {
-			return acr
+	if st == "device" {
+		dev = sid
+	}
+	if dev != "" {
+		dv, err := s.cfg.PIP.Attributes(ctx, "device", dev, []string{policy.AttrPosture})
+		if err == nil {
+			for k, v := range dv {
+				vals[k] = v
+			}
 		}
 	}
-	return ""
+	return vals
 }

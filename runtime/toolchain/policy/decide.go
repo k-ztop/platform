@@ -21,6 +21,7 @@ const (
 const (
 	AttrRisk      = "risk.score"
 	AttrClearance = "n2sf.clearance" // KR-3 (draft name)
+	AttrPosture   = "device.posture" // device entity (subject.properties.device_id)
 )
 
 // Result of one decision.
@@ -30,6 +31,7 @@ type Result struct {
 	Obligations []map[string]any
 	TTL         int    // seconds; 0 for every deny and step-up
 	Grade       string // resource n2sf_grade (O when absent)
+	Acr         string // assurance level the decision used (loa1~loa3 after LoaMapping, contract applied)
 	Matched     []string
 }
 
@@ -57,6 +59,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if grade == "C" || grade == "S" {
 		req = filterContract(req, in.Contract)
 	}
+	req = b.normalizeLoa(req)
 	input := map[string]any{}
 	for k, v := range req {
 		input[k] = v
@@ -68,7 +71,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Grade: grade, Matched: matched}
+	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr"))}
 
 	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them.
 	if r, ok := b.profile.GradeRules[grade]; ok && r.MinClearance != "" {
@@ -227,6 +230,68 @@ func parseDecision(v any) (ruleResult, error) {
 		r.ttl = 0
 	}
 	return r, nil
+}
+
+// normalizeLoa replaces subject.properties.acr with loa1~loa3 by the LoaMapping rules (first
+// match wins) when the value is not already a K-ZTOP level. Without a match the acr is removed:
+// an unknown assurance level must not satisfy a minimum.
+func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
+	acr := str(path(req, "subject", "properties", "acr"))
+	if _, ok := acrRank[acr]; ok || len(b.loaRules) == 0 {
+		return req
+	}
+	amr := map[string]bool{}
+	if l, ok := path(req, "subject", "properties", "amr").([]any); ok {
+		for _, v := range l {
+			if s, ok := v.(string); ok {
+				amr[s] = true
+			}
+		}
+	}
+	loa := ""
+	for _, r := range b.loaRules {
+		if r.Acr != "" && r.Acr != acr {
+			continue
+		}
+		all := true
+		for _, a := range r.AmrAll {
+			all = all && amr[a]
+		}
+		anyOK := len(r.AmrAny) == 0
+		for _, a := range r.AmrAny {
+			anyOK = anyOK || amr[a]
+		}
+		if all && anyOK {
+			loa = r.Loa
+			break
+		}
+	}
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	s, _ := req["subject"].(map[string]any)
+	ns := map[string]any{}
+	for k, v := range s {
+		ns[k] = v
+	}
+	np := map[string]any{}
+	if p, ok := s["properties"].(map[string]any); ok {
+		for k, v := range p {
+			np[k] = v
+		}
+	}
+	if acr != "" {
+		np["acr_raw"] = acr
+	}
+	if loa != "" {
+		np["acr"] = loa
+	} else {
+		delete(np, "acr")
+	}
+	ns["properties"] = np
+	out["subject"] = ns
+	return out
 }
 
 // filterContract copies the request without the subject and context properties the PEP may

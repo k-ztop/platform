@@ -40,6 +40,23 @@ type Content struct {
 		Spec    PolicySpec `json:"spec"`
 	} `json:"policies"`
 	Profiles map[string]Profile `json:"profiles"`
+	// LoaMappings are the tenant's LoaMapping.spec by name (KR-15, draft): the PDP turns the
+	// IdP's acr/amr into loa1~loa3 before the policies see them.
+	LoaMappings map[string]LoaMapping `json:"loa_mappings"`
+}
+
+// LoaMapping is LoaMapping.spec.
+type LoaMapping struct {
+	IdP   string    `json:"idp"`
+	Rules []LoaRule `json:"rules"`
+}
+
+// LoaRule is one rule; the first matching rule wins.
+type LoaRule struct {
+	Acr    string   `json:"acr"`
+	AmrAll []string `json:"amr_all"`
+	AmrAny []string `json:"amr_any"`
+	Loa    string   `json:"loa"`
 }
 
 // PolicySpec is Policy.spec.
@@ -81,7 +98,8 @@ type Bundle struct {
 	Revision  string
 	Combining string
 	policies  []compiled
-	profile   Profile // merged profile chain
+	profile   Profile   // merged profile chain
+	loaRules  []LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
 }
 
 type compiled struct {
@@ -126,6 +144,16 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		b.policies = append(b.policies, compiled{name: name, query: q})
 	}
 	b.profile = mergeProfiles(c)
+	names := make([]string, 0, len(c.LoaMappings))
+	for n := range c.LoaMappings {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if m := c.LoaMappings[n]; m.IdP == "" {
+			b.loaRules = append(b.loaRules, m.Rules...)
+		}
+	}
 	return b, nil
 }
 
