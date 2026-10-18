@@ -124,7 +124,13 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		}
 		b.policies = append(b.policies, compiled{name: name, query: q})
 	}
-	b.profile = mergeProfiles(c)
+	if err := checkProfiles(c.Profiles); err != nil {
+		return nil, err
+	}
+	var err error
+	if b.profile, err = mergeProfiles(c); err != nil {
+		return nil, err
+	}
 	names := make([]string, 0, len(c.LoaMappings))
 	for n := range c.LoaMappings {
 		names = append(names, n)
@@ -135,7 +141,6 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 			b.loaRules = append(b.loaRules, m.Rules...)
 		}
 	}
-	var err error
 	if b.exceptions, err = loadExceptions(c.TrustExceptions); err != nil {
 		return nil, err
 	}
@@ -158,8 +163,10 @@ func prepare(ctx context.Context, name, src string) (rego.PreparedEvalQuery, err
 }
 
 // mergeProfiles applies profile_chain in order (common → domain → organization → site); later
-// profiles override earlier keys. Profiles named by policies are merged after the chain.
-func mergeProfiles(c Content) Profile {
+// profiles override earlier keys. Profiles named by policies are merged after the chain. Each
+// profile brings its parent chain first: ancestors, then the profile's own keys. Grade
+// rules merge per field, so a child may raise min_acr and keep the parent's min_clearance.
+func mergeProfiles(c Content) (Profile, error) {
 	out := Profile{Thresholds: map[string]any{}, GradeRules: map[string]GradeRule{}}
 	names := append([]string(nil), c.PolicySet.ProfileChain...)
 	extra := map[string]bool{}
@@ -174,19 +181,80 @@ func mergeProfiles(c Content) Profile {
 	}
 	sort.Strings(keys)
 	names = append(names, keys...)
-	for _, n := range names {
-		p, ok := c.Profiles[n]
-		if !ok {
-			continue
+	applied := map[string]bool{}
+	var apply func(n string, path []string) error
+	apply = func(n string, path []string) error {
+		if contains(path, n) {
+			return fmt.Errorf("profile parent cycle: %s", strings.Join(append(path, n), " -> "))
 		}
+		p, ok := c.Profiles[n]
+		if !ok || applied[n] {
+			return nil
+		}
+		if p.Parent != "" {
+			if err := apply(p.Parent, append(path, n)); err != nil {
+				return err
+			}
+		}
+		applied[n] = true
 		for k, v := range p.Thresholds {
 			out.Thresholds[k] = v
 		}
-		for k, v := range p.GradeRules {
-			out.GradeRules[k] = v
+		for g, r := range p.GradeRules {
+			cur := out.GradeRules[g]
+			if r.MinClearance != "" {
+				cur.MinClearance = r.MinClearance
+			}
+			if r.MinAcr != "" {
+				cur.MinAcr = r.MinAcr
+			}
+			out.GradeRules[g] = cur
+		}
+		return nil
+	}
+	for _, n := range names {
+		if err := apply(n, nil); err != nil {
+			return Profile{}, err
 		}
 	}
-	return out
+	return out, nil
+}
+
+// checkProfiles holds the bundle's profiles to the keys the spec defines: a typo
+// must not silently drop a threshold.
+func checkProfiles(ps map[string]Profile) error {
+	for n, p := range ps {
+		for k, v := range p.Thresholds {
+			switch k {
+			case "risk_deny", "risk_step_up":
+				if f, ok := num(v); !ok || f < 0 || f > 100 {
+					return fmt.Errorf("profile %s: thresholds.%s must be 0..100", n, k)
+				}
+			case "decision_ttl_max":
+				if f, ok := num(v); !ok || f < 1 {
+					return fmt.Errorf("profile %s: thresholds.decision_ttl_max must be at least 1", n)
+				}
+			case "risk_unavailable":
+				if v != "deny_cs" && v != "open" {
+					return fmt.Errorf("profile %s: thresholds.risk_unavailable must be deny_cs or open", n)
+				}
+			default:
+				return fmt.Errorf("profile %s: unknown threshold %q", n, k)
+			}
+		}
+		for g, r := range p.GradeRules {
+			if _, ok := gradeRank[g]; !ok {
+				return fmt.Errorf("profile %s: grade_rules key %q (O, S or C)", n, g)
+			}
+			if _, ok := gradeRank[r.MinClearance]; r.MinClearance != "" && !ok {
+				return fmt.Errorf("profile %s: grade_rules.%s.min_clearance %q", n, g, r.MinClearance)
+			}
+			if _, ok := acrRank[r.MinAcr]; r.MinAcr != "" && !ok {
+				return fmt.Errorf("profile %s: grade_rules.%s.min_acr %q", n, g, r.MinAcr)
+			}
+		}
+	}
+	return nil
 }
 
 func contains(l []string, s string) bool {
