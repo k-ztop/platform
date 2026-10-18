@@ -52,7 +52,10 @@ func run(args []string, stdout io.Writer) int {
 	bundleFile := fs.String("bundle-file", env("BUNDLE_FILE", ""), "bundle file {revision, engine, content}; reloaded when it changes")
 	bundleURL := fs.String("bundle-url", env("BUNDLE_URL", ""), "management server base URL: poll GET /bundles/v1/{set}/latest")
 	policySet := fs.String("policy-set", env("POLICY_SET", ""), "policy set to fetch from -bundle-url")
-	bundleToken := fs.String("bundle-token-file", env("BUNDLE_TOKEN_FILE", ""), "file holding a runtime-role bearer token for -bundle-url")
+	bundleToken := fs.String("bundle-token-file", env("BUNDLE_TOKEN_FILE", ""), "file holding a runtime-role bearer token for -bundle-url (alternative to -token-url)")
+	tokenURL := fs.String("token-url", env("TOKEN_URL", ""), "IdP token endpoint for the runtime ApiClient (client_credentials)")
+	clientID := fs.String("client-id", env("CLIENT_ID", ""), "runtime ApiClient client_id")
+	clientSecret := fs.String("client-secret-file", env("CLIENT_SECRET_FILE", ""), "file holding the runtime ApiClient secret")
 	bundleKeys := fs.String("bundle-keys", env("BUNDLE_KEYS", ""), "PEM public keys trusted for bundle signatures")
 	allowStub := fs.Bool("bundle-allow-stub", env("BUNDLE_ALLOW_STUB", "") == "true", "development only: accept the management server's stub-hs256 signature")
 	pipURL := fs.String("pip-url", env("PIP_URL", ""), "ztop-pip base URL (F2)")
@@ -127,7 +130,11 @@ func run(args []string, stdout io.Writer) int {
 			log.Error("-bundle-url needs -bundle-keys (or -bundle-allow-stub in development)")
 			return 2
 		}
-		if *bundleToken != "" {
+		if *tokenURL != "" {
+			cc := &server.ClientCredentials{TokenURL: *tokenURL, ClientID: *clientID, SecretFile: *clientSecret,
+				HTTP: &http.Client{Timeout: 10 * time.Second}}
+			f.Token = cc.Token
+		} else if *bundleToken != "" {
 			tf := *bundleToken
 			f.Token = func(context.Context) (string, error) {
 				b, err := os.ReadFile(tf) //nolint:gosec // operator's configuration
