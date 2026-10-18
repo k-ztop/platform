@@ -94,6 +94,8 @@
 | T-PIP-04 | pip | max_age보다 오래된 값은 stale:true로 돌려줌 (재수집 안 함) | max_age | 예 |
 | T-PIP-05 | pip | 잘못된 요청 → 400 Problem Details (invalid_request) | | |
 | T-PIP-06 | pip | 속성 이름 형식 위반 → 400 | | |
+| T-PIP-07 | pip | 내부 이벤트 받기: 로그인 → username 별칭으로 F2 조회 (중복 이벤트는 버림) | 2.4·2.8 | |
+| T-PIP-08 | pip | 엔터티 연결 충돌: 한 email이 두 주체에 붙으면 합치지 않고 AMBIGUOUS_ALIAS | 2.4 | |
 | T-PRV-01 | spec | Provider 매니페스트 형식·슬롯 이름 (provider.yaml) | 아키 v0.3 3.2 A.2 | |
 | T-SCH-01 | spec | 명세 체크아웃의 주요 스키마가 컴파일됨 | B5 | |
 | T-SCH-02 | spec | 고정 정책 요청·속성·PEP 계약이 명세 스키마에 맞음 | B5 | |

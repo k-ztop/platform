@@ -3,6 +3,7 @@ package cases
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/k-ztop/platform/testkit/fixtures"
@@ -87,5 +88,59 @@ func pipCases() []kit.Case {
 					"entities": []any{map[string]any{"type": "user", "id": "u-1"}}, "names": []any{"Risk Score"}}})
 				t.ExpectProblem(r, 400, "invalid_request")
 			}},
+		{ID: "T-PIP-07", Title: "내부 이벤트 받기: 로그인 → username 별칭으로 F2 조회 (중복 이벤트는 버림)", Target: pip,
+			Refs: []string{"UT-01", "IT-05", "DS-3 2.4·2.8", "RT-08"}, Run: func(t *kit.T) {
+				n := kit.NewRequestID()[:8]
+				user, name := "p-tk-"+n, "tk-"+n
+				ev := loginEvent(user, name, name+"@example.test", "192.0.2.7")
+				r := t.Do(pip, kit.Req{Method: http.MethodPost, Path: "/pip/v1/ingest", Body: []any{ev, ev}})
+				if r.Status == 404 {
+					t.NotImplf("no /pip/v1/ingest")
+				}
+				t.ExpectStatus(r, 202)
+				d := f2Alias(t, "username", strings.ToUpper(name), "authn.last_login_ip")
+				t.Check(len(d.Values) == 1 && d.Values[0].Value == "192.0.2.7", "username alias: %+v", d)
+			}},
+		{ID: "T-PIP-08", Title: "엔터티 연결 충돌: 한 email이 두 주체에 붙으면 합치지 않고 AMBIGUOUS_ALIAS", Target: pip,
+			Refs: []string{"UT-01", "DS-3 2.4", "RT-08"}, Run: func(t *kit.T) {
+				n := kit.NewRequestID()[:8]
+				mail := "shared-" + n + "@example.test"
+				r := t.Do(pip, kit.Req{Method: http.MethodPost, Path: "/pip/v1/ingest", Body: []any{
+					loginEvent("p-a-"+n, "a-"+n, mail, "192.0.2.8"), loginEvent("p-b-"+n, "b-"+n, mail, "192.0.2.9")}})
+				if r.Status == 404 {
+					t.NotImplf("no /pip/v1/ingest")
+				}
+				t.ExpectStatus(r, 202)
+				d := f2Alias(t, "email", mail, "authn.last_login_ip")
+				t.Check(len(d.Values) == 0 && len(d.Missing) == 1 && d.Missing[0].Reason == "AMBIGUOUS_ALIAS", "shared e-mail: %+v", d)
+			}},
 	}
+}
+
+// loginEvent is a kr.ztop.authn.v1 login as ztop-events pushes it (unmasked).
+func loginEvent(user, username, email, ip string) map[string]any {
+	return map[string]any{"specversion": "1.0", "id": kit.UUIDv7(), "source": "/ztop/default/keycloak/kc-0",
+		"type": "kr.ztop.authn.v1", "time": time.Now().UTC().Format(time.RFC3339Nano), "sessionid": "s-" + username,
+		"data": map[string]any{"tenant_id": "default", "actor": map[string]any{"type": "user", "id": user}, "action": "login",
+			"outcome": "success", "severity": "info", "event": "login", "result": "success",
+			"username": username, "email": email, "client_ip": ip, "acr": "loa2"}}
+}
+
+type f2Answer struct {
+	Values []struct {
+		Value any `json:"value"`
+	} `json:"values"`
+	Missing []struct {
+		Reason string `json:"reason"`
+	} `json:"missing"`
+}
+
+func f2Alias(t *kit.T, kind, id, name string) f2Answer {
+	r := t.Post(kit.TargetPIP, "/pip/v1/attributes", map[string]any{
+		"entities": []any{map[string]any{"type": "user", "id": id, "id_kind": kind}}, "names": []any{name}})
+	t.ExpectStatus(r, 200)
+	t.ValidateJSON("api/runtime/schemas/attributes_response.v1.schema.json", r.Body)
+	var d f2Answer
+	r.JSON(t, &d)
+	return d
 }
