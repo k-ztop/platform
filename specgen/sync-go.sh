@@ -13,6 +13,7 @@ out="$here/go"
 rm -rf "$out/model" "$out/ztop"
 mkdir -p "$out"
 git -C "$spec" archive "$commit" gen/go | tar -x -C "$out" --strip-components=2
+git -C "$spec" show "$commit:LICENSE" > "$out/LICENSE"   # the spec's license travels with the copy
 cat > "$out/go.mod" <<MOD
 // Generated code of k-ztop/spec $(git -C "$spec" describe --tags --always "$commit") (specgen/sync-go.sh). Do not edit.
 module github.com/k-ztop/spec/gen/go
