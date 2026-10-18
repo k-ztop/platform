@@ -1,0 +1,173 @@
+package kr.ztop.pepsdk;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
+
+import com.sun.net.httpserver.HttpServer;
+
+import kr.ztop.pepsdk.Model.Action;
+import kr.ztop.pepsdk.Model.ClientError;
+import kr.ztop.pepsdk.Model.Decision;
+import kr.ztop.pepsdk.Model.Entity;
+import kr.ztop.pepsdk.Model.Failsafe;
+import kr.ztop.pepsdk.Model.Request;
+
+/**
+ * Tests of the Java PEP SDK against a fake PDP (the same cases as the Go and TypeScript SDKs).
+ * Plain JDK, no test framework: run with {@code java -cp ... kr.ztop.pepsdk.SdkTest}.
+ */
+public final class SdkTest {
+    private SdkTest() {
+    }
+
+    private record Answer(int status, String body) {
+    }
+
+    private static final class Fake implements AutoCloseable {
+        final HttpServer srv;
+        final AtomicInteger calls = new AtomicInteger();
+
+        Fake(BiFunction<String, Map<String, Object>, Answer> h) throws IOException {
+            srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            srv.createContext("/", ex -> {
+                calls.incrementAndGet();
+                String in = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> body = in.isEmpty() ? Map.of() : (Map<String, Object>) Json.parse(in);
+                Answer a = h.apply(ex.getRequestURI().getPath(), body);
+                byte[] out = a.body().getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(a.status(), out.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(out);
+                }
+            });
+            srv.start();
+        }
+
+        String url() {
+            return "http://127.0.0.1:" + srv.getAddress().getPort() + "/pdp";
+        }
+
+        @Override
+        public void close() {
+            srv.stop(0);
+        }
+    }
+
+    private static Request req(String sub, String grade) {
+        return new Request(new Entity("user", sub, Map.of("device_id", "d-1")),
+            new Entity("web_page", "/doc", Map.of("n2sf_grade", grade)), new Action("read"),
+            Map.of("session_id", "s-1", "time", String.valueOf(System.nanoTime())));
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) {
+            throw new AssertionError(what);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String sub(Map<String, Object> body) {
+        return String.valueOf(((Map<String, Object>) body.get("subject")).get("id"));
+    }
+
+    static void cacheAndInvalidate() throws Exception {
+        try (Fake f = new Fake((path, body) -> {
+            check(path.equals("/pdp/access/v1/evaluation"), "path " + path);
+            long ttl = sub(body).equals("u-0") ? 0 : 60;
+            return new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"x\",\"ttl\":" + ttl + ",\"policy_revision\":\"r1\",\"extra_key\":1}}");
+        })) {
+            Client c = new Client(Client.Config.of(f.url(), null));
+            Decision d = c.evaluate(req("u-1", "O"));
+            check(d.decision() && d.source().equals("online") && Long.valueOf(1).equals(d.context().get("extra_key")), "first " + d);
+            check(c.evaluate(req("u-1", "O")).source().equals("cache"), "cache (time not in the key)");
+            check(f.calls.get() == 1, "calls");
+            check(c.invalidate("session", "s-1") == 1, "invalidate session");
+            check(c.evaluate(req("u-1", "O")).source().equals("online"), "after invalidate");
+            check(c.invalidate("device", "d-1") == 1, "invalidate device");
+            c.evaluate(req("u-0", "O"));
+            check(c.evaluate(req("u-0", "O")).source().equals("online"), "ttl 0 never cached");
+        }
+    }
+
+    static void failsafe() throws Exception {
+        try (Fake f = new Fake((p, b) -> new Answer(503, "{}"))) {
+            Decision deny = new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
+            check(!deny.decision() && deny.source().equals("offline") && deny.has(Model.DENY_PDP_UNAVAILABLE), "deny " + deny);
+            Client allow = new Client(Client.Config.of(f.url(), null).withFailsafe(Failsafe.ALLOW));
+            check(allow.evaluate(req("u-1", "O")).has(Model.ALLOW_FAILSAFE), "allow");
+            check(!allow.evaluate(req("u-1", "S")).decision(), "allow never for S");
+        }
+        Client down = new Client(Client.Config.of("http://127.0.0.1:1/pdp", null).withFailsafe(Failsafe.CACHE).withTimeout(Duration.ofMillis(300)));
+        check(!down.evaluate(req("u-1", "O")).decision(), "cache mode without entry");
+    }
+
+    static void clientError() throws Exception {
+        try (Fake f = new Fake((p, b) -> new Answer(400, "{\"title\":\"bad\"}"))) {
+            try {
+                new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
+                throw new AssertionError("4xx must throw");
+            } catch (ClientError e) {
+                check(e.status() == 400, "status");
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static void batch() throws Exception {
+        try (Fake f = new Fake((path, body) -> {
+            if (path.endsWith("/evaluations")) {
+                StringBuilder sb = new StringBuilder("{\"evaluations\":[");
+                List<Object> ev = (List<Object>) body.get("evaluations");
+                for (int i = 0; i < ev.size(); i++) {
+                    sb.append(i > 0 ? "," : "").append("{\"decision\":").append(!sub((Map<String, Object>) ev.get(i)).equals("u-2")).append(",\"context\":{\"ttl\":0}}");
+                }
+                return new Answer(200, sb.append("]}").toString());
+            }
+            return new Answer(200, "{\"decision\":true,\"context\":{\"ttl\":0}}");
+        })) {
+            List<Decision> out = new Client(Client.Config.of(f.url(), null)).evaluations(List.of(req("u-1", "O"), req("u-2", "O")));
+            check(out.get(0).decision() && !out.get(1).decision(), "batch");
+        }
+        try (Fake agent = new Fake((path, b) -> path.endsWith("/evaluations") ? new Answer(404, "{}") : new Answer(200, "{\"decision\":true,\"context\":{\"ttl\":0}}"))) {
+            List<Decision> out = new Client(Client.Config.of(agent.url(), null)).evaluations(List.of(req("u-1", "O"), req("u-2", "O")));
+            check(out.get(0).decision() && out.get(1).decision(), "one by one at a PEP Agent");
+        }
+    }
+
+    static void enforcer() {
+        Enforcer e = new Enforcer(Map.of("watermark", o -> { }), Set.of("notify"));
+        Decision permit = new Decision(true, Map.of("ttl", 0L, "obligations", List.of(Map.of("type", "watermark"), Map.of("type", "notify"))), "online");
+        check(e.enforce(permit).ok(), "handled");
+        Decision unknown = new Decision(true, Map.of("obligations", List.of(Map.of("type", "record_session"))), "online");
+        check(!e.enforce(unknown).ok() && e.enforce(unknown).reason().startsWith(Model.DENY_OBLIGATION_UNSUPPORTED), "unknown obligation");
+        Enforcer failing = new Enforcer(Map.of("watermark", o -> {
+            throw new IllegalStateException("no");
+        }), Set.of());
+        check(!failing.enforce(permit).ok(), "failing handler");
+        Decision deny = new Decision(false, Map.of("obligations", List.of(Map.of("type", "step_up", "params", Map.of("acr_values", "loa3")))), "online");
+        check(!e.enforce(deny).ok(), "deny");
+        check("loa3".equals(Enforcer.stepUp(deny).orElseThrow().params().get("acr_values")), "step up");
+        Request a = new Request(new Entity("user", "u"), new Entity("r", "1"), new Action("read"), Map.of("b", 1, "a", 2));
+        Request b = new Request(new Entity("user", "u"), new Entity("r", "1"), new Action("read"), new java.util.TreeMap<>(Map.of("a", 2, "b", 1)));
+        check(Client.cacheKey(a).equals(Client.cacheKey(b)), "cache key order");
+        check(Json.write(Json.parse("{\"s\":\"a\\\"b\\u00e9\",\"n\":[1,2.5,true,null]}"), true).equals("{\"n\":[1,2.5,true,null],\"s\":\"a\\\"bé\"}"), "json round trip");
+    }
+
+    public static void main(String[] args) throws Exception {
+        cacheAndInvalidate();
+        failsafe();
+        clientError();
+        batch();
+        enforcer();
+        System.out.println("pepsdk java: all tests passed");
+    }
+}

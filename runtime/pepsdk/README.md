@@ -1,7 +1,7 @@
 # ztop-pepsdk
 
-PEP SDK (Go) 0.9 일부  
-PEP SDK for Go
+PEP SDK (Go·Java·TypeScript) 0.9 일부  
+PEP SDK for Go, Java and TypeScript
 
 - 성숙도: `development` (`metadata.yaml`)
 - `runtime/internal`과 달리 **저장소 밖 앱·게이트웨이도 가져다 쓸 수 있는** 공개 라이브러리입니다. 표준 라이브러리만 씁니다. `k-ztop/sdk` 저장소가 열리면 그리로 옮깁니다. Java·TypeScript SDK는 같은 계약을 따릅니다.
@@ -35,7 +35,31 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
 | 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
 
+## Java·TypeScript
+
+같은 계약(F1 단건·다건, ttl 캐시·`invalidate`·`flush`, failsafe 3종, 의무 `Enforcer`, `stepUp`)을 Java와 TypeScript로도 냅니다. 둘 다 의존성이 없습니다.
+
+| | 위치 | 빌드·시험 | mTLS |
+|---|---|---|---|
+| Java (17 이상) | `java/` (`kr.ztop.pepsdk`) | `gradle build`(`selfTest`가 가짜 PDP로 시험) | 앱이 넘기는 `HttpClient`의 `SSLContext` |
+| TypeScript (Node 20 이상) | `ts/` (`@k-ztop/pepsdk`) | `npm run build`(tsc), `npm test`(node --test) | 앱이 넘기는 `fetch`(예: undici `Agent`에 PEP 인증서) |
+
+```java
+var c = new Client(Client.Config.of("https://default.ztop.example/pdp", mtlsHttpClient).withFailsafe(Failsafe.CACHE));
+Decision d = c.evaluate(new Request(new Entity("user", sub, Map.of("device_id", dev)),
+    new Entity("web_page", "/doc", Map.of("n2sf_grade", "O")), new Action("read"), Map.of("session_id", sid)));
+if (new Enforcer(Map.of("watermark", o -> addWatermark(o)), Set.of()).enforce(d).ok()) { /* 통과 */ }
+```
+
+```ts
+const c = new Client({ pdp: "https://default.ztop.example/pdp", fetch: mtlsFetch, failsafe: "cache" });
+const d = await c.evaluate({ subject: { type: "user", id: sub }, resource: { type: "web_page", id: "/doc" }, action: { name: "read" } });
+if ((await new Enforcer({ watermark: addWatermark }).enforce(d)).ok) { /* 통과 */ }
+```
+
 ## 아직 없는 것 (다음)
+
+- Java·TypeScript의 결정 토큰 검증(`dtoken`): Go에만 있음
 
 - F5 등록·제어 연결(지금은 PEP Agent의 `connect`), F3 집행 이벤트 보내기
 - Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)

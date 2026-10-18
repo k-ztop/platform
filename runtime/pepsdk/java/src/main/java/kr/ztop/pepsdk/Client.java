@@ -1,0 +1,318 @@
+package kr.ztop.pepsdk;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import kr.ztop.pepsdk.Model.ClientError;
+import kr.ztop.pepsdk.Model.Decision;
+import kr.ztop.pepsdk.Model.Failsafe;
+import kr.ztop.pepsdk.Model.Request;
+
+/**
+ * PEP SDK for Java (RT-29, 0.9 part): a PEP's connection to its PDP, the same contract as the
+ * Go SDK.
+ * <ul>
+ * <li>asks the tenant PDP (or a local PEP Agent, same endpoint, KR-6) over AuthZEN 1.0 F1, one
+ * request or a batch; mTLS comes from the {@link HttpClient} the application passes (its
+ * SSLContext holds the PEP certificate);</li>
+ * <li>caches decisions for their ttl (deny and step-up come with ttl 0 and are never kept);</li>
+ * <li>when the PDP cannot answer, applies the failsafe exactly as the PEP Agent: deny, allow
+ * (never for C and S resources) or cache.</li>
+ * </ul>
+ * No dependencies besides the JDK; thread safe. It moves to k-ztop/sdk when that repository
+ * opens.
+ */
+public final class Client {
+    /** Configuration. */
+    public record Config(String pdp, HttpClient http, Failsafe failsafe, Duration timeout, boolean noCache, int maxEntries) {
+        /** PDP URL with the defaults: deny, 1 s, cache on, 10000 entries. */
+        public static Config of(String pdp, HttpClient http) {
+            return new Config(pdp, http, Failsafe.DENY, Duration.ofSeconds(1), false, 10000);
+        }
+
+        public Config withFailsafe(Failsafe f) {
+            return new Config(pdp, http, f, timeout, noCache, maxEntries);
+        }
+
+        public Config withTimeout(Duration t) {
+            return new Config(pdp, http, failsafe, t, noCache, maxEntries);
+        }
+
+        public Config withNoCache(boolean n) {
+            return new Config(pdp, http, failsafe, timeout, n, maxEntries);
+        }
+    }
+
+    private record Entry(Decision d, long expires, List<String> keys) {
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final String pdp;
+    private final HttpClient http;
+    private final Duration timeout;
+    private final boolean noCache;
+    private final int maxEntries;
+    private volatile Failsafe failsafe;
+    private volatile String lastRev = "";
+    private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+
+    public Client(Config cfg) {
+        if (cfg.pdp() == null || cfg.pdp().isEmpty()) {
+            throw new IllegalArgumentException("PDP URL is required");
+        }
+        this.pdp = cfg.pdp().replaceAll("/+$", "");
+        this.http = cfg.http() != null ? cfg.http() : HttpClient.newHttpClient();
+        this.failsafe = cfg.failsafe() != null ? cfg.failsafe() : Failsafe.DENY;
+        this.timeout = cfg.timeout() != null ? cfg.timeout() : Duration.ofSeconds(1);
+        this.noCache = cfg.noCache();
+        this.maxEntries = cfg.maxEntries() > 0 ? cfg.maxEntries() : 10000;
+    }
+
+    /**
+     * Answers one request through the cache, the PDP and the failsafe. It throws only for a
+     * request the PDP refused; an unavailable PDP gives the failsafe decision (source offline).
+     */
+    public Decision evaluate(Request req) throws ClientError {
+        String key = cacheKey(req);
+        Decision hit = cached(key);
+        if (hit != null) {
+            return hit;
+        }
+        try {
+            Decision d = parse(post("/access/v1/evaluation", Json.write(req, false)));
+            if (d != null) {
+                remember(key, req, d);
+                return d;
+            }
+        } catch (ClientError e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            // unavailable: failsafe below
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return failsafe(req);
+    }
+
+    /** Answers a batch (AuthZEN 1.0 7, execute_all) in one call; cached requests are not sent. */
+    public List<Decision> evaluations(List<Request> reqs) throws ClientError {
+        Decision[] out = new Decision[reqs.size()];
+        String[] keys = new String[reqs.size()];
+        List<Integer> ask = new ArrayList<>();
+        for (int i = 0; i < reqs.size(); i++) {
+            keys[i] = cacheKey(reqs.get(i));
+            Decision hit = cached(keys[i]);
+            if (hit != null) {
+                out[i] = hit;
+            } else {
+                ask.add(i);
+            }
+        }
+        if (!ask.isEmpty()) {
+            List<Object> items = new ArrayList<>();
+            ask.forEach(i -> items.add(reqs.get(i)));
+            Object res = null;
+            try {
+                res = Json.parse(post("/access/v1/evaluations", Json.write(Map.of("evaluations", items), false)));
+            } catch (ClientError e) {
+                if (e.status() != 404 && e.status() != 405) {
+                    throw e;
+                }
+                // A PEP Agent has no batch endpoint: ask one by one.
+                for (int i : ask) {
+                    out[i] = evaluate(reqs.get(i));
+                }
+                return List.of(out);
+            } catch (IOException | RuntimeException e) {
+                // unavailable: failsafe below
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            List<?> list = res instanceof Map<?, ?> m && m.get("evaluations") instanceof List<?> l ? l : null;
+            boolean ok = list != null && list.size() == ask.size();
+            for (int j = 0; j < ask.size(); j++) {
+                int i = ask.get(j);
+                Decision d = ok ? parseValue(list.get(j)) : null;
+                if (d != null) {
+                    remember(keys[i], reqs.get(i), d);
+                    out[i] = d;
+                } else {
+                    out[i] = failsafe(reqs.get(i));
+                }
+            }
+        }
+        return List.of(out);
+    }
+
+    /**
+     * Drops cached decisions of an entity: "session", a subject type ("user", "service") or
+     * "device" (F5 reevaluate, revoke_session, block_subject, restrict, CAEP). Returns how many.
+     */
+    public int invalidate(String entityType, String id) {
+        String k = entityType + "/" + id;
+        int n = 0;
+        for (Iterator<Entry> it = cache.values().iterator(); it.hasNext();) {
+            if (it.next().keys().contains(k)) {
+                it.remove();
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Drops every cached decision (a new policy revision). */
+    public void flush() {
+        cache.clear();
+    }
+
+    /** Changes the failsafe mode (F5 ConfigUpdate). */
+    public void setFailsafe(Failsafe f) {
+        this.failsafe = f;
+    }
+
+    private String post(String path, String body) throws IOException, InterruptedException, ClientError {
+        HttpRequest r = HttpRequest.newBuilder(URI.create(pdp + path)).timeout(timeout)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
+        HttpResponse<String> res = http.send(r, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        int st = res.statusCode();
+        if (st >= 500) {
+            throw new IOException("PDP error " + st);
+        }
+        if (st >= 400) {
+            throw new ClientError(st, res.body().trim());
+        }
+        if (st != 200) {
+            throw new IOException("PDP answered " + st);
+        }
+        return res.body();
+    }
+
+    private static Decision parse(String body) {
+        return parseValue(Json.parse(body));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Decision parseValue(Object v) {
+        if (!(v instanceof Map<?, ?> m) || !(m.get("decision") instanceof Boolean b)) {
+            return null;
+        }
+        Map<String, Object> cx = m.get("context") instanceof Map<?, ?> c ? new LinkedHashMap<>((Map<String, Object>) c) : new LinkedHashMap<>();
+        return new Decision(b, cx, "online");
+    }
+
+    private Decision cached(String key) {
+        if (noCache) {
+            return null;
+        }
+        Entry e = cache.get(key);
+        if (e == null) {
+            return null;
+        }
+        if (System.currentTimeMillis() > e.expires()) {
+            cache.remove(key);
+            return null;
+        }
+        return e.d().withSource("cache");
+    }
+
+    private void remember(String key, Request req, Decision d) {
+        if (!d.policyRevision().isEmpty()) {
+            lastRev = d.policyRevision();
+        }
+        if (noCache || d.ttl() <= 0) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (cache.size() >= maxEntries) {
+            cache.values().removeIf(e -> now > e.expires());
+            if (cache.size() >= maxEntries) {
+                return; // full of live entries: ask the PDP rather than grow
+            }
+        }
+        cache.put(key, new Entry(d, now + d.ttl() * 1000, entityKeys(req)));
+    }
+
+    private Decision failsafe(Request req) {
+        Object grade = req.resource().properties() == null ? null : req.resource().properties().get("n2sf_grade");
+        boolean allow = failsafe == Failsafe.ALLOW && !"C".equals(grade) && !"S".equals(grade);
+        Map<String, Object> cx = new LinkedHashMap<>();
+        cx.put("decision_id", uuidv7());
+        cx.put("reason_codes", List.of(allow ? Model.ALLOW_FAILSAFE : Model.DENY_PDP_UNAVAILABLE));
+        if (!lastRev.isEmpty()) {
+            cx.put("policy_revision", lastRev);
+        }
+        cx.put("result", allow ? "permit" : "deny");
+        cx.put("ttl", 0L);
+        return new Decision(allow, cx, "offline");
+    }
+
+    /** subject type/id, device/id, session/id of a request. */
+    private static List<String> entityKeys(Request r) {
+        String sub = "";
+        String dev = "";
+        String sid = "";
+        if (r.subject() != null && r.subject().type() != null && !r.subject().type().isEmpty()) {
+            sub = r.subject().type() + "/" + r.subject().id();
+            if ("device".equals(r.subject().type())) {
+                dev = sub;
+            }
+            if (r.subject().properties() != null && r.subject().properties().get("device_id") instanceof String d && !d.isEmpty()) {
+                dev = "device/" + d;
+            }
+        }
+        if (r.context() != null && r.context().get("session_id") instanceof String s && !s.isEmpty()) {
+            sid = "session/" + s;
+        }
+        return List.of(sub, dev, sid);
+    }
+
+    /** The whole request without context.time (as the PEP Agent), hashed. */
+    static String cacheKey(Request r) {
+        Map<String, Object> cx = new LinkedHashMap<>();
+        if (r.context() != null) {
+            r.context().forEach((k, v) -> {
+                if (!"time".equals(k)) {
+                    cx.put(k, v);
+                }
+            });
+        }
+        String s = Json.write(new Request(r.subject(), r.resource(), r.action(), cx), true);
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** decision_id of the SDK's own decisions (RFC 9562 UUIDv7). */
+    static String uuidv7() {
+        byte[] b = new byte[16];
+        RANDOM.nextBytes(b);
+        long ms = System.currentTimeMillis();
+        for (int i = 5; i >= 0; i--) {
+            b[i] = (byte) (ms & 0xff);
+            ms >>>= 8;
+        }
+        b[6] = (byte) ((b[6] & 0x0f) | 0x70);
+        b[8] = (byte) ((b[8] & 0x3f) | 0x80);
+        String h = HexFormat.of().formatHex(b);
+        return h.substring(0, 8) + "-" + h.substring(8, 12) + "-" + h.substring(12, 16) + "-" + h.substring(16, 20) + "-" + h.substring(20);
+    }
+}
