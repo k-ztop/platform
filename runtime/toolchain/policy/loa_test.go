@@ -81,8 +81,8 @@ func decideWith(t *testing.T, b *policy.Bundle, subject, resource string, attrs 
 // P-4: without a risk score C and S close, O follows the policy; "open" keeps the old behaviour.
 func TestRiskUnavailable(t *testing.T) {
 	b := load(t, nil)
-	if r := decideWith(t, b, "carol", "secret", nil); r.Allow || r.ReasonCodes[0] != policy.DenyRisk {
-		t.Errorf("S without risk: %v %v, want DENY_RISK", r.Allow, r.ReasonCodes)
+	if r := decideWith(t, b, "carol", "secret", nil); r.Allow || r.ReasonCodes[0] != policy.EvalAttributeMissing {
+		t.Errorf("S without risk: %v %v, want EVAL_ATTRIBUTE_MISSING", r.Allow, r.ReasonCodes)
 	}
 	if r := decideWith(t, b, "carol", "public", nil); !r.Allow {
 		t.Errorf("O without risk: %v", r.ReasonCodes)

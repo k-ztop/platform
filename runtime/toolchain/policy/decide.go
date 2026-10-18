@@ -16,6 +16,11 @@ const (
 	DenyRisk       = "DENY_RISK"
 	DenyNoPolicy   = "DENY_NO_POLICY"
 	StepUpRequired = "STEP_UP_REQUIRED"
+	// Evaluation errors are denials (policy model v0.2 4.2): an unknown or expired attribute and
+	// a policy that cannot be evaluated (XACML Indeterminate).
+	EvalAttributeMissing = "EVAL_ATTRIBUTE_MISSING"
+	EvalAttributeExpired = "EVAL_ATTRIBUTE_EXPIRED"
+	EvalPolicyError      = "EVAL_POLICY_ERROR"
 )
 
 // Attribute names the fixed stages read from the PIP (F2).
@@ -35,6 +40,7 @@ type Result struct {
 	Acr         string // assurance level the decision used (loa1~loa3 after LoaMapping, contract applied)
 	Matched     []string
 	Exceptions  []string // trust exceptions that covered the request (names)
+	EvalError   string   // why a policy could not be evaluated (EVAL_POLICY_ERROR), for the log
 }
 
 // Input of one decision.
@@ -50,6 +56,8 @@ type Input struct {
 	// AttributesUntil is the earliest end of validity of the F2 values in Attributes (zero: no
 	// limit). A permit's ttl never reaches past it (policy model v0.2 4.2 ⑤).
 	AttributesUntil time.Time
+	// Missing gives the F2 reason (NO_SOURCE, EXPIRED, …) for attributes not in Attributes.
+	Missing map[string]string
 }
 
 var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
@@ -89,16 +97,24 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 
 	// ① policy rules
 	rule, matched, err := b.rules(ctx, input)
-	if err != nil {
-		return Result{}, err
-	}
 	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr")), Exceptions: excs}
+	if err != nil {
+		// Indeterminate is a deny, not a failed request (policy model v0.2 4.2): the PEP must
+		// not fall back to its failsafe because a policy is broken.
+		r := deny(res, EvalPolicyError)
+		r.EvalError = err.Error()
+		return r, nil //nolint:nilerr // the error is carried in the result
+
+	}
 
 	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them.
 	if r, ok := b.profile.GradeRules[grade]; ok && r.MinClearance != "" {
 		cl := str(in.Attributes[AttrClearance])
 		if cl == "" {
 			cl = str(path(req, "subject", "properties", "clearance"))
+		}
+		if cl == "" {
+			return deny(res, unknown(in.Missing[AttrClearance])), nil
 		}
 		if c, known := gradeRank[cl]; !known || c < gradeRank[r.MinClearance] {
 			return deny(res, DenyGrade), nil
@@ -112,10 +128,9 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	case haveRisk && score >= b.riskDeny():
 		return deny(res, DenyRisk), nil
 	case !haveRisk && (grade == "C" || grade == "S") && b.riskUnavailable() != "open":
-		// No risk score (PIP down or no source): C and S resources close (P-4, draft default).
-		r := deny(res, DenyRisk)
-		r.ReasonCodes = append(r.ReasonCodes, "NO_SOURCE")
-		return r, nil
+		// No risk score (PIP down, no source or expired): C and S resources close (P-4, draft
+		// default) as an evaluation error.
+		return deny(res, unknown(in.Missing[AttrRisk])), nil
 	}
 
 	// rule outcome
@@ -182,6 +197,14 @@ func capTTL(ttl int, end, now time.Time) int {
 		left = 1
 	}
 	return min(ttl, left)
+}
+
+// unknown is the evaluation error code for an attribute F2 did not give.
+func unknown(reason string) string {
+	if reason == "EXPIRED" {
+		return EvalAttributeExpired
+	}
+	return EvalAttributeMissing
 }
 
 func stepUp(r Result, level string) Result {

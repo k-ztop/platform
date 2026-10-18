@@ -66,8 +66,8 @@ func TestTrustException(t *testing.T) {
 	if r := decide("dave", "secret", in.Add(15*time.Hour-90*time.Second)); !r.Allow || r.TTL != 90 {
 		t.Errorf("90 s before valid_until: ttl %d, want 90 (capped by the exception)", r.TTL)
 	}
-	if r := decide("dave", "secret", in.Add(24*time.Hour)); r.Allow || r.ReasonCodes[0] != policy.DenyRisk {
-		t.Errorf("dave/secret at valid_until: %v %v, want DENY_RISK", r.Allow, r.ReasonCodes)
+	if r := decide("dave", "secret", in.Add(24*time.Hour)); r.Allow || r.ReasonCodes[0] != policy.EvalAttributeMissing {
+		t.Errorf("dave/secret at valid_until: %v %v, want EVAL_ATTRIBUTE_MISSING", r.Allow, r.ReasonCodes)
 	}
 	if r := decide("dave", "secret", in.Add(-10*time.Hour)); r.Allow {
 		t.Errorf("dave/secret before valid_from: %v", r.ReasonCodes)
@@ -81,8 +81,11 @@ func TestTrustException(t *testing.T) {
 	if r := decide("bob", "public", in); slices.Contains(r.ReasonCodes, policy.TrustExceptionApplied) {
 		t.Errorf("exception must not cover another subject: %v", r.ReasonCodes)
 	}
-	if r := decide("mallory", "salary", in); r.Allow || r.ReasonCodes[0] != policy.DenyGrade {
-		t.Errorf("grade is never skipped: %v %v", r.Allow, r.ReasonCodes)
+	if r := decide("mallory", "salary", in); r.Allow || r.ReasonCodes[0] != policy.EvalAttributeMissing {
+		t.Errorf("grade is never skipped (mallory has no clearance): %v %v", r.Allow, r.ReasonCodes)
+	}
+	if r := decide("alice", "salary", in); r.Allow || r.ReasonCodes[0] != policy.DenyGrade {
+		t.Errorf("clearance S on a C file: %v %v, want DENY_GRADE", r.Allow, r.ReasonCodes)
 	}
 }
 
@@ -121,5 +124,36 @@ func TestAttributeExpiryCapsTTL(t *testing.T) {
 	in.AttributesUntil = now.Add(42 * time.Second)
 	if r, _ := b.Decide(context.Background(), in); !r.Allow || r.TTL != 42 {
 		t.Errorf("risk valid for 42 s: ttl %d, want 42", r.TTL)
+	}
+}
+
+// Policy model v0.2 4.2: evaluation errors deny with EVAL_* instead of failing the request.
+func TestEvaluationErrors(t *testing.T) {
+	b, err := withExceptions(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contract := []string{"subject.properties.acr", "subject.properties.clearance", "subject.properties.groups"}
+	r, err := b.Decide(context.Background(), policy.Input{Request: fixtures.Request("dave", "secret", "read", true),
+		Attributes: map[string]any{}, Missing: map[string]string{"risk.score": "EXPIRED"}, Contract: contract})
+	if err != nil || r.Allow || r.ReasonCodes[0] != policy.EvalAttributeExpired || r.TTL != 0 {
+		t.Errorf("expired risk on S: %v %v %v ttl %d, want EVAL_ATTRIBUTE_EXPIRED", err, r.Allow, r.ReasonCodes, r.TTL)
+	}
+
+	c := fixtures.BundleContent()
+	src := "package ztop.broken\nimport rego.v1\ndecision := {\"allow\": true} if { 1 / to_number(input.action.name) > 0 }\n"
+	c["policies"].(map[string]any)["broken"] = map[string]any{"version": 1, "spec": map[string]any{
+		"engine": "opa", "language": "rego", "source": map[string]any{"inline": src}}}
+	ps := c["policy_set"].(map[string]any)
+	ps["policies"] = append(ps["policies"].([]any), "broken")
+	raw, _ := json.Marshal(c)
+	bb, err := policy.Load(context.Background(), fixtures.Revision, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = bb.Decide(context.Background(), policy.Input{Request: fixtures.Request("alice", "public", "read", true),
+		Attributes: map[string]any{"risk.score": map[string]any{"score": 5.0}}, Contract: contract})
+	if err != nil || r.Allow || r.ReasonCodes[0] != policy.EvalPolicyError || r.EvalError == "" {
+		t.Errorf("policy runtime error: %v %v %v %q, want EVAL_POLICY_ERROR", err, r.Allow, r.ReasonCodes, r.EvalError)
 	}
 }

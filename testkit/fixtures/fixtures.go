@@ -81,7 +81,8 @@ var Subjects = map[string]Subject{
 	"bob":     {ID: "u-bob", Risk: 20, Department: "guest", Props: props("loa1", []string{"pwd"}, "guest")},
 	"mallory": {ID: "u-mallory", Risk: 90, Department: "dev", Props: props("loa2", []string{"pwd", "otp"}, "dev")},
 	"carol":   {ID: "u-carol", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
-	// dave has no risk score (no source / PIP down): C and S resources close (P-4, draft).
+	// dave has no risk score (no source / PIP down): C and S resources close (P-4, draft) as an
+	// evaluation error (EVAL_ATTRIBUTE_MISSING, policy model v0.2 4.2).
 	"dave": {ID: "u-dave", Risk: -1, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
 }
 
@@ -165,7 +166,7 @@ var Expected = []Case{
 	{"server connect guest", "bob", "db", "connect", true, Outcome{false, "DENY_NO_POLICY", nil}},
 	{"risk over threshold", "mallory", "public", "read", true, Outcome{false, "DENY_RISK", nil}},
 	{"no policy for type", "alice", "printer", "print", true, Outcome{false, "DENY_NO_POLICY", nil}},
-	{"no risk score, S resource closes", "dave", "secret", "read", true, Outcome{false, "DENY_RISK", nil}},
+	{"no risk score, S resource closes", "dave", "secret", "read", true, Outcome{false, "EVAL_ATTRIBUTE_MISSING", nil}},
 	{"no risk score, O resource follows the policy", "dave", "public", "read", true, Outcome{true, "ALLOW_POLICY", nil}},
 }
 

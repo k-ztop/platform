@@ -21,12 +21,12 @@
 | T-CNX-01 | pepagent | 등록: 1회용 토큰은 헤더로만, Hello 형식·능력 보고 | | |
 | T-CNX-02 | pepagent | 상태 보고: 설정 주기(1초)대로 Status, 명세 형식 | | |
 | T-CNX-03 | pepagent | 설정 변경(failsafe deny→allow)을 ETag로 받아 적용 | failsafe | |
-| T-CNX-04 | pepagent | 명령 revoke_session: 그 세션 캐시를 지우고 applied 응답 | | |
+| T-CNX-04 | pepagent | 명령 revoke_session: 그 세션을 끝냄 - 캐시 삭제, 그 세션 요청은 DENY_BLOCKED, 다른 세션은 그대로 | RR-6 | |
 | T-CNX-05 | pepagent | 명령 block_subject: 그 주체는 PDP를 묻지 않고 거부(DENY_BLOCKED) | | |
 | T-CNX-06 | pepagent | 만료된 명령은 실행하지 않고 expired 응답 | | |
 | T-CNX-07 | pepagent | 같은 command_id 재전달은 duplicate 응답(다시 실행 안 함) | | |
 | T-CNX-08 | pepagent | 상태 보고에 마지막 명령 순번(last_command_seq)이 올라감 | 재동기화 | |
-| T-CNX-09 | pepagent | 명령 revoke_session(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가 | | |
+| T-CNX-09 | pepagent | 명령 reevaluate(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가, 세션은 유지 | RR-6a | |
 | T-CON-01 | tool | 정규 JSON·다이제스트가 관리 서버(Java)와 바이트 단위로 같음 | B2, 아키 v0.3 13.4 | |
 | T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류·decision 규칙 없음은 오류 | | |
 | T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |

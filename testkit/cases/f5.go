@@ -83,7 +83,7 @@ func f5Cases() []kit.Case {
 					s = append(s, v)
 				}
 			}
-			for _, c := range []string{"revoke_session", "block_subject"} {
+			for _, c := range []string{"revoke_session", "reevaluate", "block_subject"} {
 				t.Check(has(s, c), "capabilities %v lack %s", s, c)
 			}
 			r.problems(t)
@@ -106,18 +106,21 @@ func f5Cases() []kit.Case {
 			})
 			t.Check(ok, "failsafe allow from the F5 config was not applied")
 		}},
-		{ID: "T-CNX-04", Title: "명령 revoke_session: 그 세션 캐시를 지우고 applied 응답", Target: ag, Refs: refs("ZT-PEP-12", "ZT-PEP-16", "UT-05"), Run: func(t *kit.T) {
+		{ID: "T-CNX-04", Title: "명령 revoke_session: 그 세션을 끝냄 - 캐시 삭제, 그 세션 요청은 DENY_BLOCKED, 다른 세션은 그대로", Target: ag, Refs: refs("ZT-PEP-12", "ZT-PEP-16", "UT-05", "정책모델 v0.2 RR-6"), Run: func(t *kit.T) {
 			r := startF5(t)
 			defer r.stop()
 			r.askAs(t, "u-rev", "s-rev")
+			r.askAs(t, "u-rev", "s-rev-2")
 			before := r.pdp.Calls.Load()
 			r.askAs(t, "u-rev", "s-rev")
 			t.Check(r.pdp.Calls.Load() == before, "permit was not cached")
 			id := r.f5.Command("revoke_session", "session", "s-rev", time.Minute)
 			acks := waitAck(t, r.f5, id, 1)
 			t.Check(acks[0]["result"] == "applied", "ack %v, want applied", acks[0]["result"])
-			r.askAs(t, "u-rev", "s-rev")
-			t.Check(r.pdp.Calls.Load() == before+1, "revoked session still served from the cache")
+			d := r.askAs(t, "u-rev", "s-rev")
+			t.Check(!d.Decision && has(d.Context.ReasonCodes, "DENY_BLOCKED"), "revoked session: %v %v, want false DENY_BLOCKED", d.Decision, d.Context.ReasonCodes)
+			d = r.askAs(t, "u-rev", "s-rev-2")
+			t.Check(d.Decision && r.pdp.Calls.Load() == before, "another session of the user was affected")
 			r.problems(t)
 		}},
 		{ID: "T-CNX-05", Title: "명령 block_subject: 그 주체는 PDP를 묻지 않고 거부(DENY_BLOCKED)", Target: ag, Refs: refs("ZT-PEP-13", "KR-11"), Run: func(t *kit.T) {
@@ -164,16 +167,18 @@ func f5Cases() []kit.Case {
 			t.Check(ok, "Status never reported last_command_seq >= 1")
 			t.Check(!strings.Contains(strings.Join(r.f5.Problems(), " "), "pep_status"), "status bodies off spec: %v", r.f5.Problems())
 		}},
-		{ID: "T-CNX-09", Title: "명령 revoke_session(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가", Target: ag, Refs: refs("KF-PIP-13", "KR-17"), Run: func(t *kit.T) {
+		{ID: "T-CNX-09", Title: "명령 reevaluate(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가, 세션은 유지", Target: ag, Refs: refs("KF-PIP-13", "KR-17", "정책모델 v0.2 RR-6a"), Run: func(t *kit.T) {
 			r := startF5(t)
 			defer r.stop()
 			r.askAs(t, "u-sig", "s-sig-1")
 			r.askAs(t, "u-sig", "s-sig-2")
 			r.askAs(t, "u-other", "s-other")
 			before := r.pdp.Calls.Load()
-			id := r.f5.Command("revoke_session", "user", "u-sig", time.Minute)
-			waitAck(t, r.f5, id, 1)
-			r.askAs(t, "u-sig", "s-sig-1")
+			id := r.f5.Command("reevaluate", "user", "u-sig", time.Minute)
+			acks := waitAck(t, r.f5, id, 1)
+			t.Check(acks[0]["result"] == "applied", "ack %v, want applied", acks[0]["result"])
+			d := r.askAs(t, "u-sig", "s-sig-1")
+			t.Check(d.Decision, "re-evaluated session was denied: %v", d.Context.ReasonCodes)
 			r.askAs(t, "u-sig", "s-sig-2")
 			t.Check(r.pdp.Calls.Load() == before+2, "PDP calls %d, want 2: every session of the user re-evaluated", r.pdp.Calls.Load()-before)
 			r.askAs(t, "u-other", "s-other")

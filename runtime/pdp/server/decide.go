@@ -28,11 +28,15 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
 	} else {
 		rev = b.Revision
-		attrs, until := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
+		attrs, until, missing := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
 		var err error
-		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep), AttributesUntil: until})
+		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep),
+			AttributesUntil: until, Missing: missing})
 		if err != nil {
 			return nil, err
+		}
+		if res.EvalError != "" {
+			s.cfg.Log.Warn("policy not evaluated, denied", "code", policy.EvalPolicyError, "err", res.EvalError, "revision", b.Revision)
 		}
 	}
 	token, jti := "", ""
@@ -52,25 +56,29 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	return res.Decision(id, rev, token), nil
 }
 
-// attributes reads the subject's F2 values the fixed stages and the policies use, and the
-// earliest end of validity among them (zero: none given).
-func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) (map[string]any, time.Time) {
+// attributes reads the subject's F2 values the fixed stages and the policies use, the earliest
+// end of validity among them (zero: none given) and the reasons of the missing ones.
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) (map[string]any, time.Time, map[string]string) {
 	var until time.Time
+	missing := map[string]string{}
 	if s.cfg.PIP == nil {
-		return map[string]any{}, until
+		return map[string]any{}, until, missing
 	}
 	read := func(et, id string, names []string) (map[string]any, error) {
-		es, ok := s.cfg.PIP.(ExpiringSource)
+		ds, ok := s.cfg.PIP.(DetailedSource)
 		if !ok {
 			return s.cfg.PIP.Attributes(ctx, et, id, names)
 		}
-		vals, exp, err := es.AttributesUntil(ctx, et, id, names)
-		for _, t := range exp {
+		r, err := ds.Lookup(ctx, et, id, names)
+		for _, t := range r.Until {
 			if until.IsZero() || t.Before(until) {
 				until = t
 			}
 		}
-		return vals, err
+		for n, why := range r.Missing {
+			missing[n] = why
+		}
+		return r.Values, err
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
@@ -78,6 +86,9 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	vals, err := read(st, sid, []string{policy.AttrRisk, policy.AttrClearance})
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
+		vals = map[string]any{}
+	}
+	if vals == nil {
 		vals = map[string]any{}
 	}
 	// Device posture of the device the subject uses (or of a device subject).
@@ -98,5 +109,5 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 			}
 		}
 	}
-	return vals, until
+	return vals, until, missing
 }
