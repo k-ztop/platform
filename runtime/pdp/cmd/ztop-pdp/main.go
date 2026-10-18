@@ -64,7 +64,7 @@ func run(args []string, stdout io.Writer) int {
 	allowStub := fs.Bool("bundle-allow-stub", env("BUNDLE_ALLOW_STUB", "") == "true", "development only: accept the management server's stub-hs256 signature")
 	pipURL := fs.String("pip-url", env("PIP_URL", ""), "ztop-pip base URL (F2)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
-	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}]")
+	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
 	clientCA := fs.String("client-ca", env("CLIENT_CA", ""), "CA for PEP client certificates (mTLS)")
@@ -172,6 +172,11 @@ func run(args []string, stdout io.Writer) int {
 			}
 		}
 		go f.Run(ctx, srv)
+		if *pepsFile == "" {
+			// PEP attribute contracts from the management API with the same token.
+			pf := &server.PepFetcher{Base: *bundleURL, HTTP: &http.Client{Timeout: 20 * time.Second}, Token: f.Token, Log: log}
+			go pf.Run(ctx, cfg.Peps)
+		}
 	}
 
 	hs := &http.Server{Addr: *listen, Handler: srv, ReadHeaderTimeout: 5 * time.Second,

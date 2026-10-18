@@ -253,3 +253,35 @@ func TestTokenRevocation(t *testing.T) {
 		}
 	}
 }
+
+// RT-04: PEP attribute contracts come from the management API (M2 list, every page); a failed
+// read keeps the last list.
+func TestPepFetcher(t *testing.T) {
+	var fail bool
+	mgmt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail || r.URL.Path != "/mgmt/v1/peps" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		page := map[string]any{"items": []any{map[string]any{"metadata": map[string]any{"name": "pep-a"},
+			"spec": map[string]any{"attribute_contract": []any{map[string]any{"name": "subject.properties.acr"}}}}},
+			"next_page_token": "p2"}
+		if r.URL.Query().Get("page_token") == "p2" {
+			page = map[string]any{"items": []any{map[string]any{"metadata": map[string]any{"name": "pep-b"}, "spec": map[string]any{}}}}
+		}
+		_ = json.NewEncoder(w).Encode(page)
+	}))
+	defer mgmt.Close()
+	reg := server.NewPepRegistry()
+	f := &server.PepFetcher{Base: mgmt.URL, Token: func(context.Context) (string, error) { return "tok", nil }}
+	if err := f.Once(context.Background(), reg); err != nil {
+		t.Fatal(err)
+	}
+	if c := reg.Contract("pep-a"); len(c) != 1 || c[0] != "subject.properties.acr" || reg.Len() != 2 {
+		t.Errorf("contracts %v, peps %d", c, reg.Len())
+	}
+	fail = true
+	if err := f.Once(context.Background(), reg); err == nil || len(reg.Contract("pep-a")) != 1 {
+		t.Errorf("failed read must keep the last list: %v", err)
+	}
+}

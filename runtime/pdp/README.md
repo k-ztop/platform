@@ -35,4 +35,5 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 - 설정: 플래그 또는 `ZTOP_PDP_<이름>` 환경 변수. `-listen`이 없으면 예전 껍데기처럼 포트 없이 대기(설치기 호환).
 - 시험: `server/conformance_test.go`가 testkit T-AZN·T-TOK·T-PERF를 mTLS로 돌림.
 - 번들 받기: `-bundle-url`·`-policy-set`이면 관리 서버 `GET /bundles/v1/{set}/latest`를 `If-None-Match`로 주기 조회(10초)하고, `X-Ztop-Bundle-Signatures`를 `-bundle-keys`(PEM 공개키) 키로 검증·본문 digest = ETag 확인 뒤 바꿔 끼움. 실패하면 이전 번들 유지. `stub-hs256`은 `-bundle-allow-stub`(개발용)에서만. 토큰은 `-bundle-token-file`(runtime 역할).
+- PEP 속성 계약: `-bundle-url`이 있고 `-peps-file`이 없으면 관리 API `GET /mgmt/v1/peps`(runtime 역할 `Pep:list`, 번들과 같은 토큰)를 30초마다 모든 쪽을 읽어 바꿔 끼움. 읽기에 실패하면 마지막 목록으로 계속 판단(B8).
 - 남은 것: 결정 캐시·F4 무효화, PEP 계약을 관리 API에서 읽기, 마스킹.
