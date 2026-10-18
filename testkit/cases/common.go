@@ -16,7 +16,7 @@ import (
 func All() []kit.Case {
 	var out []kit.Case
 	for _, group := range [][]kit.Case{schemaCases(), authzenCases(), tokenCases(), pipCases(), ssfCases(),
-		eventCases(), pepCases(), disconnectCases(), f5Cases(), contractCases(), kisaCases(), mgmtCases(), providerCases(), cryptoCases(), ldapCases()} {
+		eventCases(), pepCases(), disconnectCases(), f5Cases(), contractCases(), kisaCases(), mgmtCases(), providerCases(), cryptoCases(), ldapCases(), nistCases()} {
 		out = append(out, group...)
 	}
 	return out

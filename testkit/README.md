@@ -14,15 +14,16 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | T-AZN · T-PERF | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치·처리시간 | 15 |
 | T-TOK | pdp | 결정 토큰: JWKS, 서명·클레임·만료, **검증 프로파일 음성 시험**(테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 세대 바꿔치기, 위조·alg none) | 5 |
 | T-PIP | pip | F2 속성 조회: 형식, NO_SOURCE, risk.score, max_age→stale, 400 Problem | 6 |
-| T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202 | 7 |
+| T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202, 신호로 risk.score·device.posture 갱신 | 9 |
 | T-EVT | events | F3 발행: 묶음 접수, 중복 제거, 부분 접수, 유형별 필수 확장·data 스키마, 빈 묶음 400 | 6 |
 | T-DIS | pepagent | **통신 단절 시나리오**: failsafe deny·cache·allow(C·S 금지), 500·지연·복구, ttl 0 캐시 금지 | 8 |
-| T-CNX | pepagent | **F5 Connect 클라이언트**(REST) - 가짜 F5 제공자 상대: 등록(토큰은 헤더만)·상태 주기·설정 ETag 적용·명령 revoke_session·block_subject(DENY_BLOCKED)·만료·중복·순번 보고, 보낸 본문의 명세 형식 | 8 |
+| T-CNX | pepagent | **F5 Connect 클라이언트**(REST) - 가짜 F5 제공자 상대: 등록(토큰은 헤더만)·상태 주기·설정 ETag 적용·명령 revoke_session(세션·사용자 대상)·block_subject(DENY_BLOCKED)·만료·중복·순번 보고, 보낸 본문의 명세 형식 | 9 |
 | T-CON | tool | **Java↔Go 계약**: 정규 JSON 바이트 일치(벡터 파일 공유), 검증·시뮬레이션·번들 생성 | 4 |
 | T-KISA | adapter | **B과제 호환 어댑터**: 별칭표, 판단·STEP_UP·신뢰도=100-위험점수·속성·JWKS·이벤트, 미지원·범위 밖·비공개 501, 비밀값 버리기 | 14 |
 | T-PEP · T-MGT | mgmt | F5 REST·관리 API 인증 음성 시험 (관리 서버 세션 몫의 계약 확인) | 6 |
 | T-PRV | spec | Provider 매니페스트 형식·슬롯 이름 | 1 |
 | T-CRY | crypto | ztop-crypto: 암호 프로파일 허용 목록, 알고리즘마다 서명·검증 왕복(ML-DSA 포함), 프로파일 밖 알고리즘 거부, 키 감싸기, JWKS·키 목록에 비밀 없음, PEP 인증서 발급(URI SAN·CSR 위조 거부) | 8 |
+| T-NST | pdp · pepagent | **NIST SP 1800-35 시나리오 판단 표**(정책모델 설계 8.5) 중 지금 판정할 수 있는 것: B-1·D-1 허가, B-8·D-8 민감 자원 추가 인증, F-1~F-4 위험 상승 신호 → 거부, F-5 회복 → 허가(PDP+PIP), F-14~F-17 기기 격리 → 거부, B-7·D-7 짧은 ttl 만료 후 재판단. C-6·H-6 제한 접근, C-4 DENY_DEVICE, PB-4·PB-6 대응은 정책 모델 뒤 | 6 |
 | T-LDP | ldap | ztop-ldap: RootDSE, bind 성공·실패·빈 비밀번호 거부, 익명 검색 거부, 사용자·그룹·복합 필터 검색, 쓰기 거부(53), 테넌트 분리 | 7 |
 
 ## 고정 정책 (fixtures/)
@@ -61,12 +62,12 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 | 대상 | 시험 | 결과 | 구현 |
 |---|---|---|---|
 | spec | T-SCH 3 | PASS | - |
-| pdp | T-AZN 14 · T-TOK 5 · T-PERF 1 | PASS (T-AZN-14 검색은 선택이라 SKIP) | `runtime/pdp` |
-| pip | T-PIP 6 · T-SSF 7 | PASS | `runtime/pip` |
+| pdp | T-AZN 14 · T-TOK 5 · T-PERF 1 · T-NST 4 | PASS (T-AZN-14 검색은 선택이라 SKIP, T-NST-03·04는 PIP가 필요해 실제 PDP+PIP 시험에서 PASS) | `runtime/pdp` |
+| pip | T-PIP 6 · T-SSF 9 | PASS | `runtime/pip` |
 | events | T-EVT 6 | PASS | `runtime/events` |
 | tool | T-CON 4 | PASS | `runtime/toolchain` (`ztop-policytool`) |
 | adapter | T-KISA 14 | PASS (실제 PDP·PIP·events와 함께) | `adapters/kisa` |
-| pepagent | T-DIS 8 · T-CNX 8 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |
+| pepagent | T-DIS 8 · T-CNX 9 · T-NST 2 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |
 | crypto | T-CRY 8 | PASS (pqc·kcmvp 프로파일, kcmvp 키 감싸기는 1.0이라 SKIP) | `runtime/crypto` |
 | ldap | T-LDP 7 | PASS | `runtime/ldap` |
 | mgmt | T-PEP 3 · T-MGT 3 | 관리 서버(mgmt-dev)에서 실행 예정 | 관리 서버 세션 |
