@@ -51,7 +51,7 @@ func BundleContent() map[string]any {
 		"profiles": map[string]any{
 			"n2sf-conformance": map[string]any{
 				"domain":     "n2sf",
-				"thresholds": map[string]any{"risk_deny": RiskDenyMin, "decision_ttl_max": 300},
+				"thresholds": map[string]any{"risk_deny": RiskDenyMin, "decision_ttl_max": 300, "risk_unavailable": "deny_cs"},
 				"grade_rules": map[string]any{
 					"C": map[string]any{"min_clearance": "C", "min_acr": "loa2"},
 					"S": map[string]any{"min_clearance": "S", "min_acr": "loa2"},
@@ -70,7 +70,7 @@ func BundleFile() map[string]any {
 type Subject struct {
 	ID         string
 	Props      map[string]any
-	Risk       int
+	Risk       int    // -1 = no risk score in the PIP
 	Clearance  string // given to the PIP as n2sf.clearance and, for trusted PEPs, in properties
 	Department string
 }
@@ -81,6 +81,8 @@ var Subjects = map[string]Subject{
 	"bob":     {ID: "u-bob", Risk: 20, Department: "guest", Props: props("loa1", []string{"pwd"}, "guest")},
 	"mallory": {ID: "u-mallory", Risk: 90, Department: "dev", Props: props("loa2", []string{"pwd", "otp"}, "dev")},
 	"carol":   {ID: "u-carol", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
+	// dave has no risk score (no source / PIP down): C and S resources close (P-4, draft).
+	"dave": {ID: "u-dave", Risk: -1, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
 }
 
 func props(acr string, amr []string, group string) map[string]any {
@@ -163,6 +165,8 @@ var Expected = []Case{
 	{"server connect guest", "bob", "db", "connect", true, Outcome{false, "DENY_NO_POLICY", nil}},
 	{"risk over threshold", "mallory", "public", "read", true, Outcome{false, "DENY_RISK", nil}},
 	{"no policy for type", "alice", "printer", "print", true, Outcome{false, "DENY_NO_POLICY", nil}},
+	{"no risk score, S resource closes", "dave", "secret", "read", true, Outcome{false, "DENY_RISK", nil}},
+	{"no risk score, O resource follows the policy", "dave", "public", "read", true, Outcome{true, "ALLOW_POLICY", nil}},
 }
 
 // Attribute is one PIP seed value (F2 AttributeValue form).
@@ -177,12 +181,14 @@ type Attribute struct {
 // name) and hr.department.
 func Attributes() []Attribute {
 	var out []Attribute
-	for _, k := range []string{"alice", "bob", "carol", "mallory"} {
+	for _, k := range []string{"alice", "bob", "carol", "mallory", "dave"} {
 		s := Subjects[k]
 		ent := map[string]string{"type": "user", "id": s.ID}
-		out = append(out, Attribute{ent, "risk.score", map[string]any{
-			"score": s.Risk, "reasons": []any{}, "source": "rule-engine", "ttl": 300, "model_version": "rules-0.9"},
-			"pip.seed"})
+		if s.Risk >= 0 {
+			out = append(out, Attribute{ent, "risk.score", map[string]any{
+				"score": s.Risk, "reasons": []any{}, "source": "rule-engine", "ttl": 300, "model_version": "rules-0.9"},
+				"pip.seed"})
+		}
 		if s.Clearance != "" {
 			out = append(out, Attribute{ent, "n2sf.clearance", s.Clearance, "pip.seed"})
 		}

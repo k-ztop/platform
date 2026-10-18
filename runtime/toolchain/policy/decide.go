@@ -83,8 +83,15 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 			return deny(res, DenyGrade), nil
 		}
 	}
-	if score, ok := riskScore(in.Attributes[AttrRisk]); ok && score >= b.riskDeny() {
+	score, haveRisk := riskScore(in.Attributes[AttrRisk])
+	switch {
+	case haveRisk && score >= b.riskDeny():
 		return deny(res, DenyRisk), nil
+	case !haveRisk && (grade == "C" || grade == "S") && b.riskUnavailable() != "open":
+		// No risk score (PIP down or no source): C and S resources close (P-4, draft default).
+		r := deny(res, DenyRisk)
+		r.ReasonCodes = append(r.ReasonCodes, "NO_SOURCE")
+		return r, nil
 	}
 
 	// rule outcome
@@ -101,12 +108,20 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	}
 
 	// ④ obligations: grade minimum assurance turns a permit into a step-up.
-	if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
-		acr := str(path(req, "subject", "properties", "acr"))
-		if acrRank[acr] < acrRank[r.MinAcr] {
-			res.ReasonCodes = []string{StepUpRequired}
-			res.Obligations = []map[string]any{{"type": "step_up", "params": map[string]any{"acr_values": r.MinAcr, "max_age": 300}}}
-			return res, nil
+	acr := str(path(req, "subject", "properties", "acr"))
+	if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" && acrRank[acr] < acrRank[r.MinAcr] {
+		return stepUp(res, r.MinAcr), nil
+	}
+	// Elevated risk below the deny threshold asks for one level above the grade minimum
+	// (P-2, only when the profile sets thresholds.risk_step_up). The target is fixed by the
+	// grade, so a session that re-authenticated to it is not asked again.
+	if su, ok := num(b.profile.Thresholds["risk_step_up"]); ok && haveRisk && score >= int(su) {
+		base := "loa1"
+		if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
+			base = r.MinAcr
+		}
+		if want := levelAbove(base); want != "" && acrRank[acr] < acrRank[want] {
+			return stepUp(res, want), nil
 		}
 	}
 	res.Allow = true
@@ -123,6 +138,34 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 		res.TTL = int(m)
 	}
 	return res, nil
+}
+
+func stepUp(r Result, level string) Result {
+	r.Allow = false
+	r.ReasonCodes = []string{StepUpRequired}
+	r.Obligations = []map[string]any{{"type": "step_up", "params": map[string]any{"acr_values": level, "max_age": 300}}}
+	r.TTL = 0
+	return r
+}
+
+// levelAbove returns the next assurance level ("" when already loa3: nothing higher to ask).
+func levelAbove(acr string) string {
+	switch acrRank[acr] {
+	case 0:
+		return "loa1"
+	case 1:
+		return "loa2"
+	case 2:
+		return "loa3"
+	}
+	return ""
+}
+
+func (b *Bundle) riskUnavailable() string {
+	if s, ok := b.profile.Thresholds["risk_unavailable"].(string); ok {
+		return s
+	}
+	return "deny_cs"
 }
 
 func deny(r Result, code string) Result {

@@ -37,7 +37,7 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | `ztop-testkit fixture peps` | PEP 속성 계약(Pep.spec.attribute_contract) | `ztop-pdp -peps-file` |
 | `contract/canonical.json` | 정규 JSON 벡터 - 관리 서버 `Canonical`과 Go 정책 도구가 같은 파일로 시험 | Java·Go 양쪽 |
 
-판단 표(fixtures.Expected): 공개 페이지 허용, loa3 필요한 S 페이지 → step_up, C 파일 인가 등급 부족 → DENY_GRADE, **계약 밖 PEP가 보낸 clearance 무시**, 위험점수 90 → DENY_RISK, 정책 없음 → DENY_NO_POLICY 등 11건.
+판단 표(fixtures.Expected): 공개 페이지 허용, loa3 필요한 S 페이지 → step_up, C 파일 인가 등급 부족 → DENY_GRADE, **계약 밖 PEP가 보낸 clearance 무시**, 위험점수 90 → DENY_RISK, 정책 없음 → DENY_NO_POLICY 등 13건(위험점수가 없으면 C·S 자원은 닫힘, P-4 포함).
 
 ## 실행
 
