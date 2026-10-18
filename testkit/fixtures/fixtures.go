@@ -73,6 +73,9 @@ type Subject struct {
 	Risk       int    // -1 = no risk score in the PIP
 	Clearance  string // given to the PIP as n2sf.clearance and, for trusted PEPs, in properties
 	Department string
+	// Device is the subject's device (properties.device_id) and its posture in the PIP:
+	// "compliant", "noncompliant" or "" (no device). Grade C needs a compliant one.
+	Device, Posture string
 }
 
 // Subjects of the fixture.
@@ -80,7 +83,11 @@ var Subjects = map[string]Subject{
 	"alice":   {ID: "u-alice", Risk: 10, Clearance: "S", Department: "dev", Props: props("loa2", []string{"pwd", "otp"}, "dev")},
 	"bob":     {ID: "u-bob", Risk: 20, Department: "guest", Props: props("loa1", []string{"pwd"}, "guest")},
 	"mallory": {ID: "u-mallory", Risk: 90, Department: "dev", Props: props("loa2", []string{"pwd", "otp"}, "dev")},
-	"carol":   {ID: "u-carol", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
+	"carol":   {ID: "u-carol", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev"), Device: "d-carol", Posture: "compliant"},
+	// frank has clearance C and loa3 but a device that is not compliant: C closes (DENY_DEVICE).
+	"frank": {ID: "u-frank", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev"), Device: "d-frank", Posture: "noncompliant"},
+	// gina has clearance C and a compliant device but loa2: the C floor (loa3) asks for step-up.
+	"gina": {ID: "u-gina", Risk: 5, Clearance: "C", Department: "sec", Props: props("loa2", []string{"pwd", "otp"}, "dev"), Device: "d-gina", Posture: "compliant"},
 	// dave has no risk score (no source / PIP down): C and S resources close (P-4, draft) as an
 	// evaluation error (EVAL_ATTRIBUTE_MISSING, policy model v0.2 4.2).
 	"dave": {ID: "u-dave", Risk: -1, Clearance: "C", Department: "sec", Props: props("loa3", []string{"pwd", "hwk"}, "dev")},
@@ -119,6 +126,9 @@ func Request(subject, resource, action string, trusted bool) map[string]any {
 	}
 	if s.Clearance != "" {
 		p["clearance"] = s.Clearance
+	}
+	if s.Device != "" {
+		p["device_id"] = s.Device
 	}
 	pep := TrustedPEP
 	if !trusted {
@@ -161,6 +171,8 @@ var Expected = []Case{
 	{"secret read with loa3", "carol", "secret", "read", true, Outcome{true, "ALLOW_POLICY", []string{"watermark"}}},
 	{"C file, clearance S", "alice", "salary", "read", true, Outcome{false, "DENY_GRADE", nil}},
 	{"C file, clearance C", "carol", "salary", "read", true, Outcome{true, "ALLOW_POLICY", nil}},
+	{"C file, device not compliant", "frank", "salary", "read", true, Outcome{false, "DENY_DEVICE", nil}},
+	{"C file, loa2 below the C floor", "gina", "salary", "read", true, Outcome{false, "STEP_UP_REQUIRED", []string{"step_up"}}},
 	{"C file, clearance from untrusted PEP", "alice", "salary", "read", false, Outcome{false, "DENY_GRADE", nil}},
 	{"server connect dev", "alice", "db", "connect", true, Outcome{true, "ALLOW_POLICY", []string{"record"}}},
 	{"server connect guest", "bob", "db", "connect", true, Outcome{false, "DENY_NO_POLICY", nil}},
@@ -182,8 +194,12 @@ type Attribute struct {
 // name) and hr.department.
 func Attributes() []Attribute {
 	var out []Attribute
-	for _, k := range []string{"alice", "bob", "carol", "mallory", "dave"} {
+	for _, k := range []string{"alice", "bob", "carol", "mallory", "dave", "frank", "gina"} {
 		s := Subjects[k]
+		if s.Device != "" {
+			out = append(out, Attribute{map[string]string{"type": "device", "id": s.Device}, "device.posture",
+				map[string]any{"device_id": s.Device, "managed": true, "compliance": s.Posture, "source": "edr"}, "pip.seed"})
+		}
 		ent := map[string]string{"type": "user", "id": s.ID}
 		if s.Risk >= 0 {
 			out = append(out, Attribute{ent, "risk.score", map[string]any{
@@ -206,6 +222,7 @@ func Peps() []map[string]any {
 		"attribute_contract": []any{
 			entry("subject.properties.issuer", "idp_assertion"),
 			entry("subject.properties.acr", "idp_assertion"),
+			entry("subject.properties.device_id", "pep"),
 			entry("subject.properties.amr", "idp_assertion"),
 			entry("subject.properties.groups", "idp_assertion"),
 			entry("subject.properties.clearance", "idp_assertion"),

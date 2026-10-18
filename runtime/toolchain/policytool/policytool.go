@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
@@ -159,7 +160,26 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 		sid, _ := sub["id"].(string)
 		cx, _ := r["context"].(map[string]any)
 		pep, _ := cx["pep_id"].(string)
-		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: attrs[st+"/"+sid], Contract: contracts[pep], Capabilities: caps[pep]})
+		// the subject's attributes plus its device's posture, as the PDP reads them (the device ID
+		// counts for C and S only inside the PEP's contract)
+		in := map[string]any{}
+		for k, v := range attrs[st+"/"+sid] {
+			in[k] = v
+		}
+		props, _ := sub["properties"].(map[string]any)
+		dev, _ := props["device_id"].(string)
+		res0, _ := r["resource"].(map[string]any)
+		rp, _ := res0["properties"].(map[string]any)
+		if g, _ := rp["n2sf_grade"].(string); (g == "C" || g == "S") && !slices.Contains(contracts[pep], "subject.properties.device_id") {
+			dev = ""
+		}
+		if st == "device" {
+			dev = sid
+		}
+		if p, ok := attrs["device/"+dev][policy.AttrPosture]; ok && dev != "" {
+			in[policy.AttrPosture] = p
+		}
+		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: in, Contract: contracts[pep], Capabilities: caps[pep]})
 		if err != nil {
 			return err
 		}

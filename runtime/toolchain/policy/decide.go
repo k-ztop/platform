@@ -9,10 +9,13 @@ import (
 
 // Reason codes used by the fixed stages (data-model/catalog/reason_codes.yaml).
 const (
-	AllowPolicy    = "ALLOW_POLICY"
-	DenyGrade      = "DENY_GRADE"
-	DenyRisk       = "DENY_RISK"
-	DenyNoPolicy   = "DENY_NO_POLICY"
+	AllowPolicy  = "ALLOW_POLICY"
+	DenyGrade    = "DENY_GRADE"
+	DenyRisk     = "DENY_RISK"
+	DenyNoPolicy = "DENY_NO_POLICY"
+	// DenyNoModel: a C or S resource and a bundle without a policy model and without a grade rule
+	// for that grade - the PDP fails closed ( new decision, fail-closed bundles).
+	DenyNoModel    = "DENY_NO_MODEL"
 	StepUpRequired = "STEP_UP_REQUIRED"
 	// Evaluation errors are denials (policy model v0.2 4.2): an unknown or expired attribute and
 	// a policy that cannot be evaluated (XACML Indeterminate).
@@ -151,8 +154,15 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 
 	}
 
-	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them.
-	if r, ok := b.profile.GradeRules[grade]; ok && r.MinClearance != "" {
+	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them. A bundle without a policy
+	// model fails closed for C and S: without a grade rule the grade is not judged at all, so
+	// deny; with one, the floors of the meta-policy apply whatever the profile says (C: clearance
+	// C, loa3 and a compliant device; S: clearance S, loa2) - policy model v0.2 6.2.
+	gr, haveRule := b.gradeRule(grade)
+	if (grade == "C" || grade == "S") && !haveRule {
+		return deny(res, DenyNoModel), nil
+	}
+	if r := gr; r.MinClearance != "" {
 		cl := str(in.Attributes[AttrClearance])
 		if cl == "" {
 			cl = str(path(req, "subject", "properties", "clearance"))
@@ -162,6 +172,12 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 		}
 		if c, known := gradeRank[cl]; !known || c < gradeRank[r.MinClearance] {
 			return deny(res, DenyGrade), nil
+		}
+	}
+	if grade == "C" {
+		// the top grade needs a compliant device; a trust exception does not waive it
+		if code := deviceCheck(req, in, &Device{Trust: "compliant"}); code != "" {
+			return deny(res, code), nil
 		}
 	}
 	// A trust exception may waive the risk stage (risk_threshold), never the grade.
@@ -192,16 +208,16 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 
 	// ④ obligations: grade minimum assurance turns a permit into a step-up.
 	acr := str(path(req, "subject", "properties", "acr"))
-	if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" && acrRank[acr] < acrRank[r.MinAcr] {
-		return stepUp(res, r.MinAcr), nil
+	if gr.MinAcr != "" && acrRank[acr] < acrRank[gr.MinAcr] {
+		return stepUp(res, gr.MinAcr), nil
 	}
 	// Elevated risk below the deny threshold asks for one level above the grade minimum
 	// (P-2, only when the profile sets thresholds.risk_step_up). The target is fixed by the
 	// grade, so a session that re-authenticated to it is not asked again.
 	if su := b.profile.Thresholds.RiskStepUp; su != nil && !skipRisk && haveRisk && score >= *su {
 		base := "loa1"
-		if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
-			base = r.MinAcr
+		if gr.MinAcr != "" {
+			base = gr.MinAcr
 		}
 		if want := levelAbove(base); want != "" && acrRank[acr] < acrRank[want] {
 			return stepUp(res, want), nil
@@ -270,6 +286,20 @@ func levelAbove(acr string) string {
 		return "loa3"
 	}
 	return ""
+}
+
+// gradeRule is the profile's rule for a grade with the meta-policy floors (C: clearance C, loa3;
+// S: clearance S, loa2); ok is false when the profile has no rule for the grade.
+func (b *Bundle) gradeRule(grade string) (GradeRule, bool) {
+	r, ok := b.profile.GradeRules[grade]
+	floor := map[string]GradeRule{"C": {MinClearance: "C", MinAcr: "loa3"}, "S": {MinClearance: "S", MinAcr: "loa2"}}[grade]
+	if gradeRank[r.MinClearance] < gradeRank[floor.MinClearance] || r.MinClearance == "" {
+		r.MinClearance = floor.MinClearance
+	}
+	if acrRank[r.MinAcr] < acrRank[floor.MinAcr] {
+		r.MinAcr = floor.MinAcr
+	}
+	return r, ok
 }
 
 func (b *Bundle) riskUnavailable() string {

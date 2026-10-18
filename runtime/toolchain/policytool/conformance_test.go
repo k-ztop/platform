@@ -36,7 +36,7 @@ func TestConformance(t *testing.T) {
 			t.Errorf("%s %s %s: %s", r.ID, r.Status, r.Title, strings.Join(r.Messages, "; "))
 		}
 	}
-	if n != 7 {
-		t.Errorf("%d cases ran, want 7 (T-CON-01~04, T-NST-07~09)", n)
+	if n != 8 {
+		t.Errorf("%d cases ran, want 8 (T-CON-01~05, T-NST-07~09)", n)
 	}
 }

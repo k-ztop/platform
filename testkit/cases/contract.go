@@ -106,5 +106,32 @@ func contractCases() []kit.Case {
 				sv, _ := b["source_versions"].(map[string]any)
 				t.Check(sv["conformance-base"] == float64(1), "source_versions %v", sv)
 			}},
+		{ID: "T-CON-05", Title: "정책 모델·등급 규칙 없는 번들: C·S 자원은 인증 수준·기기와 상관없이 거부(DENY_NO_MODEL), 공개는 정책대로", Target: tl,
+			Refs: []string{"정책모델 v0.2 6.2", "fail-closed", "가동 시험 4차 E5-b·E5-c"}, Run: func(t *kit.T) {
+				content := fixtures.BundleContent()
+				content["policy_set"].(map[string]any)["profile_chain"] = []any{}
+				delete(content, "profiles")
+				reqs := []any{
+					fixtures.Request("bob", "salary", "read", true),   // C, loa1, no device
+					fixtures.Request("frank", "salary", "read", true), // C, loa3, device not compliant
+					fixtures.Request("carol", "salary", "read", true), // C, loa3, compliant device: still no model
+					fixtures.Request("bob", "secret", "read", true),   // S, loa1
+					fixtures.Request("bob", "public", "read", true),   // O
+				}
+				out := tool(t, []string{"simulate"}, map[string]any{"revision": "default:no-model@1", "content": content, "requests": reqs,
+					"attributes": fixtures.Attributes(), "peps": fixtures.Peps()})
+				ds, _ := out["decisions"].([]any)
+				if !t.Check(len(ds) == len(reqs), "%d decisions, want %d", len(ds), len(reqs)) {
+					return
+				}
+				for i := range 4 {
+					var d Decision
+					_ = json.Unmarshal(mustJSON(ds[i]), &d)
+					t.Check(!d.Decision && has(d.Context.ReasonCodes, "DENY_NO_MODEL"), "request %d: %v %v, want DENY_NO_MODEL", i, d.Decision, d.Context.ReasonCodes)
+				}
+				var o Decision
+				_ = json.Unmarshal(mustJSON(ds[4]), &o)
+				t.Check(o.Decision, "O page: %v %v, want the policy's permit", o.Decision, o.Context.ReasonCodes)
+			}},
 	}
 }

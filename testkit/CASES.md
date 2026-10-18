@@ -31,6 +31,7 @@
 | T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류·decision 규칙 없음은 오류 | | |
 | T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |
 | T-CON-04 | tool | 번들 생성(M7): digest = sha256(정규 JSON), 대역 서명(stub-hs256) 아님 | | |
+| T-CON-05 | tool | 정책 모델·등급 규칙 없는 번들: C·S 자원은 인증 수준·기기와 상관없이 거부(DENY_NO_MODEL), 공개는 정책대로 | fail-closed, 가동 시험 4차 E5-b·E5-c | |
 | T-CRY-01 | crypto | 암호 프로파일 조회: pqc·fips·kcmvp 중 하나, 허용 목록에 none·HMAC 없음 | | |
 | T-CRY-02 | crypto | 허용 알고리즘마다 서명·검증 왕복, 바뀐 데이터는 검증 실패 | 암호 SPI | |
 | T-CRY-03 | crypto | 프로파일 밖 알고리즘(HS256·none·RS1)은 거부 (Problem) | | |
