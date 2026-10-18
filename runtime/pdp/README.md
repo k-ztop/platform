@@ -29,7 +29,7 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 - 결정 ttl 상한(⑤ 일부): 허용 ttl = min(정책 ttl, `decision_ttl_max`, 적용한 신뢰도 예외의 `valid_until`까지 남은 시간, 판단에 쓴 F2 값 중 가장 이른 `expires_at`까지 남은 시간). 세션 남은 시간·재인증 만료는 v0.2 결정 뒤.
 - 평가 오류는 거부: 속성을 알 수 없으면 `EVAL_ATTRIBUTE_MISSING`(값 없음·PIP 연결 안 됨), 유효 기간이 지났으면 `EVAL_ATTRIBUTE_EXPIRED`(F2 `missing` 근거 EXPIRED) - 위험점수가 없는 C·S 자원(`risk_unavailable`)과 등급 규칙이 있는데 인가 등급을 모를 때. 정책 실행 오류·판단 계약 위반은 `EVAL_POLICY_ERROR` 거부(200 + `decision:false`, 경고 로그) - 예전처럼 500을 돌려 PEP failsafe로 빠지지 않음.
 - PEP 신원 = mTLS 클라이언트 인증서(URI SAN `urn:ztop:pep:<id>` 또는 CN). `context.pep_id`가 다르면 403. `-insecure`(개발용)만 인증서 없이 받습니다.
-- 결정 토큰: 허용 + 클라이언트 인증서가 있을 때만, ES256 인스턴스 키(결정 전 임시), `cnf.x5t#S256` = PEP 인증서.
+- 결정 토큰: 허용 + 클라이언트 인증서가 있을 때만, 의무는 종류(`obl`)와 params(`ztop_obl`)를 함께 담음, ES256 인스턴스 키(결정 전 임시), `cnf.x5t#S256` = PEP 인증서.
 - 토큰 폐기: PDP는 발급한 토큰(jti·sub·sid·만료)을 만료까지 기억하고, 폐기 요청에 맞는 미만료 토큰을 `token_revocations`에 기록(`-revocation-dsn-file`, 없으면 메모리). 새 폐기 세대(`rev_gen`)를 이후 토큰에 넣고 5초마다 표의 최신 세대(관리 서버가 쓴 것 포함)를 읽음. 토큰에 `auth_time`(F1 `subject.properties.auth_time`이 있을 때). 인스턴스가 여럿이면 기억은 인스턴스별이라 폐기 요청을 모든 인스턴스에 보내야 함(다음: 공유 표에서 jti 찾기).
 - F2: `-pip-url`(위험점수 `risk.score`, 인가 등급 `n2sf.clearance`), F3: `-events-url`로 `kr.ztop.decision.v1`(상관키 requestid·decisionid·policyrev·pepid).
 - 설정: 플래그 또는 `ZTOP_PDP_<이름>` 환경 변수. `-listen`이 없으면 예전 껍데기처럼 포트 없이 대기(설치기 호환).

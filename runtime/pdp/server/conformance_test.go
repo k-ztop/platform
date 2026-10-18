@@ -217,6 +217,10 @@ func TestTokenRevocation(t *testing.T) {
 		return c
 	}
 	old := issue()
+	// KR-24: the obligations travel with their params, signed (carol's S page: watermark).
+	if obl, _ := claims(old)["ztop_obl"].([]any); len(obl) != 1 || obl[0].(map[string]any)["type"] != "watermark" {
+		t.Errorf("ztop_obl %v", claims(old)["ztop_obl"])
+	}
 	if claims(old)["rev_gen"] != 0.0 {
 		t.Fatalf("first token rev_gen %v", claims(old)["rev_gen"])
 	}

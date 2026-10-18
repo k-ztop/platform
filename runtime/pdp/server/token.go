@@ -70,6 +70,13 @@ func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, d
 		"obl": res.ObligationTypes(), "iat": now, "nbf": now, "exp": now + int64(res.TTL), "jti": jti,
 		"cnf": map[string]any{"x5t#S256": x5t},
 	}
+	if len(res.Obligations) > 0 {
+		obl := make([]any, 0, len(res.Obligations))
+		for _, o := range res.Obligations {
+			obl = append(obl, o)
+		}
+		claims["ztop_obl"] = obl // types with params, signed
+	}
 	if sid := str(path(req, "context", "session_id")); sid != "" {
 		claims["sid"] = sid
 	}
