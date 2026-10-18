@@ -37,6 +37,7 @@ func ServerTLS(caFile string) (*tls.Config, error) {
 type Policy struct {
 	AllowPEP bool     // PEP certificates (urn:ztop:pep:) too, e.g. F3 for PEP Agent events
 	Paths    []string // path prefixes that need a certificate; empty = every path but GET /healthz
+	Except   []string // path prefixes inside Paths that check their callers themselves (PIP feeds)
 }
 
 // Require answers 401 (RFC 9457) to a request without a verified client certificate and 403
@@ -60,6 +61,11 @@ func Require(next http.Handler, p Policy) http.Handler {
 }
 
 func (p Policy) protects(r *http.Request) bool {
+	for _, pre := range p.Except {
+		if strings.HasPrefix(r.URL.Path, pre) {
+			return false
+		}
+	}
 	if len(p.Paths) == 0 {
 		return r.Method != http.MethodGet || r.URL.Path != "/healthz"
 	}
