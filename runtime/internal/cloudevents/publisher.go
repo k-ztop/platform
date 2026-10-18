@@ -40,6 +40,8 @@ type Publisher struct {
 	once     sync.Once
 	mu       sync.Mutex
 	captured []map[string]any // when URL == ""
+
+	spool *spool // undelivered batches (EnableSpool), nil = drop after the retries
 }
 
 // New starts a publisher for one component instance.
@@ -147,21 +149,32 @@ func (p *Publisher) send(batch []map[string]any) {
 		return
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/events/v1", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/cloudevents-batch+json")
-		res, err := p.HTTP.Do(req)
-		if err == nil {
-			_ = res.Body.Close()
-		}
-		cancel()
-		if err == nil && res.StatusCode == http.StatusOK {
+		if p.post(body) {
 			return
 		}
 		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
 	}
+	if p.spool != nil {
+		if err := p.spool.put(body, len(batch)); err == nil {
+			return
+		}
+	}
 	p.dropped.Add(uint64(len(batch)))
 	p.Log.Warn("F3 publish failed, batch dropped", "events", len(batch))
+}
+
+// post sends one encoded batch; true when ztop-events took it.
+func (p *Publisher) post(body []byte) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/events/v1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/cloudevents-batch+json")
+	res, err := p.HTTP.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = res.Body.Close()
+	return res.StatusCode == http.StatusOK
 }
 
 // NewUUIDv7 returns a new UUIDv7.
