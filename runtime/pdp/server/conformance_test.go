@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
+	"github.com/k-ztop/platform/runtime/internal/idtoken"
 	"github.com/k-ztop/platform/runtime/pdp/server"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 	"github.com/k-ztop/platform/testkit/cases"
@@ -283,5 +284,76 @@ func TestPepFetcher(t *testing.T) {
 	fail = true
 	if err := f.Once(context.Background(), reg); err == nil || len(reg.Contract("pep-a")) != 1 {
 		t.Errorf("failed read must keep the last list: %v", err)
+	}
+}
+
+// RT-25: a subject token of a trusted issuer gives verified properties (issuer, acr, mapped
+// claims) that count even for an S resource from a PEP whose contract does not cover them; a
+// forged or foreign token is denied with DENY_TOKEN_INVALID and never reaches the policies.
+func TestSubjectToken(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	b, _ := k.PublicKey.Bytes()
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kty": "EC", "crv": "P-256", "kid": "k1", "alg": "ES256",
+			"x": base64.RawURLEncoding.EncodeToString(b[1:33]), "y": base64.RawURLEncoding.EncodeToString(b[33:65])}}})
+	}))
+	defer jwks.Close()
+	sign := func(key *ecdsa.PrivateKey, claims map[string]any) string {
+		h, _ := json.Marshal(map[string]any{"alg": "ES256", "kid": "k1", "typ": "JWT"})
+		p, _ := json.Marshal(claims)
+		in := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(p)
+		d := sha256.Sum256([]byte(in))
+		r, s, _ := ecdsa.Sign(rand.Reader, key, d[:])
+		sig := make([]byte, 64)
+		r.FillBytes(sig[:32])
+		s.FillBytes(sig[32:])
+		return in + "." + base64.RawURLEncoding.EncodeToString(sig)
+	}
+	v, err := idtoken.New([]idtoken.Issuer{{Name: "partner", Issuer: "https://idp.partner.example.test", JWKSURI: jwks.URL,
+		Audiences: []string{"ztop"}, Mappings: []idtoken.Mapping{{From: "org.clearance", To: "clearance"}}}}, jwks.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true,
+		PIP: newSeedPIP(), IDTokens: v, Peps: server.NewPepRegistry()})
+	content, _ := json.Marshal(fixtures.BundleContent())
+	bundle, _ := policy.Load(context.Background(), fixtures.Revision, content)
+	srv.SetBundle(bundle)
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	now := time.Now().Unix()
+	claims := map[string]any{"iss": "https://idp.partner.example.test", "sub": "u-carol", "aud": "ztop", "exp": now + 300, "iat": now,
+		"acr": "loa3", "amr": []any{"pwd", "hwk"}, "org": map[string]any{"clearance": "C"}}
+	ask := func(tok string) (bool, []string) {
+		req := fixtures.Request("carol", "secret", "read", false) // PEP without a contract: its own acr/clearance do not count
+		p := req["subject"].(map[string]any)["properties"].(map[string]any)
+		delete(p, "acr")
+		p["id_token"] = tok
+		body, _ := json.Marshal(req)
+		hr, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/access/v1/evaluation", strings.NewReader(string(body)))
+		res, err := ts.Client().Do(hr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var d struct {
+			Decision bool `json:"decision"`
+			Context  struct {
+				Reasons []string `json:"reason_codes"`
+			} `json:"context"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		return d.Decision, d.Context.Reasons
+	}
+	if ok, r := ask(sign(k, claims)); !ok {
+		t.Errorf("verified token (loa3 from the token): %v", r)
+	}
+	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if ok, r := ask(sign(other, claims)); ok || r[0] != policy.DenyTokenInvalid {
+		t.Errorf("forged token: %v %v", ok, r)
+	}
+	claims["aud"] = "someone-else"
+	if ok, r := ask(sign(k, claims)); ok || r[0] != policy.DenyTokenInvalid {
+		t.Errorf("wrong audience: %v %v", ok, r)
 	}
 }

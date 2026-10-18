@@ -32,6 +32,7 @@ import (
 	"github.com/k-ztop/platform/runtime/internal/buildinfo"
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/internal/db"
+	"github.com/k-ztop/platform/runtime/internal/idtoken"
 	"github.com/k-ztop/platform/runtime/internal/mtls"
 	"github.com/k-ztop/platform/runtime/internal/oauth"
 	"github.com/k-ztop/platform/runtime/internal/shell"
@@ -58,6 +59,7 @@ func run(args []string, stdout io.Writer) int {
 	bundleToken := fs.String("bundle-token-file", env("BUNDLE_TOKEN_FILE", ""), "file holding a runtime-role bearer token for -bundle-url (alternative to -token-url)")
 	tokenURL := fs.String("token-url", env("TOKEN_URL", ""), "IdP token endpoint for the runtime ApiClient (client_credentials)")
 	clientID := fs.String("client-id", env("CLIENT_ID", ""), "runtime ApiClient client_id")
+	idpFile := fs.String("idp-file", env("IDP_FILE", ""), "trusted token issuers [{name, issuer, jwks_uri, audiences, claim_mappings}] for subject.properties.id_token")
 	revDSN := fs.String("revocation-dsn-file", env("REVOCATION_DSN_FILE", ""), "file holding the PostgreSQL DSN of the tenant schema (token_revocations); empty = in memory")
 	clientSecret := fs.String("client-secret-file", env("CLIENT_SECRET_FILE", ""), "file holding the runtime ApiClient secret")
 	bundleKeys := fs.String("bundle-keys", env("BUNDLE_KEYS", ""), "PEM public keys trusted for bundle signatures")
@@ -116,6 +118,16 @@ func run(args []string, stdout io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *idpFile != "" {
+		iss, err := idtoken.LoadIssuers(*idpFile)
+		if err == nil {
+			cfg.IDTokens, err = idtoken.New(iss, &http.Client{Timeout: 10 * time.Second})
+		}
+		if err != nil {
+			log.Error("idp file", "err", err)
+			return 2
+		}
+	}
 	cfg.Revocations = &server.MemoryRevocations{}
 	if *revDSN != "" {
 		b, err := os.ReadFile(*revDSN)

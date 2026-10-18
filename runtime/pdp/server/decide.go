@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -28,15 +29,26 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
 	} else {
 		rev = b.Revision
-		attrs, until, missing := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
-		var err error
-		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep),
-			AttributesUntil: until, Missing: missing})
-		if err != nil {
-			return nil, err
-		}
-		if res.EvalError != "" {
-			s.cfg.Log.Warn("policy not evaluated, denied", "code", policy.EvalPolicyError, "err", res.EvalError, "revision", b.Revision)
+		var verified map[string]any
+		var tokErr error
+		req, verified, tokErr = s.subjectToken(ctx, req)
+		if tokErr != nil {
+			s.cfg.Log.Info("subject token refused", "err", tokErr)
+			res = policy.Result{ReasonCodes: []string{policy.DenyTokenInvalid}, Grade: "O"}
+		} else {
+			attrs, until, missing := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
+			var err error
+			res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep),
+				AttributesUntil: until, Missing: missing, Verified: verified})
+			if err != nil {
+				return nil, err
+			}
+			if res.EvalError != "" {
+				s.cfg.Log.Warn("policy not evaluated, denied", "code", policy.EvalPolicyError, "err", res.EvalError, "revision", b.Revision)
+			}
+			if len(verified) > 0 {
+				req = mergeSubject(req, verified) // the decision token carries the verified issuer and amr
+			}
 		}
 	}
 	token, jti := "", ""
@@ -117,4 +129,71 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		}
 	}
 	return vals, until, missing
+}
+
+// subjectToken verifies subject.properties.id_token (RT-25, KR-25 draft). The token is always
+// removed from the request (it never reaches policies, events or the decision token). A token
+// that does not verify, or whose sub is not subject.id, is an error: the request is denied with
+// DENY_TOKEN_INVALID. Without a verifier the property is only dropped.
+func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[string]any, map[string]any, error) {
+	sub, _ := req["subject"].(map[string]any)
+	props, _ := sub["properties"].(map[string]any)
+	tok, _ := props["id_token"].(string)
+	if tok == "" {
+		return req, nil, nil
+	}
+	np := map[string]any{}
+	for k, v := range props {
+		if k != "id_token" {
+			np[k] = v
+		}
+	}
+	ns := map[string]any{}
+	for k, v := range sub {
+		ns[k] = v
+	}
+	ns["properties"] = np
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	out["subject"] = ns
+	if s.cfg.IDTokens == nil {
+		return out, nil, nil
+	}
+	r, err := s.cfg.IDTokens.Verify(ctx, tok)
+	if err != nil {
+		return out, nil, err
+	}
+	if id := str(ns["id"]); id != "" && id != r.Subject {
+		return out, nil, fmt.Errorf("subject.id %q is not the token sub", id)
+	}
+	ns["id"] = r.Subject
+	return out, r.Properties, nil
+}
+
+// mergeSubject sets subject properties on a copy of the request.
+func mergeSubject(req map[string]any, props map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	sub := map[string]any{}
+	if s, ok := req["subject"].(map[string]any); ok {
+		for k, v := range s {
+			sub[k] = v
+		}
+	}
+	p := map[string]any{}
+	if old, ok := sub["properties"].(map[string]any); ok {
+		for k, v := range old {
+			p[k] = v
+		}
+	}
+	for k, v := range props {
+		p[k] = v
+	}
+	sub["properties"] = p
+	out["subject"] = sub
+	return out
 }

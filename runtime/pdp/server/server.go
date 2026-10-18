@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/k-ztop/platform/runtime/internal/idtoken"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
@@ -37,7 +38,10 @@ type Config struct {
 	// Revocations records revoked decision tokens; nil = no revocation endpoint and
 	// rev_gen 0 in every token.
 	Revocations RevocationStore
-	Log         *slog.Logger
+	// IDTokens verifies subject tokens (subject.properties.id_token) of the trusted issuers;
+	// nil = tokens are not accepted (the property is dropped).
+	IDTokens *idtoken.Verifier
+	Log      *slog.Logger
 	// PIPTimeout bounds the F2 call inside a decision.
 	PIPTimeout time.Duration
 }

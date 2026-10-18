@@ -21,6 +21,8 @@ const (
 	EvalAttributeMissing = "EVAL_ATTRIBUTE_MISSING"
 	EvalAttributeExpired = "EVAL_ATTRIBUTE_EXPIRED"
 	EvalPolicyError      = "EVAL_POLICY_ERROR"
+	// DenyTokenInvalid: the subject token the PEP passed does not verify.
+	DenyTokenInvalid = "DENY_TOKEN_INVALID" //nolint:gosec // a reason code, not a credential
 )
 
 // Attribute names the fixed stages read from the PIP (F2).
@@ -58,6 +60,10 @@ type Input struct {
 	AttributesUntil time.Time
 	// Missing gives the F2 reason (NO_SOURCE, EXPIRED, …) for attributes not in Attributes.
 	Missing map[string]string
+	// Verified are subject properties from a token the PDP verified itself (RT-25: issuer, acr,
+	// amr, auth_time, ClaimMapping results). They are set after the attribute contract filter:
+	// the PEP did not assert them.
+	Verified map[string]any
 }
 
 var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
@@ -73,6 +79,9 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	}
 	if grade == "C" || grade == "S" {
 		req = filterContract(req, in.Contract)
+	}
+	if len(in.Verified) > 0 {
+		req = withProperties(req, in.Verified)
 	}
 	req = b.normalizeLoa(req)
 	input := map[string]any{}
@@ -401,6 +410,32 @@ func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
 	}
 	ns["properties"] = np
 	out["subject"] = ns
+	return out
+}
+
+// withProperties copies the request with the given subject properties set.
+func withProperties(req map[string]any, props map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	sub := map[string]any{}
+	if s, ok := req["subject"].(map[string]any); ok {
+		for k, v := range s {
+			sub[k] = v
+		}
+	}
+	p := map[string]any{}
+	if old, ok := sub["properties"].(map[string]any); ok {
+		for k, v := range old {
+			p[k] = v
+		}
+	}
+	for k, v := range props {
+		p[k] = v
+	}
+	sub["properties"] = p
+	out["subject"] = sub
 	return out
 }
 
