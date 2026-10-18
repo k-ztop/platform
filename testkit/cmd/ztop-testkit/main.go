@@ -2,7 +2,7 @@
 //
 //	ztop-testkit run  -pdp URL -pip URL -events URL -adapter URL -mgmt URL [-fixture] [-only T-AZN,T-TOK] …
 //	ztop-testkit list [-md]
-//	ztop-testkit fixture bundle|attributes|peps|rego
+//	ztop-testkit fixture bundle|attributes|peps|ldap|rego
 //
 // Exit code: 0 no failures, 1 failures (or NOTIMPL with -strict), 2 usage.
 package main
@@ -61,7 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "fixture":
 		if len(args) != 2 {
-			fmt.Fprintln(stderr, "usage: ztop-testkit fixture bundle|attributes|peps|rego")
+			fmt.Fprintln(stderr, "usage: ztop-testkit fixture bundle|attributes|peps|ldap|rego")
 			return 2
 		}
 		switch args[1] {
@@ -71,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = stdout.Write(fixtures.JSON(fixtures.Attributes()))
 		case "peps":
 			_, _ = stdout.Write(fixtures.JSON(fixtures.Peps()))
+		case "ldap":
+			_, _ = stdout.Write(fixtures.JSON(fixtures.LDAPDirectory()))
 		case "rego":
 			fmt.Fprint(stdout, fixtures.Rego())
 		default:
@@ -89,7 +91,7 @@ func runCases(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	targets := map[string]*string{}
-	for _, tg := range []string{kit.TargetPDP, kit.TargetPIP, kit.TargetEvents, kit.TargetAdapter, kit.TargetMgmt} {
+	for _, tg := range []string{kit.TargetPDP, kit.TargetPIP, kit.TargetEvents, kit.TargetAdapter, kit.TargetMgmt, kit.TargetCrypto, kit.TargetLDAP} {
 		targets[tg] = fs.String(tg, "", "base URL of the "+tg+" target")
 	}
 	specDir := fs.String("spec", "", "k-ztop/spec checkout (default $ZTOP_SPEC_DIR or the sibling checkout)")

@@ -22,6 +22,8 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | T-KISA | adapter | **B과제 호환 어댑터**: 별칭표, 판단·STEP_UP·신뢰도=100-위험점수·속성·JWKS·이벤트, 미지원·범위 밖·비공개 501, 비밀값 버리기 | 14 |
 | T-PEP · T-MGT | mgmt | F5 REST·관리 API 인증 음성 시험 (관리 서버 세션 몫의 계약 확인) | 6 |
 | T-PRV | spec | Provider 매니페스트 형식·슬롯 이름 | 1 |
+| T-CRY | crypto | ztop-crypto: 암호 프로파일 허용 목록, 알고리즘마다 서명·검증 왕복(ML-DSA 포함), 프로파일 밖 알고리즘 거부, 키 감싸기, JWKS·키 목록에 비밀 없음, PEP 인증서 발급(URI SAN·CSR 위조 거부) | 8 |
+| T-LDP | ldap | ztop-ldap: RootDSE, bind 성공·실패·빈 비밀번호 거부, 익명 검색 거부, 사용자·그룹·복합 필터 검색, 쓰기 거부(53), 테넌트 분리 | 7 |
 
 ## 고정 정책 (fixtures/)
 
@@ -65,6 +67,8 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 | tool | T-CON 4 | PASS | `runtime/toolchain` (`ztop-policytool`) |
 | adapter | T-KISA 14 | PASS (실제 PDP·PIP·events와 함께) | `adapters/kisa` |
 | pepagent | T-DIS 8 · T-CNX 8 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |
+| crypto | T-CRY 8 | PASS (pqc·kcmvp 프로파일, kcmvp 키 감싸기는 1.0이라 SKIP) | `runtime/crypto` |
+| ldap | T-LDP 7 | PASS | `runtime/ldap` |
 | mgmt | T-PEP 3 · T-MGT 3 | 관리 서버(mgmt-dev)에서 실행 예정 | 관리 서버 세션 |
 
-남은 순서: 설치 환경(VM)에서 전 구간 `ztop-testkit run`, ztop-crypto, ztop-ldap, T-PRV-02(Provider SPI `Describe`·`Health`).
+남은 순서: 설치 환경(VM)에서 전 구간 `ztop-testkit run`, PDP 토큰 서명을 ztop-crypto로(결정 후), LDAP bind 확인 Keycloak 확장(관리 서버 세션), T-PRV-02(Provider SPI `Describe`·`Health`).

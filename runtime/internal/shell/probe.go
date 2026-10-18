@@ -8,24 +8,29 @@ import (
 	"time"
 )
 
-// Probe asks a running service on listen for GET /healthz (204) over HTTP, then HTTPS. It
+// Probe asks a running service on listen for GET /healthz (204), over HTTPS when the service
+// serves TLS (so the server logs no "HTTP request to an HTTPS server"), else over HTTP. It
 // returns the process exit code for -healthcheck.
-func Probe(listen string) int {
+func Probe(listen string, useTLS bool) int {
 	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // local liveness probe of our own process only
-	for _, scheme := range []string{"http", "https"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+listen+"/healthz", nil)
-		if err == nil {
-			if res, err := c.Do(req); err == nil {
-				_ = res.Body.Close()
-				if res.StatusCode == http.StatusNoContent {
-					cancel()
-					return 0
-				}
-			}
-		}
-		cancel()
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+listen+"/healthz", nil)
+	if err != nil {
+		return 1
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return 1
+	}
+	_ = res.Body.Close()
+	if res.StatusCode == http.StatusNoContent {
+		return 0
 	}
 	return 1
 }

@@ -41,6 +41,8 @@ const (
 	TargetPEPAgent = "pepagent" // PEP Agent local decision endpoint (started by a hook)
 	TargetSpec     = "spec"     // the spec checkout only, no server
 	TargetTool     = "tool"     // Go policy tool (validate, simulate, build; MS-6), run by a hook
+	TargetCrypto   = "crypto"   // ztop-crypto internal API
+	TargetLDAP     = "ldap"     // ztop-ldap, URL ldap:// or ldaps://
 )
 
 // Case is one conformance test.
@@ -77,6 +79,8 @@ type Hooks struct {
 	// PolicyTool runs the Go policy tool with args and stdin and returns stdout.
 	// cmd/ztop-testkit sets it from -policytool <binary>. Used by T-CON.
 	PolicyTool func(args []string, stdin []byte) ([]byte, error)
+	// LDAPPassword returns a password the LDAP target's bind verifier accepts for a fixture user.
+	LDAPPassword func(user string) string
 }
 
 // AgentOptions configure a PEP Agent under test.

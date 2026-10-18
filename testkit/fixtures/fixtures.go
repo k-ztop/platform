@@ -215,3 +215,35 @@ func JSON(v any) []byte {
 	}
 	return append(b, '\n')
 }
+
+// LDAP view of the fixture (ztop-ldap, D53): one tenant under LDAPBaseDN.
+const LDAPBaseDN = "ou=default,dc=ztop"
+
+// LDAPUserDN is the DN of a fixture user (uid = the fixture name).
+func LDAPUserDN(name string) string { return "uid=" + name + ",ou=people," + LDAPBaseDN }
+
+// LDAPGroupDN is the DN of a group.
+func LDAPGroupDN(name string) string { return "cn=" + name + ",ou=groups," + LDAPBaseDN }
+
+// LDAPDirectory is the directory snapshot ztop-ldap loads (-directory-file): users and groups
+// of each tenant. Passwords are never in it; binds go to the verifier.
+func LDAPDirectory() map[string]any {
+	names := map[string]string{"alice": "Alice Kim", "bob": "Bob Lee", "carol": "Carol Park", "mallory": "Mallory Choi"}
+	groups := map[string][]any{}
+	var users []any
+	for _, k := range []string{"alice", "bob", "carol", "mallory"} {
+		s := Subjects[k]
+		g, _ := s.Props["groups"].([]any)
+		var gs []any
+		for _, x := range g {
+			gs = append(gs, x)
+			groups[x.(string)] = append(groups[x.(string)], k)
+		}
+		users = append(users, map[string]any{"uid": k, "cn": names[k], "mail": k + "@example.test", "id": s.ID, "groups": gs})
+	}
+	var gl []any
+	for _, g := range []string{"dev", "guest"} {
+		gl = append(gl, map[string]any{"cn": g, "members": groups[g]})
+	}
+	return map[string]any{"tenants": []any{map[string]any{"tenant": Tenant, "base_dn": LDAPBaseDN, "users": users, "groups": gl}}}
+}

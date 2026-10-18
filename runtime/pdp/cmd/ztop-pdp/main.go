@@ -73,7 +73,7 @@ func run(args []string, stdout io.Writer) int {
 		if *listen == "" {
 			return 0
 		}
-		return shell.Probe(*listen)
+		return shell.Probe(*listen, *cert != "")
 	case *listen == "":
 		return shell.Main("ztop-pdp", nil, stdout)
 	}

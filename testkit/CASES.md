@@ -30,6 +30,14 @@
 | T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류는 문제 항목 | | |
 | T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |
 | T-CON-04 | tool | 번들 생성(M7): digest = sha256(정규 JSON), 대역 서명(stub-hs256) 아님 | | |
+| T-CRY-01 | crypto | 암호 프로파일 조회: pqc·fips·kcmvp 중 하나, 허용 목록에 none·HMAC 없음 | | |
+| T-CRY-02 | crypto | 허용 알고리즘마다 서명·검증 왕복, 바뀐 데이터는 검증 실패 | 암호 SPI | |
+| T-CRY-03 | crypto | 프로파일 밖 알고리즘(HS256·none·RS1)은 거부 (Problem) | | |
+| T-CRY-04 | crypto | 키 감싸기·풀기 왕복 (프로파일에 감싸기 알고리즘이 있을 때) | 암호 SPI | |
+| T-CRY-05 | crypto | JWKS·키 목록에 비밀 값이 없음 (공개 정보만) | Key(공개 정보만) | |
+| T-CRY-06 | crypto | 없는 키 → 404 not_found | | |
+| T-CRY-07 | crypto | PEP 인증서 발급: CSR → 테넌트 PEP CA 체인, URI SAN urn:ztop:pep:<id>, 클라이언트 인증 용도 | E5 | |
+| T-CRY-08 | crypto | 서명이 맞지 않는 CSR·잘못된 pep_id 거부 | | |
 | T-DIS-01 | pepagent | PDP 정상: 에이전트가 PDP 결정을 그대로 전달 | failsafe | |
 | T-DIS-02 | pepagent | PDP 단절 + failsafe deny → DENY_PDP_UNAVAILABLE | failsafe | |
 | T-DIS-03 | pepagent | PDP 단절 + failsafe cache → ttl 안의 캐시 허용만 재사용 | failsafe | |
@@ -58,6 +66,13 @@
 | T-KISA-12 | adapter | SecurityEvent.Push → F3 이벤트 발행 | | |
 | T-KISA-13 | adapter | 다건 판단 별칭 없음 → 표준 /access/v1/evaluations 안내 (별칭) | 함수목록 원칙 (e) | |
 | T-KISA-14 | adapter | 본문 비밀값(password·client_secret 등)은 버리고 판단 | 함수목록 4절 규칙 5 | 예 |
+| T-LDP-01 | ldap | RootDSE: LDAP v3, 테넌트 이름 공간(namingContexts) | RFC 4512 | |
+| T-LDP-02 | ldap | bind: 맞는 비밀번호 성공, 틀린 비밀번호 49, 빈 비밀번호(비인증 bind) 거부 | RFC 4513 5.1.2 | |
+| T-LDP-03 | ldap | 익명 검색 거부(디렉터리 내용 노출 없음) | | |
+| T-LDP-04 | ldap | bind 뒤 사용자 검색: uid·cn·mail·memberOf | | |
+| T-LDP-05 | ldap | 복합 필터·그룹 검색 (and·or·not·부분 문자열·member) | RFC 4515 | |
+| T-LDP-06 | ldap | 쓰기(add·modify·delete) → unwillingToPerform(53) 읽기 전용 | LdapDirectory.read_only | |
+| T-LDP-07 | ldap | 다른 테넌트 이름 공간은 보이지 않음 (DN으로 테넌트 분리) | | |
 | T-MGT-01 | mgmt | 관리 API: 인증 없으면 401 Problem (unauthenticated) | | |
 | T-MGT-02 | mgmt | 관리 API: 없는 리소스 → 404 not_found | | |
 | T-MGT-03 | mgmt | AuthZEN 메타데이터·관리 API 경로 버전이 /v1/ | 버전 | |

@@ -56,7 +56,7 @@ func WriteText(w io.Writer, rs []Result, verbose bool) {
 
 // TargetOrder is the order in which the runtime is built (basic design 2.3, the testkit
 // dependency order): the decision path first, then what feeds it, then what consumes it.
-var TargetOrder = []string{TargetSpec, TargetPDP, TargetPIP, TargetEvents, TargetTool, TargetAdapter, TargetPEPAgent, TargetMgmt}
+var TargetOrder = []string{TargetSpec, TargetPDP, TargetPIP, TargetEvents, TargetCrypto, TargetLDAP, TargetTool, TargetAdapter, TargetPEPAgent, TargetMgmt}
 
 // WriteMarkdown writes a report with a "what to build next" list: the FAIL and NOTIMPL cases
 // grouped by target in TargetOrder.
