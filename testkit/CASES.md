@@ -39,6 +39,7 @@
 | T-CRY-06 | crypto | 없는 키 → 404 not_found | | |
 | T-CRY-07 | crypto | PEP 인증서 발급: CSR → 테넌트 PEP CA 체인, URI SAN urn:ztop:pep:<id>, 클라이언트 인증 용도 | E5 | |
 | T-CRY-08 | crypto | 서명이 맞지 않는 CSR·잘못된 pep_id 거부 | | |
+| T-CRY-09 | crypto | 마스킹 키(HS256): 파생 서브키는 부를 때마다 같고 32바이트, 마스킹 키가 아니면 거부 | | |
 | T-DIS-01 | pepagent | PDP 정상: 에이전트가 PDP 결정을 그대로 전달 | failsafe | |
 | T-DIS-02 | pepagent | PDP 단절 + failsafe deny → DENY_PDP_UNAVAILABLE | failsafe | |
 | T-DIS-03 | pepagent | PDP 단절 + failsafe cache → ttl 안의 캐시 허용만 재사용 | failsafe | |

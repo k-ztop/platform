@@ -22,7 +22,7 @@ import (
 //	GET  /crypto/v1/keys                    public key inventory (Key kind fields, no secrets)
 //	POST /crypto/v1/keys                    {purpose, algorithm} -> key
 //	GET  /crypto/v1/jwks?purpose=…          JWK Set
-//	POST /crypto/v1/keys/{kid}:sign|verify|wrap|unwrap
+//	POST /crypto/v1/keys/{kid}:sign|verify|wrap|unwrap|derive
 //	POST /crypto/v1/certificates            {csr, pep_id} -> {certificate_chain}
 //
 // Algorithms outside the profile's allow list are refused.
@@ -33,6 +33,7 @@ type cryptoProfile struct {
 	Algorithms struct {
 		Sign []string `json:"sign"`
 		Wrap []string `json:"wrap"`
+		Mac  []string `json:"mac"`
 	} `json:"algorithms"`
 }
 
@@ -216,6 +217,39 @@ func cryptoCases() []kit.Case {
 				r = t.Do(cr, kit.Req{Method: http.MethodPost, Path: "/crypto/v1/certificates", Raw: true, Body: map[string]any{"pep_id": "../evil id",
 					"csr": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: good}))}})
 				t.ExpectProblem(r, 400, "invalid_request")
+			}},
+		{ID: "T-CRY-09", Title: "마스킹 키(HS256): 파생 서브키는 부를 때마다 같고 32바이트, 마스킹 키가 아니면 거부", Target: cr,
+			Refs: []string{"D80", "UT-07", "RT-15"}, Run: func(t *kit.T) {
+				p := profile(t)
+				if !has(p.Algorithms.Mac, "HS256") {
+					t.NotImplf("profile %s has no mac algorithm HS256", p.Profile)
+				}
+				kid := newKey(t, "masking", "HS256")
+				derive := func(kid string) (int, string) {
+					r := cryptoCall(t, kid, "derive", map[string]any{"algorithm": "HS256"})
+					var d struct {
+						Kid string `json:"kid"`
+						Key string `json:"key"`
+					}
+					if r.Status == 200 {
+						r.JSON(t, &d)
+						t.Check(d.Kid == kid, "derived kid %q, want %q", d.Kid, kid)
+					}
+					return r.Status, d.Key
+				}
+				st, a := derive(kid)
+				if st != 200 {
+					t.Fatalf("derive on a masking key: status %d, want 200", st)
+				}
+				_, b := derive(kid)
+				raw, err := base64.RawURLEncoding.DecodeString(a)
+				t.Check(err == nil && len(raw) == 32, "subkey is %d bytes, want 32", len(raw))
+				t.Check(a == b, "two derivations differ: masking would not correlate")
+				sig := newKey(t, "token_signing", "ES256")
+				r := cryptoCall(t, sig, "derive", map[string]any{"algorithm": "ES256"})
+				t.Check(r.Status == 400, "derive on a signing key: %d, want 400", r.Status)
+				r = t.Post(kit.TargetCrypto, "/crypto/v1/keys", map[string]any{"purpose": "masking", "algorithm": "ES256"})
+				t.Check(r.Status/100 == 4, "masking key with ES256: %d, want refused", r.Status)
 			}},
 	}
 }
