@@ -49,6 +49,21 @@ func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMe
 	if len(res.Exceptions) > 0 {
 		data["trust_exceptions"] = res.Exceptions
 	}
+	data["result"] = res.Outcome()
+	if res.Model != "" { // policy model decision: where it landed and each formula step
+		data["model"] = map[string]any{"name": res.Model, "model_version": res.ModelVersion}
+		data["site"] = res.Site
+		data["matrix_cell"] = map[string]any{"subject_classes": res.Classes, "level": res.Level}
+		stages := make([]any, 0, len(res.Stages))
+		for _, st := range res.Stages {
+			e := map[string]any{"stage": st.Name, "passed": st.Passed}
+			if len(st.Reasons) > 0 {
+				e["reason_codes"] = st.Reasons
+			}
+			stages = append(stages, e)
+		}
+		data["stages"] = stages
+	}
 	p.Publish(p.Event("decision", data, map[string]string{
 		"subject": str(path(req, "resource", "id")), "requestid": m.requestID,
 		"sessionid": str(path(req, "context", "session_id")), "decisionid": m.id,

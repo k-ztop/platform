@@ -43,6 +43,33 @@ type Result struct {
 	Matched     []string
 	Exceptions  []string // trust exceptions that covered the request (names)
 	EvalError   string   // why a policy could not be evaluated (EVAL_POLICY_ERROR), for the log
+	// Policy model decisions: where the request landed and each formula step.
+	Model        string
+	ModelVersion int
+	Site         string
+	Level        string
+	Classes      []string
+	Stages       []Stage
+}
+
+// Outcome is the four-state result (decision.v1 DecisionResult, D127): permit,
+// permit_conditional, pending (step-up or approval first), deny or error (EVAL_*).
+func (r Result) Outcome() string {
+	switch {
+	case r.Allow && len(r.Obligations) > 0:
+		return "permit_conditional"
+	case r.Allow:
+		return "permit"
+	}
+	for _, c := range r.ReasonCodes {
+		switch c {
+		case StepUpRequired, ApprovalRequired:
+			return "pending"
+		case EvalAttributeMissing, EvalAttributeExpired, EvalPolicyError:
+			return "error"
+		}
+	}
+	return "deny"
 }
 
 // Input of one decision.
@@ -60,6 +87,9 @@ type Input struct {
 	AttributesUntil time.Time
 	// Missing gives the F2 reason (NO_SOURCE, EXPIRED, …) for attributes not in Attributes.
 	Missing map[string]string
+	// Capabilities are the obligation types the calling PEP can carry out (Pep.spec.capabilities);
+	// nil = unknown, not checked. With a policy model, a permit carrying another type is a deny.
+	Capabilities []string
 	// Verified are subject properties from a token the PDP verified itself (RT-25: issuer, acr,
 	// amr, auth_time, ClaimMapping results). They are set after the attribute contract filter:
 	// the PEP did not assert them.
@@ -73,6 +103,13 @@ var acrRank = map[string]int{"loa1": 1, "loa2": 2, "loa3": 3}
 // Decide runs the Trust Algorithm on one request.
 func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	req := in.Request
+	if b.models != nil {
+		now := in.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		return b.decideModel(ctx, in, req, now), nil
+	}
 	grade := str(path(req, "resource", "properties", "n2sf_grade"))
 	if grade == "" {
 		grade = "O"
@@ -105,7 +142,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	}
 
 	// ① policy rules
-	rule, matched, err := b.rules(ctx, input)
+	rule, matched, err := rulesOf(ctx, b.policies, b.Combining, input)
 	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr")), Exceptions: excs}
 	if err != nil {
 		// Indeterminate is a deny, not a failed request (policy model v0.2 4.2): the PEP must
@@ -267,16 +304,20 @@ type ruleResult struct {
 	ttl         int
 }
 
-// rules evaluates every policy and combines the results.
-func (b *Bundle) rules(ctx context.Context, input map[string]any) (ruleResult, []string, error) {
+// rulesOf evaluates the policies of one set and combines the results.
+func rulesOf(ctx context.Context, policies []compiled, combining string, input map[string]any) (ruleResult, []string, error) {
 	var out ruleResult
 	var matched []string
-	for _, p := range b.policies {
+	for _, p := range policies {
 		rs, err := p.query.Eval(ctx, rego.EvalInput(input))
 		if err != nil {
 			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
 		}
 		if len(rs) == 0 || len(rs[0].Expressions) == 0 {
+			if combining == AllMustPermit {
+				// every policy must apply and permit: one that does not apply is no permission
+				return ruleResult{}, matched, nil
+			}
 			continue // not applicable
 		}
 		r, err := parseDecision(rs[0].Expressions[0].Value)
@@ -284,7 +325,7 @@ func (b *Bundle) rules(ctx context.Context, input map[string]any) (ruleResult, [
 			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
 		}
 		matched = append(matched, p.name)
-		switch b.Combining {
+		switch combining {
 		case FirstApplicable:
 			return r, matched, nil
 		case PermitOverrides:
@@ -294,7 +335,7 @@ func (b *Bundle) rules(ctx context.Context, input map[string]any) (ruleResult, [
 			if !out.applicable {
 				out = r
 			}
-		default: // deny-overrides
+		default: // deny-overrides, all-must-permit
 			if !r.allow {
 				return r, matched, nil
 			}

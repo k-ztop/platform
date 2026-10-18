@@ -13,6 +13,7 @@ func (r Result) Decision(decisionID, revision, token string) map[string]any {
 		"obligations":     obl,
 		"policy_revision": revision,
 		"ttl":             r.TTL,
+		"result":          r.Outcome(),
 	}
 	if r.Allow && token != "" {
 		ctx["decision_token"] = token

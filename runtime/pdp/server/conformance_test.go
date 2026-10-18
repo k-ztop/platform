@@ -391,3 +391,66 @@ func TestMetrics(t *testing.T) {
 		t.Errorf("metrics:\n%s", out.String())
 	}
 }
+
+// D127 (RT-05/06): a tenant bundle with a policy model answers with the four-state result, and
+// a permit whose obligation the calling PEP cannot carry out is a deny.
+func TestPolicyModelBundle(t *testing.T) {
+	model := map[string]any{
+		"framework": "custom", "model_version": 1,
+		"levels":          []any{map[string]any{"name": "hi", "n2sf_grades": []any{"C", "S"}}, map[string]any{"name": "lo", "n2sf_grades": []any{"O"}}},
+		"subject_classes": []any{map[string]any{"name": "user", "kind": "human"}},
+		"matrix": map[string]any{"user": map[string]any{
+			"lo": map[string]any{"min_loa": "loa1"},
+			"hi": map[string]any{"min_loa": "loa2", "obligations": []any{map[string]any{"type": "watermark"}}},
+		}},
+		"allow": map[string]any{"policy_set": "base"},
+	}
+	content, _ := json.Marshal(map[string]any{
+		"policy_sets": map[string]any{"base": map[string]any{"policies": []any{"p"}, "combining": "deny-overrides"}},
+		"policies": map[string]any{"p": map[string]any{"spec": map[string]any{"engine": "opa", "language": "rego",
+			"source": map[string]any{"inline": "package p\nimport rego.v1\ndecision := {\"allow\": true, \"ttl\": 60}\n"}}}},
+		"models": map[string]any{"m": model},
+		"sites":  map[string]any{"all": map[string]any{"default": true, "resources": map[string]any{}, "model_ref": map[string]any{"name": "m"}}},
+	})
+	b, err := policy.Load(context.Background(), "default:tenant@1", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peps := server.NewPepRegistry()
+	if err := peps.Set([]byte(`[{"name":"pep-a","capabilities":["watermark"],"attribute_contract":[{"name":"subject.properties.acr"}]},
+		{"name":"pep-b","capabilities":["record"],"attribute_contract":[{"name":"subject.properties.acr"}]}]`)); err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true, PIP: newSeedPIP(), Peps: peps})
+	srv.SetBundle(b)
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	ask := func(pep, grade, acr string) map[string]any {
+		body, _ := json.Marshal(map[string]any{
+			"subject":  map[string]any{"type": "user", "id": "u-1", "properties": map[string]any{"acr": acr}},
+			"resource": map[string]any{"type": "web_page", "id": "/x", "properties": map[string]any{"n2sf_grade": grade}},
+			"action":   map[string]any{"name": "read"}, "context": map[string]any{"pep_id": pep}})
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/access/v1/evaluation", strings.NewReader(string(body)))
+		res, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var d map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		c, _ := d["context"].(map[string]any)
+		return c
+	}
+	if c := ask("pep-a", "O", "loa1"); c["result"] != "permit" || c["ttl"] != float64(60) {
+		t.Errorf("lo: %v", c)
+	}
+	if c := ask("pep-a", "S", "loa1"); c["result"] != "pending" {
+		t.Errorf("hi loa1: %v", c)
+	}
+	if c := ask("pep-a", "S", "loa2"); c["result"] != "permit_conditional" {
+		t.Errorf("hi loa2 pep-a: %v", c)
+	}
+	if c := ask("pep-b", "S", "loa2"); c["result"] != "deny" || c["reason_codes"].([]any)[0] != policy.DenyObligationUnsupported {
+		t.Errorf("hi loa2 pep-b: %v", c)
+	}
+}

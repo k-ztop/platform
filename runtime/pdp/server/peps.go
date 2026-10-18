@@ -22,6 +22,7 @@ import (
 type PepRegistry struct {
 	mu        sync.RWMutex
 	contracts map[string][]string
+	caps      map[string][]string // Pep.spec.capabilities (obligation and command types from Hello)
 }
 
 // NewPepRegistry returns an empty registry.
@@ -34,25 +35,29 @@ func (r *PepRegistry) Set(doc []byte) error {
 		Contract []struct {
 			Name string `json:"name"`
 		} `json:"attribute_contract"`
+		Capabilities *[]string `json:"capabilities"`
 	}
 	if len(bytes.TrimSpace(doc)) > 0 {
 		if err := json.Unmarshal(doc, &peps); err != nil {
 			return err
 		}
 	}
-	m := map[string][]string{}
+	m, caps := map[string][]string{}, map[string][]string{}
 	for _, p := range peps {
 		for _, c := range p.Contract {
 			m[p.Name] = append(m[p.Name], c.Name)
 		}
+		if p.Capabilities != nil {
+			caps[p.Name] = append([]string{}, *p.Capabilities...)
+		}
 	}
-	r.replace(m)
+	r.replace(m, caps)
 	return nil
 }
 
-func (r *PepRegistry) replace(m map[string][]string) {
+func (r *PepRegistry) replace(m, caps map[string][]string) {
 	r.mu.Lock()
-	r.contracts = m
+	r.contracts, r.caps = m, caps
 	r.mu.Unlock()
 }
 
@@ -107,7 +112,7 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	m := map[string][]string{}
+	m, caps := map[string][]string{}, map[string][]string{}
 	token := ""
 	for page := 0; page < 100; page++ {
 		u := strings.TrimRight(f.Base, "/") + "/mgmt/v1/peps?page_size=200"
@@ -143,6 +148,7 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 					Contract []struct {
 						Name string `json:"name"`
 					} `json:"attribute_contract"`
+					Capabilities *[]string `json:"capabilities"`
 				} `json:"spec"`
 			} `json:"items"`
 			Next string `json:"next_page_token"`
@@ -163,9 +169,12 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 			for _, c := range p.Spec.Contract {
 				m[p.Metadata.Name] = append(m[p.Metadata.Name], c.Name)
 			}
+			if p.Spec.Capabilities != nil {
+				caps[p.Metadata.Name] = append([]string{}, *p.Spec.Capabilities...)
+			}
 		}
 		if list.Next == "" {
-			reg.replace(m)
+			reg.replace(m, caps)
 			return nil
 		}
 		token = list.Next
@@ -187,4 +196,12 @@ func (r *PepRegistry) Contract(pep string) []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.contracts[pep]
+}
+
+// Capabilities returns what a PEP reported it can carry out; nil when unknown (not checked).
+// With a policy model a permit whose obligation the PEP cannot carry out is a deny.
+func (r *PepRegistry) Capabilities(pep string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.caps[pep]
 }

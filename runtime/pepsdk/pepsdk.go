@@ -80,6 +80,8 @@ type DecisionContext struct {
 	PolicyRevision string       `json:"policy_revision,omitempty"`
 	TTL            int          `json:"ttl"`
 	DecisionToken  string       `json:"decision_token,omitempty"`
+	// Result is the four-state outcome: permit, permit_conditional, pending, deny, error.
+	Result string `json:"result,omitempty"`
 	// Extra keeps the keys this SDK does not know (forward compatibility).
 	Extra map[string]json.RawMessage `json:"-"`
 }
@@ -292,7 +294,7 @@ func parseDecision(b []byte) (Decision, error) {
 	if err := json.Unmarshal(b, &raw); err != nil || raw.Decision == nil {
 		return Decision{}, errors.New("not an AuthZEN decision")
 	}
-	for _, k := range []string{"decision_id", "reason_codes", "obligations", "policy_revision", "ttl", "decision_token"} {
+	for _, k := range []string{"decision_id", "reason_codes", "obligations", "policy_revision", "ttl", "decision_token", "result"} {
 		delete(raw.Context, k)
 	}
 	if len(raw.Context) > 0 {
@@ -389,8 +391,12 @@ func (c *Client) failsafe(req Request) Decision {
 	if allow {
 		reason = AllowFailsafe
 	}
+	result := "deny"
+	if allow {
+		result = "permit"
+	}
 	return Decision{Decision: allow, Source: "offline", Context: DecisionContext{
-		DecisionID: newUUIDv7(), ReasonCodes: []string{reason}, PolicyRevision: rev}}
+		DecisionID: newUUIDv7(), ReasonCodes: []string{reason}, PolicyRevision: rev, Result: result}}
 }
 
 // entityKeys returns subject type/id, device/<id> and session/<id> of a request.

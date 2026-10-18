@@ -39,7 +39,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			attrs, until, missing := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
 			var err error
 			res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep),
-				AttributesUntil: until, Missing: missing, Verified: verified})
+				AttributesUntil: until, Missing: missing, Verified: verified, Capabilities: s.cfg.Peps.Capabilities(pep)})
 			if err != nil {
 				return nil, err
 			}

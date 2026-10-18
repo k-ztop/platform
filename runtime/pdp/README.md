@@ -23,7 +23,7 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 | `GET /.well-known/jwks.json` | 결정 토큰 공개키 |
 | `POST /access/v1/token-revocations` | 결정 토큰 폐기(spec [draft]): 세션·주체·jti - 구성요소 인증서(PEP 인증서는 403) 또는 `-insecure` |
 
-- 판단: `runtime/toolchain/policy` - 번들(관리 서버 정책 세트 내용 + `profiles`) → Trust Algorithm ①정책 규칙(OPA, 판단 계약) ②N2SF 등급 ③위험 임계치 ④의무. C·S 자원은 **PEP 속성 계약 밖 속성을 지우고** 판단.
+- 판단: `runtime/toolchain/policy` - 번들(관리 서버 정책 세트 내용 + `profiles`) → Trust Algorithm ①정책 규칙(OPA, 판단 계약) ②N2SF 등급 ③위험 임계치 ④의무. C·S 자원은 **PEP 속성 계약 밖 속성을 지우고** 판단. 테넌트 번들에 정책 모델이 있으면 모델 판정 공식으로 판단하고, 응답 `context.result`(permit·permit_conditional·pending·deny·error)와 결정 이벤트 `model`·`site`·`matrix_cell`·`stages`를 냅니다. 허가의 의무를 호출한 PEP가 수행할 수 없으면(Pep.spec.capabilities) `DENY_OBLIGATION_UNSUPPORTED`.
 - F2·F3 호출 인증서: `-mtls-cert`·`-mtls-key`·`-mtls-ca`로 PIP와 events를 부름(PIP·events가 `-client-ca`를 켠 경우 필요).
 - 신뢰도 예외: 번들 `trust_exceptions`(관리 서버가 Published만 넣음)에서 요청 주체·자원 ID가 정확히 같고 `valid_from` ≤ 지금 < `valid_until`인 예외의 `skip_steps`를 적용. `risk_threshold`는 ③위험(거부·위험 정보 없음·추가 인증 구간)을 건너뛰고, `device_posture`는 정책에 `input.trust_exception.skip_steps`로 넘김. ②등급·인증 강도 최소·정책 규칙은 건너뛰지 않음. 허용되면 근거 코드 `TRUST_EXCEPTION`, 결정 이벤트 `trust_exceptions`에 이름. 와일드카드·빈 ID·알 수 없는 단계가 있으면 번들 적재 실패.
 - 결정 ttl 상한(⑤ 일부): 허용 ttl = min(정책 ttl, `decision_ttl_max`, 적용한 신뢰도 예외의 `valid_until`까지 남은 시간, 판단에 쓴 F2 값 중 가장 이른 `expires_at`까지 남은 시간). 세션 남은 시간·재인증 만료는 v0.2 결정 뒤.

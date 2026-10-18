@@ -48,6 +48,20 @@ type Content struct {
 	LoaMappings map[string]modelv1.LoaMappingSpec `json:"loa_mappings"`
 	// TrustExceptions are the tenant's Published TrustException.spec by name (KR-16, draft).
 	TrustExceptions map[string]modelv1.TrustExceptionSpec `json:"trust_exceptions"`
+
+	// Tenant bundle (bundle_content.v1, D127, draft): several policy sets, models and sites; the
+	// PDP picks per request. With models present the decision follows the policy model formula.
+	PolicySets map[string]struct {
+		Policies  []string `json:"policies"`
+		Combining string   `json:"combining"`
+	} `json:"policy_sets"`
+	Models    map[string]Model         `json:"models"`
+	Sites     map[string]Site          `json:"sites"`
+	Resources map[string]ResourceEntry `json:"resources"`
+	// The response engine reads these from the same bundle; the PDP does not.
+	DetectionRules map[string]json.RawMessage `json:"detection_rules"`
+	ResponseRules  map[string]json.RawMessage `json:"response_rules"`
+	Playbooks      map[string]json.RawMessage `json:"playbooks"`
 }
 
 // Profile is Profile.spec; the PDP reads thresholds and grade_rules.
@@ -69,8 +83,9 @@ const (
 	DenyOverrides   = "deny-overrides"
 	PermitOverrides = "permit-overrides"
 	FirstApplicable = "first-applicable"
-	DefaultRiskDeny = 70  // thresholds.risk_deny when the profile does not say (draft)
-	DefaultTTL      = 300 // permit ttl in seconds when the policy does not say
+	AllMustPermit   = "all-must-permit" // policy model allow.combining: every policy applies and permits
+	DefaultRiskDeny = 70                // thresholds.risk_deny when the profile does not say (draft)
+	DefaultTTL      = 300               // permit ttl in seconds when the policy does not say
 )
 
 // Bundle is a loaded, compiled bundle.
@@ -81,6 +96,14 @@ type Bundle struct {
 	profile    Profile           // merged profile chain
 	loaRules   []modelv1.LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
 	exceptions []exception
+	sets       map[string]*policySet // tenant bundle policy sets by name
+	models     *models               // nil: legacy bundle (no policy model)
+}
+
+// policySet is one compiled policy set of a tenant bundle.
+type policySet struct {
+	combining string
+	policies  []compiled
 }
 
 type compiled struct {
@@ -95,7 +118,7 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("bundle content: %w", err)
 	}
-	if len(c.PolicySet.Policies) == 0 {
+	if len(c.PolicySet.Policies) == 0 && len(c.Models) == 0 {
 		return nil, errors.New("bundle content: policy_set.policies is empty")
 	}
 	b := &Bundle{Revision: revision, Combining: c.PolicySet.Combining}
@@ -124,6 +147,15 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		}
 		b.policies = append(b.policies, compiled{name: name, query: q})
 	}
+	if err := b.loadSets(ctx, c); err != nil {
+		return nil, err
+	}
+	if len(c.Models) > 0 {
+		var err error
+		if b.models, err = loadModels(c, b.sets); err != nil {
+			return nil, err
+		}
+	}
 	if err := checkProfiles(c.Profiles); err != nil {
 		return nil, err
 	}
@@ -145,6 +177,44 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		return nil, err
 	}
 	return b, nil
+}
+
+// loadSets compiles the policy sets of a tenant bundle.
+func (b *Bundle) loadSets(ctx context.Context, c Content) error {
+	b.sets = map[string]*policySet{}
+	done := map[string]compiled{}
+	for name, ps := range c.PolicySets {
+		set := &policySet{combining: or(ps.Combining, DenyOverrides)}
+		switch set.combining {
+		case DenyOverrides, PermitOverrides, FirstApplicable, AllMustPermit:
+		default:
+			return fmt.Errorf("policy set %s: combining %q is not supported", name, ps.Combining)
+		}
+		if len(ps.Policies) == 0 {
+			return fmt.Errorf("policy set %s: no policies", name)
+		}
+		for _, pn := range ps.Policies {
+			cp, ok := done[pn]
+			if !ok {
+				p, ok := c.Policies[pn]
+				if !ok {
+					return fmt.Errorf("policy set %s: policy %s is not in the bundle", name, pn)
+				}
+				if p.Spec.Engine != modelv1.PolicyEngineOpa || p.Spec.Language != "rego" || p.Spec.Source.Inline == nil {
+					return fmt.Errorf("policy %s: only inline OPA rego is built in", pn)
+				}
+				q, err := prepare(ctx, pn, *p.Spec.Source.Inline)
+				if err != nil {
+					return fmt.Errorf("policy %s: %w", pn, err)
+				}
+				cp = compiled{name: pn, query: q}
+				done[pn] = cp
+			}
+			set.policies = append(set.policies, cp)
+		}
+		b.sets[name] = set
+	}
+	return nil
 }
 
 // prepare compiles one module and its decision query.
