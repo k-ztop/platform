@@ -168,6 +168,7 @@ public final class SdkTest {
         clientError();
         batch();
         enforcer();
+        DecisionTokenTest.run();
         System.out.println("pepsdk java: all tests passed");
     }
 }

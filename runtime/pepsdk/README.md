@@ -37,7 +37,14 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 
 ## Java·TypeScript
 
-같은 계약(F1 단건·다건, ttl 캐시·`invalidate`·`flush`, failsafe 3종, 의무 `Enforcer`, `stepUp`)을 Java와 TypeScript로도 냅니다. 둘 다 의존성이 없습니다.
+같은 계약(F1 단건·다건, ttl 캐시·`invalidate`·`flush`, failsafe 3종, 의무 `Enforcer`, `stepUp`, 결정 토큰 검증)을 Java와 TypeScript로도 냅니다. 둘 다 의존성이 없습니다.
+
+결정 토큰 검증은 Go `dtoken`과 같은 검증 프로파일입니다: 서명(ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부, 모르는 kid면 JWKS 한 번 다시 읽음)과 iss·aud·sub(ztop_idp)·sid·자원·동작·exp/nbf/iat(허용 오차 30초)·cnf(제시한 인증서의 x5t#S256)·정책 리비전·폐기 세대·jti 폐기·max_age·처리할 수 있는 의무(`obl`)를 모두 맞춰야 쓰고, 하나라도 어긋나면 "PDP에 다시 물음"입니다(거부가 아님). 의무 params는 서명된 `ztop_obl`에서 씁니다.
+
+| | 결정 토큰 |
+|---|---|
+| Java | `DecisionToken.verify(token, new DecisionToken.JwksSource(jwksUri, http, null), expect)` → 클레임 `Map`, 못 쓰면 `DecisionToken.Rejected`. `certThumbprint(der)` |
+| TypeScript | `dtoken.verify(token, new dtoken.JWKSSource(jwksUrl, mtlsFetch), expect)` → `Claims`, 못 쓰면 `dtoken.Rejected`. Web Crypto라 Node 20+·브라우저. `await dtoken.certThumbprint(derOrPem)` |
 
 | | 위치 | 빌드·시험 | mTLS |
 |---|---|---|---|
@@ -58,8 +65,6 @@ if ((await new Enforcer({ watermark: addWatermark }).enforce(d)).ok) { /* 통과
 ```
 
 ## 아직 없는 것 (다음)
-
-- Java·TypeScript의 결정 토큰 검증(`dtoken`): Go에만 있음
 
 - F5 등록·제어 연결(지금은 PEP Agent의 `connect`), F3 집행 이벤트 보내기
 - Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)

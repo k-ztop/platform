@@ -350,3 +350,5 @@ export class Enforcer {
 export function stepUp(d: Decision): Obligation | undefined {
   return d.context.obligations?.find((o) => o.type === "step_up");
 }
+
+export * as dtoken from "./dtoken.ts";
