@@ -36,6 +36,7 @@ import (
 	"github.com/k-ztop/platform/runtime/internal/db"
 	"github.com/k-ztop/platform/runtime/internal/idtoken"
 	"github.com/k-ztop/platform/runtime/internal/metrics"
+	"github.com/k-ztop/platform/runtime/internal/mgmt"
 	"github.com/k-ztop/platform/runtime/internal/mtls"
 	"github.com/k-ztop/platform/runtime/internal/oauth"
 	"github.com/k-ztop/platform/runtime/internal/shell"
@@ -62,6 +63,8 @@ func run(args []string, stdout io.Writer) int {
 	bundleToken := fs.String("bundle-token-file", env("BUNDLE_TOKEN_FILE", ""), "file holding a runtime-role bearer token for -bundle-url (alternative to -token-url)")
 	tokenURL := fs.String("token-url", env("TOKEN_URL", ""), "IdP token endpoint for the runtime ApiClient (client_credentials)")
 	clientID := fs.String("client-id", env("CLIENT_ID", ""), "runtime ApiClient client_id")
+	idpAud := fs.String("idp-audiences", env("IDP_AUDIENCES", ""), "accepted aud values of subject tokens from the management server's IdentityProviders (comma-separated; empty = not checked)")
+	mgmtEvery := fs.Duration("mgmt-interval", envDur("MGMT_INTERVAL", 30*time.Second), "how often the management resources (IdentityProvider, ClaimMapping) are read again")
 	idpFile := fs.String("idp-file", env("IDP_FILE", ""), "trusted token issuers [{name, issuer, jwks_uri, audiences, claim_mappings}] for subject.properties.id_token")
 	revDSN := fs.String("revocation-dsn-file", env("REVOCATION_DSN_FILE", ""), "file holding the PostgreSQL DSN of the tenant schema (token_revocations); empty = in memory")
 	clientSecret := fs.String("client-secret-file", env("CLIENT_SECRET_FILE", ""), "file holding the runtime ApiClient secret")
@@ -133,6 +136,9 @@ func run(args []string, stdout io.Writer) int {
 			log.Error("idp file", "err", err)
 			return 2
 		}
+	} else if *bundleURL != "" {
+		// trusted issuers come from the management server (IdentityProvider + ClaimMapping)
+		cfg.IDTokens, _ = idtoken.New(nil, &http.Client{Timeout: 10 * time.Second})
 	}
 	cfg.Revocations = &server.MemoryRevocations{}
 	if *revDSN != "" {
@@ -224,6 +230,28 @@ func run(args []string, stdout io.Writer) int {
 			// PEP attribute contracts from the management API with the same token.
 			pf := &server.PepFetcher{Base: *bundleURL, HTTP: &http.Client{Timeout: 20 * time.Second}, Token: f.Token, Log: log}
 			go pf.Run(ctx, cfg.Peps)
+		}
+		if *idpFile == "" {
+			var aud []string
+			for _, a := range strings.Split(*idpAud, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					aud = append(aud, a)
+				}
+			}
+			w := &mgmt.Watch{Client: &mgmt.Client{Base: *bundleURL, HTTP: &http.Client{Timeout: 20 * time.Second}, Token: f.Token},
+				Kinds: []string{"IdentityProvider", "ClaimMapping"}, Interval: *mgmtEvery, Log: log,
+				Apply: func(set mgmt.Set) error {
+					iss, errs := idtoken.FromManagement(set["IdentityProvider"], set["ClaimMapping"], aud)
+					for _, err := range errs {
+						log.Warn("token issuer skipped", "err", err)
+					}
+					if err := cfg.IDTokens.SetIssuers(iss); err != nil {
+						return err
+					}
+					log.Info("token issuers from the management server", "issuers", len(iss))
+					return nil
+				}}
+			go w.Run(ctx)
 		}
 	}
 
@@ -330,6 +358,13 @@ func watchBundle(ctx context.Context, srv *server.Server, file string, log *slog
 }
 
 // env reads ZTOP_PDP_<name>.
+func envDur(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(env(name, "")); err == nil {
+		return d
+	}
+	return def
+}
+
 func env(name, def string) string {
 	if v, ok := os.LookupEnv("ZTOP_PDP_" + name); ok {
 		return v

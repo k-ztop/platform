@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/k-ztop/platform/runtime/internal/jose"
+	"github.com/k-ztop/platform/runtime/internal/mgmt"
 )
 
 // Mapping is one ClaimMapping.spec rule: claim (dotted path) -> subject property.
@@ -67,13 +68,66 @@ func New(list []Issuer, hc *http.Client) (*Verifier, error) {
 	if v.HTTP == nil {
 		v.HTTP = &http.Client{Timeout: 10 * time.Second}
 	}
-	for _, i := range list {
-		if i.Issuer == "" || i.JWKSURI == "" {
-			return nil, fmt.Errorf("issuer %q needs issuer and jwks_uri", i.Name)
-		}
-		v.issuers[i.Issuer] = &issuer{Issuer: i}
+	if err := v.SetIssuers(list); err != nil {
+		return nil, err
 	}
 	return v, nil
+}
+
+// SetIssuers replaces the trusted issuers (IdentityProvider list from the management API); the
+// keys of an issuer whose jwks_uri did not change are kept. On an error nothing changes.
+func (v *Verifier) SetIssuers(list []Issuer) error {
+	m := map[string]*issuer{}
+	for _, i := range list {
+		if i.Issuer == "" || i.JWKSURI == "" {
+			return fmt.Errorf("issuer %q needs issuer and jwks_uri", i.Name)
+		}
+		m[i.Issuer] = &issuer{Issuer: i}
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for k, is := range m {
+		if old := v.issuers[k]; old != nil && old.JWKSURI == is.JWKSURI {
+			is.keys, is.fetched = old.keys, old.fetched
+		}
+	}
+	v.issuers = m
+	return nil
+}
+
+// FromManagement builds the issuers from IdentityProvider and ClaimMapping resources: OIDC
+// providers with an issuer and trust.jwks_uri, with the rules of the ClaimMappings that name
+// them. audiences applies to every issuer (the resources have none; empty = not checked).
+// Providers that cannot verify tokens here (SAML, LDAP, no jwks_uri) are left out.
+func FromManagement(idps, mappings []mgmt.Resource, audiences []string) ([]Issuer, []error) {
+	type idpSpec struct {
+		Name     string
+		Protocol string `json:"protocol"`
+		Issuer   string `json:"issuer"`
+		Trust    struct {
+			JWKSURI string `json:"jwks_uri"`
+		} `json:"trust"`
+	}
+	type mapSpec struct {
+		IdP   string    `json:"idp"`
+		Rules []Mapping `json:"rules"`
+	}
+	ids, errs := mgmt.Specs(idps, func(s *idpSpec, n string) { s.Name = n })
+	maps, e2 := mgmt.Specs(mappings, func(*mapSpec, string) {})
+	errs = append(errs, e2...)
+	rules := map[string][]Mapping{}
+	for _, m := range maps {
+		rules[m.IdP] = append(rules[m.IdP], m.Rules...)
+	}
+	var out []Issuer
+	for _, i := range ids {
+		if i.Protocol != "oidc" || i.Issuer == "" || i.Trust.JWKSURI == "" {
+			continue
+		}
+		out = append(out, Issuer{Name: i.Name, Issuer: i.Issuer, JWKSURI: i.Trust.JWKSURI,
+			Audiences: append([]string(nil), audiences...), Mappings: rules[i.Name]})
+	}
+	return out, errs
 }
 
 // Result of a verified token.
