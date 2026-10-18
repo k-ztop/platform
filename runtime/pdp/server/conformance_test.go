@@ -95,7 +95,7 @@ func startPDP(t *testing.T) (*kit.Env, *server.Publisher) {
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
 	srv2 := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: ts.URL, Signer: signer, Peps: peps,
-		PIP: newSeedPIP(), Events: pub})
+		PIP: newSeedPIP(), Events: pub, Revocations: &server.MemoryRevocations{}})
 	ts.Config.Handler = srv2 // PublicBase is known only after the listener exists
 	content, _ := json.Marshal(fixtures.BundleContent())
 	bundle, err := policy.Load(context.Background(), fixtures.Revision, content)
@@ -182,5 +182,74 @@ func TestPepIDMustMatchCertificate(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("status %d, want 403", res.StatusCode)
+	}
+}
+
+// RT-02: revoking a session's tokens records their jti with a new generation, and later tokens
+// carry it, so a receiver that holds the new generation re-evaluates the old token.
+func TestTokenRevocation(t *testing.T) {
+	env, _ := startPDP(t)
+	issue := func() string {
+		req, _ := json.Marshal(fixtures.Request("carol", "secret", "read", true))
+		hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/evaluation", strings.NewReader(string(req)))
+		res, err := env.HTTP.Do(hreq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var d struct {
+			Context struct {
+				Token string `json:"decision_token"`
+			} `json:"context"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		if d.Context.Token == "" {
+			t.Fatal("no decision token")
+		}
+		return d.Context.Token
+	}
+	claims := func(tok string) map[string]any {
+		p := strings.Split(tok, ".")[1]
+		b, _ := base64.RawURLEncoding.DecodeString(p)
+		var c map[string]any
+		_ = json.Unmarshal(b, &c)
+		return c
+	}
+	old := issue()
+	if claims(old)["rev_gen"] != 0.0 {
+		t.Fatalf("first token rev_gen %v", claims(old)["rev_gen"])
+	}
+	body := `{"session_id":"s-carol","reason":"test"}`
+	hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/token-revocations", strings.NewReader(body))
+	res, err := env.HTTP.Do(hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Revoked int   `json:"revoked"`
+		RevGen  int64 `json:"rev_gen"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	_ = res.Body.Close()
+	if res.StatusCode != 200 || out.Revoked != 1 || out.RevGen != 1 {
+		t.Fatalf("revocation: %d %+v, want 200 revoked 1 rev_gen 1", res.StatusCode, out)
+	}
+	if env.Spec != nil {
+		b, _ := json.Marshal(out)
+		if err := env.Spec.Validate("api/runtime/schemas/token_revocation_response.v1.schema.json", b); err != nil {
+			t.Error(err)
+		}
+	}
+	fresh := issue()
+	if claims(fresh)["rev_gen"] != 1.0 {
+		t.Errorf("token after the revocation has rev_gen %v, want 1", claims(fresh)["rev_gen"])
+	}
+	hreq, _ = http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/token-revocations", strings.NewReader(`{}`))
+	res, err = env.HTTP.Do(hreq)
+	if err == nil {
+		_ = res.Body.Close()
+		if res.StatusCode != 400 {
+			t.Errorf("empty request: %d, want 400", res.StatusCode)
+		}
 	}
 }

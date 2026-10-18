@@ -41,10 +41,17 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	}
 	token, jti := "", ""
 	if res.Allow && s.cfg.Signer != nil && c.x5t != "" {
+		var gen int64
+		if s.rev != nil {
+			gen = s.rev.gen.Load()
+		}
 		var err error
-		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, res.Acr)
+		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, res.Acr, gen)
 		if err != nil {
 			s.cfg.Log.Warn("decision token not issued", "err", err)
+		} else if s.rev != nil {
+			s.rev.issued(IssuedToken{JTI: jti, Subject: str(path(req, "subject", "id")),
+				Session: str(path(req, "context", "session_id")), Exp: time.Now().Add(time.Duration(res.TTL) * time.Second)})
 		}
 	}
 	if s.cfg.Events != nil {

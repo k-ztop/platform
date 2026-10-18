@@ -34,7 +34,10 @@ type Config struct {
 	Events   *Publisher      // nil: no decision events
 	Peps     *PepRegistry
 	Signer   *TokenSigner
-	Log      *slog.Logger
+	// Revocations records revoked decision tokens; nil = no revocation endpoint and
+	// rev_gen 0 in every token.
+	Revocations RevocationStore
+	Log         *slog.Logger
 	// PIPTimeout bounds the F2 call inside a decision.
 	PIPTimeout time.Duration
 }
@@ -44,6 +47,7 @@ type Server struct {
 	cfg    Config
 	bundle atomic.Pointer[policy.Bundle]
 	mux    *http.ServeMux
+	rev    *revocations
 }
 
 // New builds the server. Load a bundle with SetBundle before serving decisions.
@@ -61,12 +65,24 @@ func New(cfg Config) *Server {
 		cfg.Peps = NewPepRegistry()
 	}
 	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+	if cfg.Revocations != nil {
+		s.rev = newRevocations(cfg.Revocations)
+	}
 	s.mux.HandleFunc("POST /access/v1/evaluation", s.evaluation)
 	s.mux.HandleFunc("POST /access/v1/evaluations", s.evaluations)
 	s.mux.HandleFunc("GET /.well-known/authzen-configuration", s.metadata)
 	s.mux.HandleFunc("GET /.well-known/jwks.json", s.jwks)
+	s.mux.HandleFunc("POST /access/v1/token-revocations", s.revokeTokens)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return s
+}
+
+// RunRevocations keeps the revocation generation current (revocations written by other
+// instances or the manager) until ctx ends.
+func (s *Server) RunRevocations(ctx context.Context) {
+	if s.rev != nil {
+		s.rev.refresh(ctx, 5*time.Second)
+	}
 }
 
 // SetBundle switches to a new bundle atomically.

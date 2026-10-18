@@ -45,7 +45,8 @@ func (t *TokenSigner) JWK() map[string]any {
 }
 
 // Issue signs the token of a permit. It returns the token and its jti.
-func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, decisionID, rev, x5t, acr string) (string, string, error) {
+// revGen is the current revocation generation.
+func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, decisionID, rev, x5t, acr string, revGen int64) (string, string, error) {
 	idp := str(path(req, "subject", "properties", "issuer"))
 	if idp == "" {
 		return "", "", errors.New("subject.properties.issuer missing: no ztop_idp for the token")
@@ -65,12 +66,16 @@ func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, d
 		"aud":      str(path(req, "resource", "id")), // KR-5: aud = the protected resource
 		"ztop_res": map[string]any{"type": str(path(req, "resource", "type")), "id": str(path(req, "resource", "id"))},
 		"ztop_act": str(path(req, "action", "name")),
-		"acr":      acr, "amr": amr, "decision_id": decisionID, "policy_rev": rev, "rev_gen": 0,
+		"acr":      acr, "amr": amr, "decision_id": decisionID, "policy_rev": rev, "rev_gen": revGen,
 		"obl": res.ObligationTypes(), "iat": now, "nbf": now, "exp": now + int64(res.TTL), "jti": jti,
 		"cnf": map[string]any{"x5t#S256": x5t},
 	}
 	if sid := str(path(req, "context", "session_id")); sid != "" {
 		claims["sid"] = sid
+	}
+	// auth_time of the subject when the PEP passes it (step-up max_age check, review 4-11).
+	if at, ok := num(path(req, "subject", "properties", "auth_time")); ok && at > 0 {
+		claims["auth_time"] = int64(at)
 	}
 	hb, _ := json.Marshal(map[string]any{"alg": "ES256", "kid": t.kid, "typ": "ztop-dt+jwt"})
 	pb, err := json.Marshal(claims)
@@ -87,4 +92,17 @@ func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, d
 	r.FillBytes(sig[:32])
 	sv.FillBytes(sig[32:])
 	return signed + "." + base64.RawURLEncoding.EncodeToString(sig), jti, nil
+}
+
+func num(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
 }
