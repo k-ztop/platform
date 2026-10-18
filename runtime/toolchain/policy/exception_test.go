@@ -63,6 +63,9 @@ func TestTrustException(t *testing.T) {
 		!slices.Equal(r.Exceptions, []string{"te-dave"}) {
 		t.Errorf("dave/secret inside validity: %v %v %v", r.Allow, r.ReasonCodes, r.Exceptions)
 	}
+	if r := decide("dave", "secret", in.Add(15*time.Hour-90*time.Second)); !r.Allow || r.TTL != 90 {
+		t.Errorf("90 s before valid_until: ttl %d, want 90 (capped by the exception)", r.TTL)
+	}
 	if r := decide("dave", "secret", in.Add(24*time.Hour)); r.Allow || r.ReasonCodes[0] != policy.DenyRisk {
 		t.Errorf("dave/secret at valid_until: %v %v, want DENY_RISK", r.Allow, r.ReasonCodes)
 	}
@@ -97,5 +100,26 @@ func TestTrustExceptionRejected(t *testing.T) {
 		if _, err := withExceptions(t, map[string]any{"te": e}); err == nil {
 			t.Errorf("%s: bundle should be rejected", name)
 		}
+	}
+}
+
+// Policy model v0.2 4.2 ⑤: a permit's ttl stops at the earliest end of validity of the
+// attributes it used.
+func TestAttributeExpiryCapsTTL(t *testing.T) {
+	b, err := withExceptions(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
+	in := policy.Input{Request: fixtures.Request("carol", "secret", "read", true), Now: now,
+		Attributes: map[string]any{"risk.score": map[string]any{"score": 5.0}},
+		Contract:   []string{"subject.properties.acr", "subject.properties.clearance", "subject.properties.groups"}}
+	r, err := b.Decide(context.Background(), in)
+	if err != nil || !r.Allow || r.TTL != 300 {
+		t.Fatalf("without expiry: %v %v ttl %d", err, r.ReasonCodes, r.TTL)
+	}
+	in.AttributesUntil = now.Add(42 * time.Second)
+	if r, _ := b.Decide(context.Background(), in); !r.Allow || r.TTL != 42 {
+		t.Errorf("risk valid for 42 s: ttl %d, want 42", r.TTL)
 	}
 }

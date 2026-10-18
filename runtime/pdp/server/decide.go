@@ -28,9 +28,9 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
 	} else {
 		rev = b.Revision
-		attrs := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
+		attrs, until := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
 		var err error
-		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep)})
+		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep), AttributesUntil: until})
 		if err != nil {
 			return nil, err
 		}
@@ -52,15 +52,30 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	return res.Decision(id, rev, token), nil
 }
 
-// attributes reads the subject's F2 values the fixed stages and the policies use.
-func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) map[string]any {
+// attributes reads the subject's F2 values the fixed stages and the policies use, and the
+// earliest end of validity among them (zero: none given).
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) (map[string]any, time.Time) {
+	var until time.Time
 	if s.cfg.PIP == nil {
-		return map[string]any{}
+		return map[string]any{}, until
+	}
+	read := func(et, id string, names []string) (map[string]any, error) {
+		es, ok := s.cfg.PIP.(ExpiringSource)
+		if !ok {
+			return s.cfg.PIP.Attributes(ctx, et, id, names)
+		}
+		vals, exp, err := es.AttributesUntil(ctx, et, id, names)
+		for _, t := range exp {
+			if until.IsZero() || t.Before(until) {
+				until = t
+			}
+		}
+		return vals, err
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
 	defer cancel()
-	vals, err := s.cfg.PIP.Attributes(ctx, st, sid, []string{policy.AttrRisk, policy.AttrClearance})
+	vals, err := read(st, sid, []string{policy.AttrRisk, policy.AttrClearance})
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
 		vals = map[string]any{}
@@ -76,12 +91,12 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		dev = sid
 	}
 	if dev != "" {
-		dv, err := s.cfg.PIP.Attributes(ctx, "device", dev, []string{policy.AttrPosture})
+		dv, err := read("device", dev, []string{policy.AttrPosture})
 		if err == nil {
 			for k, v := range dv {
 				vals[k] = v
 			}
 		}
 	}
-	return vals
+	return vals, until
 }

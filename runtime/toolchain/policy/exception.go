@@ -81,11 +81,12 @@ func concrete(r EntityRef) bool {
 	return r.Type != "" && r.ID != "" && !strings.ContainsAny(r.ID, "*?")
 }
 
-// exceptionsFor returns the names and the union of skipped steps of the exceptions that cover
-// the request at now.
-func (b *Bundle) exceptionsFor(req map[string]any, now time.Time) ([]string, map[string]bool) {
+// exceptionsFor returns the names, the union of skipped steps and the earliest valid_until of
+// the exceptions that cover the request at now.
+func (b *Bundle) exceptionsFor(req map[string]any, now time.Time) ([]string, map[string]bool, time.Time) {
+	var until time.Time
 	if len(b.exceptions) == 0 {
-		return nil, nil
+		return nil, nil, until
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	rt, rid := str(path(req, "resource", "type")), str(path(req, "resource", "id"))
@@ -98,6 +99,9 @@ func (b *Bundle) exceptionsFor(req map[string]any, now time.Time) ([]string, map
 		for _, r := range e.Resources {
 			if r.Type == rt && r.ID == rid {
 				names = append(names, e.name)
+				if until.IsZero() || e.ValidUntil.Before(until) {
+					until = e.ValidUntil
+				}
 				for _, s := range e.Conditions.SkipSteps {
 					skip[s] = true
 				}
@@ -105,5 +109,5 @@ func (b *Bundle) exceptionsFor(req map[string]any, now time.Time) ([]string, map
 			}
 		}
 	}
-	return names, skip
+	return names, skip, until
 }

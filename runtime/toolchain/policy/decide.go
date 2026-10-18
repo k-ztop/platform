@@ -47,6 +47,9 @@ type Input struct {
 	Contract []string
 	// Now is the decision time for trust exception validity (zero: the current time).
 	Now time.Time
+	// AttributesUntil is the earliest end of validity of the F2 values in Attributes (zero: no
+	// limit). A permit's ttl never reaches past it (policy model v0.2 4.2 ⑤).
+	AttributesUntil time.Time
 }
 
 var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
@@ -73,7 +76,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	excs, skip := b.exceptionsFor(req, now)
+	excs, skip, excUntil := b.exceptionsFor(req, now)
 	if len(excs) > 0 {
 		steps := make([]any, 0, len(skip))
 		for _, s := range []string{StepRiskThreshold, StepDevicePosture} {
@@ -161,7 +164,24 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if m, ok := num(b.profile.Thresholds["decision_ttl_max"]); ok && m > 0 && res.TTL > int(m) {
 		res.TTL = int(m)
 	}
+	// A permit must not outlive what it relied on: the trust exception's valid_until and the
+	// validity of the attributes used. Neither the PEP cache nor the decision token keeps it longer.
+	if len(excs) > 0 {
+		res.TTL = capTTL(res.TTL, excUntil, now)
+	}
+	if !in.AttributesUntil.IsZero() {
+		res.TTL = capTTL(res.TTL, in.AttributesUntil, now)
+	}
 	return res, nil
+}
+
+// capTTL limits ttl to the seconds left until end (at least 1: the permit was valid now).
+func capTTL(ttl int, end, now time.Time) int {
+	left := int(end.Sub(now) / time.Second)
+	if left < 1 {
+		left = 1
+	}
+	return min(ttl, left)
 }
 
 func stepUp(r Result, level string) Result {
