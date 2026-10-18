@@ -1,0 +1,83 @@
+package server
+
+import (
+	"context"
+	"time"
+
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
+)
+
+// NoBundleRevision is reported before any bundle is loaded; every request is then denied with
+// DENY_NO_POLICY (the PEP sees a normal deny, not an error that could trigger failsafe allow).
+const NoBundleRevision = "none@0"
+
+// decide runs one request and returns the F1 response body.
+func (s *Server) decide(ctx context.Context, req map[string]any, c caller, requestID string, start time.Time) (map[string]any, error) {
+	id := newUUIDv7()
+	b := s.bundle.Load()
+	rev := s.cfg.Tenant + ":" + NoBundleRevision
+	pep := c.pepID
+	if c.x5t == "" && s.cfg.Insecure {
+		if p := str(path(req, "context", "pep_id")); p != "" {
+			pep = p
+		}
+	}
+	var res policy.Result
+	if b == nil {
+		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
+	} else {
+		rev = b.Revision
+		attrs := s.attributes(ctx, req)
+		var err error
+		res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep)})
+		if err != nil {
+			return nil, err
+		}
+	}
+	token, jti := "", ""
+	if res.Allow && s.cfg.Signer != nil && c.x5t != "" {
+		var err error
+		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, filteredAcr(req, res, s.cfg.Peps.Contract(pep)))
+		if err != nil {
+			s.cfg.Log.Warn("decision token not issued", "err", err)
+		}
+	}
+	if s.cfg.Events != nil {
+		s.cfg.Events.Decision(req, res, decisionMeta{
+			id: id, rev: rev, pep: pep, requestID: requestID, jti: jti,
+			latency: time.Since(start),
+		})
+	}
+	return res.Decision(id, rev, token), nil
+}
+
+// attributes reads the subject's F2 values the fixed stages and the policies use.
+func (s *Server) attributes(ctx context.Context, req map[string]any) map[string]any {
+	if s.cfg.PIP == nil {
+		return map[string]any{}
+	}
+	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
+	defer cancel()
+	vals, err := s.cfg.PIP.Attributes(ctx, st, sid, []string{policy.AttrRisk, policy.AttrClearance})
+	if err != nil {
+		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
+		return map[string]any{}
+	}
+	return vals
+}
+
+// filteredAcr is the acr the decision used: for C and S resources only when the PEP's contract
+// allows it.
+func filteredAcr(req map[string]any, res policy.Result, contract []string) string {
+	acr := str(path(req, "subject", "properties", "acr"))
+	if res.Grade != "C" && res.Grade != "S" {
+		return acr
+	}
+	for _, c := range contract {
+		if c == "subject.properties.acr" {
+			return acr
+		}
+	}
+	return ""
+}

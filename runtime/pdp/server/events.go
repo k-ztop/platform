@@ -1,0 +1,54 @@
+package server
+
+import (
+	"time"
+
+	"github.com/k-ztop/platform/runtime/internal/cloudevents"
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
+)
+
+// Publisher writes kr.ztop.decision.v1 events.
+type Publisher struct{ *cloudevents.Publisher }
+
+// Decisions sampling is not implemented: every decision is recorded.
+
+type decisionMeta struct {
+	id, rev, pep, requestID, jti string
+	latency                      time.Duration
+}
+
+func newUUIDv7() string { return cloudevents.NewUUIDv7() }
+
+// Decision queues one decision event. Only the request summary (types, ids, action, context
+// keys without values that may be personal) goes into the event; pii masking of properties
+// is added with the masking key (ztop-crypto).
+func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMeta) {
+	if p == nil || p.Publisher == nil {
+		return
+	}
+	outcome, severity := "allow", "info"
+	if !res.Allow {
+		outcome, severity = "deny", "low"
+	}
+	obl := make([]any, 0, len(res.Obligations))
+	for _, o := range res.Obligations {
+		obl = append(obl, o)
+	}
+	sub := map[string]any{"type": str(path(req, "subject", "type")), "id": str(path(req, "subject", "id"))}
+	resc := map[string]any{"type": str(path(req, "resource", "type")), "id": str(path(req, "resource", "id"))}
+	act := str(path(req, "action", "name"))
+	data := map[string]any{
+		"tenant_id": p.Tenant, "actor": sub, "target": resc, "action": act,
+		"outcome": outcome, "reason_codes": res.ReasonCodes, "severity": severity, "n2sf_grade": res.Grade,
+		"request":  map[string]any{"subject": sub, "resource": resc, "action": act},
+		"decision": res.Allow, "obligations": obl, "latency_us": m.latency.Microseconds(), "trigger": "initial",
+	}
+	if m.jti != "" {
+		data["decision_token_jti"] = m.jti
+	}
+	p.Publish(p.Event("decision", data, map[string]string{
+		"subject": str(path(req, "resource", "id")), "requestid": m.requestID,
+		"sessionid": str(path(req, "context", "session_id")), "decisionid": m.id,
+		"policyrev": m.rev, "pepid": m.pep,
+	}))
+}

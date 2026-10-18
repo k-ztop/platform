@@ -1,0 +1,312 @@
+package policy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/open-policy-agent/opa/v1/rego"
+)
+
+// Reason codes used by the fixed stages (data-model/catalog/reason_codes.yaml).
+const (
+	AllowPolicy    = "ALLOW_POLICY"
+	DenyGrade      = "DENY_GRADE"
+	DenyRisk       = "DENY_RISK"
+	DenyNoPolicy   = "DENY_NO_POLICY"
+	StepUpRequired = "STEP_UP_REQUIRED"
+)
+
+// Attribute names the fixed stages read from the PIP (F2).
+const (
+	AttrRisk      = "risk.score"
+	AttrClearance = "n2sf.clearance" // KR-3 (draft name)
+)
+
+// Result of one decision.
+type Result struct {
+	Allow       bool
+	ReasonCodes []string
+	Obligations []map[string]any
+	TTL         int    // seconds; 0 for every deny and step-up
+	Grade       string // resource n2sf_grade (O when absent)
+	Matched     []string
+}
+
+// Input of one decision.
+type Input struct {
+	Request    map[string]any // AuthZEN request {subject, resource, action, context}
+	Attributes map[string]any // F2 values of the subject by attribute name
+	// Contract lists the request property paths the calling PEP may supply for C/S decisions
+	// (Pep.spec.attribute_contract names, e.g. "subject.properties.acr"). Properties outside it
+	// are removed before a C or S resource is decided.
+	Contract []string
+}
+
+var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
+
+var acrRank = map[string]int{"loa1": 1, "loa2": 2, "loa3": 3}
+
+// Decide runs the Trust Algorithm on one request.
+func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
+	req := in.Request
+	grade := str(path(req, "resource", "properties", "n2sf_grade"))
+	if grade == "" {
+		grade = "O"
+	}
+	if grade == "C" || grade == "S" {
+		req = filterContract(req, in.Contract)
+	}
+	input := map[string]any{}
+	for k, v := range req {
+		input[k] = v
+	}
+	input["attributes"] = in.Attributes
+
+	// ① policy rules
+	rule, matched, err := b.rules(ctx, input)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Grade: grade, Matched: matched}
+
+	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them.
+	if r, ok := b.profile.GradeRules[grade]; ok && r.MinClearance != "" {
+		cl := str(in.Attributes[AttrClearance])
+		if cl == "" {
+			cl = str(path(req, "subject", "properties", "clearance"))
+		}
+		if c, known := gradeRank[cl]; !known || c < gradeRank[r.MinClearance] {
+			return deny(res, DenyGrade), nil
+		}
+	}
+	if score, ok := riskScore(in.Attributes[AttrRisk]); ok && score >= b.riskDeny() {
+		return deny(res, DenyRisk), nil
+	}
+
+	// rule outcome
+	if !rule.applicable {
+		return deny(res, DenyNoPolicy), nil
+	}
+	if !rule.allow {
+		res.ReasonCodes = rule.reasons
+		res.Obligations = rule.obligations
+		if len(res.ReasonCodes) == 0 {
+			res.ReasonCodes = []string{DenyNoPolicy}
+		}
+		return res, nil
+	}
+
+	// ④ obligations: grade minimum assurance turns a permit into a step-up.
+	if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
+		acr := str(path(req, "subject", "properties", "acr"))
+		if acrRank[acr] < acrRank[r.MinAcr] {
+			res.ReasonCodes = []string{StepUpRequired}
+			res.Obligations = []map[string]any{{"type": "step_up", "params": map[string]any{"acr_values": r.MinAcr, "max_age": 300}}}
+			return res, nil
+		}
+	}
+	res.Allow = true
+	res.ReasonCodes = rule.reasons
+	if len(res.ReasonCodes) == 0 {
+		res.ReasonCodes = []string{AllowPolicy}
+	}
+	res.Obligations = rule.obligations
+	res.TTL = rule.ttl
+	if res.TTL <= 0 {
+		res.TTL = DefaultTTL
+	}
+	if m, ok := num(b.profile.Thresholds["decision_ttl_max"]); ok && m > 0 && res.TTL > int(m) {
+		res.TTL = int(m)
+	}
+	return res, nil
+}
+
+func deny(r Result, code string) Result {
+	r.Allow = false
+	r.ReasonCodes = []string{code}
+	r.Obligations = nil
+	r.TTL = 0
+	return r
+}
+
+func (b *Bundle) riskDeny() int {
+	if v, ok := num(b.profile.Thresholds["risk_deny"]); ok {
+		return int(v)
+	}
+	return DefaultRiskDeny
+}
+
+type ruleResult struct {
+	applicable  bool
+	allow       bool
+	reasons     []string
+	obligations []map[string]any
+	ttl         int
+}
+
+// rules evaluates every policy and combines the results.
+func (b *Bundle) rules(ctx context.Context, input map[string]any) (ruleResult, []string, error) {
+	var out ruleResult
+	var matched []string
+	for _, p := range b.policies {
+		rs, err := p.query.Eval(ctx, rego.EvalInput(input))
+		if err != nil {
+			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
+		}
+		if len(rs) == 0 || len(rs[0].Expressions) == 0 {
+			continue // not applicable
+		}
+		r, err := parseDecision(rs[0].Expressions[0].Value)
+		if err != nil {
+			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
+		}
+		matched = append(matched, p.name)
+		switch b.Combining {
+		case FirstApplicable:
+			return r, matched, nil
+		case PermitOverrides:
+			if r.allow {
+				return r, matched, nil
+			}
+			if !out.applicable {
+				out = r
+			}
+		default: // deny-overrides
+			if !r.allow {
+				return r, matched, nil
+			}
+			out = mergePermit(out, r)
+		}
+	}
+	return out, matched, nil
+}
+
+func mergePermit(a, b ruleResult) ruleResult {
+	if !a.applicable {
+		return b
+	}
+	a.reasons = union(a.reasons, b.reasons)
+	a.obligations = append(a.obligations, b.obligations...)
+	if b.ttl > 0 && (a.ttl <= 0 || b.ttl < a.ttl) {
+		a.ttl = b.ttl
+	}
+	return a
+}
+
+func parseDecision(v any) (ruleResult, error) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return ruleResult{}, fmt.Errorf("decision is %T, want an object", v)
+	}
+	allow, ok := m["allow"].(bool)
+	if !ok {
+		return ruleResult{}, fmt.Errorf("decision.allow is missing or not a boolean")
+	}
+	r := ruleResult{applicable: true, allow: allow}
+	if l, ok := m["reason_codes"].([]any); ok {
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				r.reasons = append(r.reasons, s)
+			}
+		}
+	}
+	if l, ok := m["obligations"].([]any); ok {
+		for _, x := range l {
+			if o, ok := x.(map[string]any); ok {
+				if _, ok := o["type"].(string); ok {
+					r.obligations = append(r.obligations, o)
+				}
+			}
+		}
+	}
+	if t, ok := num(m["ttl"]); ok {
+		r.ttl = int(t)
+	}
+	if !allow {
+		r.ttl = 0
+	}
+	return r, nil
+}
+
+// filterContract copies the request without the subject and context properties the PEP may
+// not supply.
+func filterContract(req map[string]any, contract []string) map[string]any {
+	allowed := map[string]bool{}
+	for _, c := range contract {
+		allowed[c] = true
+	}
+	out := map[string]any{}
+	for k, v := range req {
+		out[k] = v
+	}
+	if s, ok := req["subject"].(map[string]any); ok {
+		ns := map[string]any{}
+		for k, v := range s {
+			ns[k] = v
+		}
+		if p, ok := s["properties"].(map[string]any); ok {
+			np := map[string]any{}
+			for k, v := range p {
+				if allowed["subject.properties."+k] {
+					np[k] = v
+				}
+			}
+			ns["properties"] = np
+		}
+		out["subject"] = ns
+	}
+	return out
+}
+
+func path(m map[string]any, keys ...string) any {
+	var cur any = m
+	for _, k := range keys {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = mm[k]
+	}
+	return cur
+}
+
+func str(v any) string { s, _ := v.(string); return s }
+
+func num(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+func riskScore(v any) (int, bool) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	f, ok := num(m["score"])
+	return int(f), ok
+}
+
+func union(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range [][]string{a, b} {
+		for _, s := range l {
+			if !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}

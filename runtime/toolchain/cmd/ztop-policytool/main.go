@@ -1,0 +1,36 @@
+// Command ztop-policytool is the Go policy tool run by the management server: one
+// JSON document on stdin, one on stdout (package policytool). The bundle signing key is the
+// PEM file named by ZTOP_BUNDLE_SIGNING_KEY until ztop-crypto signs (B6).
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
+	"github.com/k-ztop/platform/runtime/toolchain/policytool"
+)
+
+func main() {
+	var opt policytool.Options
+	if f := os.Getenv("ZTOP_BUNDLE_SIGNING_KEY"); f != "" {
+		s, err := policy.LoadSigner(f)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ztop-policytool:", err)
+			os.Exit(1)
+		}
+		opt.Signer = s
+	}
+	err := policytool.Run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, opt)
+	switch {
+	case err == nil:
+	case errors.Is(err, policytool.ErrUsage):
+		fmt.Fprintln(os.Stderr, "ztop-policytool:", err)
+		os.Exit(2)
+	default:
+		fmt.Fprintln(os.Stderr, "ztop-policytool:", err)
+		os.Exit(1)
+	}
+}

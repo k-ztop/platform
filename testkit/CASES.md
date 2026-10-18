@@ -1,0 +1,89 @@
+# testkit 시험 목록
+
+`ztop-testkit list -md`로 생성합니다 (손으로 고치지 않음). 시험 ID는 `T-<분류>-<번호>` (결정).
+
+| ID | 대상 | 시험 | 근거 | 고정 정책 필요 |
+|---|---|---|---|---|
+| T-AZN-01 | pdp | AuthZEN 메타데이터 조회 | AuthZEN 9 | |
+| T-AZN-02 | pdp | 단건 판단 응답 형식 (decision·decision_id·policy_revision·reason_codes) | AuthZEN 6 | |
+| T-AZN-03 | pdp | X-Request-ID를 받은 그대로 돌려줌 | AuthZEN 10.1 | |
+| T-AZN-04 | pdp | 필수 필드 없음 → 400 (AuthZEN 오류: 문자열 본문) | AuthZEN 10.1.2 | |
+| T-AZN-05 | pdp | JSON이 아닌 본문 → 400 | AuthZEN 10.1.2 | |
+| T-AZN-06 | pdp | 모르는 멤버는 무시하고 판단 | AuthZEN 10.1.1 | |
+| T-AZN-07 | pdp | 다건 판단: 기본값 상속·요청 순서대로 결과 | AuthZEN 7 | |
+| T-AZN-08 | pdp | 다건 판단 deny_on_first_deny: 첫 거부에서 멈춤 | AuthZEN 7.1.2 | 예 |
+| T-AZN-09 | pdp | 거부도 200 + decision:false, 캐시 ttl 0, 결정 토큰 없음 | AuthZEN 6.2 ttl | 예 |
+| T-AZN-10 | pdp | 고정 정책 판단 표 (Trust Algorithm ①~④) | 아키 v0.3 3절 Trust Algorithm | 예 |
+| T-AZN-11 | pdp | 추가 인증 의무 step_up 형식 (acr_values·max_age) | | 예 |
+| T-AZN-12 | pdp | 속성 제공 계약 밖 clearance는 C·S 판단에 쓰지 않음 | 발신자별 속성 제공 계약 | 예 |
+| T-AZN-13 | pdp | 위험점수 임계치 초과 → DENY_RISK (F2 risk.score 사용) | | 예 |
+| T-AZN-14 | pdp | 검색 API(선택): 메타데이터에 있으면 응답 형식 | AuthZEN 8 | |
+| T-CNX-01 | pepagent | 등록: 1회용 토큰은 헤더로만, Hello 형식·능력 보고 | | |
+| T-CNX-02 | pepagent | 상태 보고: 설정 주기(1초)대로 Status, 명세 형식 | | |
+| T-CNX-03 | pepagent | 설정 변경(failsafe deny→allow)을 ETag로 받아 적용 | failsafe | |
+| T-CNX-04 | pepagent | 명령 revoke_session: 그 세션 캐시를 지우고 applied 응답 | | |
+| T-CNX-05 | pepagent | 명령 block_subject: 그 주체는 PDP를 묻지 않고 거부(DENY_BLOCKED) | | |
+| T-CNX-06 | pepagent | 만료된 명령은 실행하지 않고 expired 응답 | | |
+| T-CNX-07 | pepagent | 같은 command_id 재전달은 duplicate 응답(다시 실행 안 함) | | |
+| T-CNX-08 | pepagent | 상태 보고에 마지막 명령 순번(last_command_seq)이 올라감 | 재동기화 | |
+| T-CON-01 | tool | 정규 JSON·다이제스트가 관리 서버(Java)와 바이트 단위로 같음 | B2, 아키 v0.3 13.4 | |
+| T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류는 문제 항목 | | |
+| T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |
+| T-CON-04 | tool | 번들 생성(M7): digest = sha256(정규 JSON), 대역 서명(stub-hs256) 아님 | | |
+| T-DIS-01 | pepagent | PDP 정상: 에이전트가 PDP 결정을 그대로 전달 | failsafe | |
+| T-DIS-02 | pepagent | PDP 단절 + failsafe deny → DENY_PDP_UNAVAILABLE | failsafe | |
+| T-DIS-03 | pepagent | PDP 단절 + failsafe cache → ttl 안의 캐시 허용만 재사용 | failsafe | |
+| T-DIS-04 | pepagent | failsafe allow라도 C·S 등급 자원은 거부 | failsafe, N2SF | |
+| T-DIS-05 | pepagent | PDP 500 오류도 단절과 같이 처리 | failsafe | |
+| T-DIS-06 | pepagent | PDP 응답 지연 → 제한 시간 안에 failsafe 적용 | failsafe | |
+| T-DIS-07 | pepagent | PDP 복구 뒤 다시 PDP 결정 사용 | failsafe | |
+| T-DIS-08 | pepagent | ttl 0 결정(거부·step_up)은 캐시하지 않음 | failsafe ttl | |
+| T-EVT-01 | events | F3 묶음 접수: 정상 이벤트 accepted | | |
+| T-EVT-02 | events | 같은 id 재전송은 중복 제거하고 accepted로 셈 | 멱등 | |
+| T-EVT-03 | events | 형식이 틀린 이벤트만 거부, 나머지는 접수 (부분 접수 200) | | |
+| T-EVT-04 | events | 결정 이벤트 필수 확장(decisionid·policyrev) 없으면 거부 | events/rules | |
+| T-EVT-05 | events | data가 dataschema에 맞지 않으면 거부 | | |
+| T-EVT-06 | events | 빈 묶음 → 400 Problem Details | | |
+| T-KISA-01 | adapter | 함수 목록: KISA 별칭 73개가 모두 ZT 행에 연결 | 함수목록 v1 3.2 | |
+| T-KISA-02 | adapter | PolicyDecision.Request → F1 판단 (허용) | | 예 |
+| T-KISA-03 | adapter | 추가 인증이 필요하면 result_code STEP_UP + acr_values | 함수목록 4절 규칙 9 | 예 |
+| T-KISA-04 | adapter | 신뢰도 = 100 - 위험점수 환산 (UserRiskScore.Calculate) | 함수목록 4절 규칙 8 | 예 |
+| T-KISA-05 | adapter | AttributeCache.Read → F2 속성 조회 | | 예 |
+| T-KISA-06 | adapter | 목록에 없는 함수 → 501 unsupported_function | C-U14, 함수목록 4절 규칙 2 | |
+| T-KISA-07 | adapter | 범위 밖 함수(권한 신청 IGA) → 501 + out_of_scope | 함수목록 4절 규칙 3 | |
+| T-KISA-08 | adapter | 공개 API 아닌 함수(Certificate.Issue) → 501 + not_public | 함수목록 4절 규칙 4 | |
+| T-KISA-09 | adapter | X-Request-ID: 있으면 그대로, 없으면 만들어 붙임 | 함수목록 4절 규칙 11 | 예 |
+| T-KISA-10 | adapter | F1 400(문자열)을 RFC 9457 Problem Details로 바꿈 | 함수목록 4절 규칙 11 | |
+| T-KISA-11 | adapter | JWTAlgorithmKey.Read → 테넌트 JWKS | | |
+| T-KISA-12 | adapter | SecurityEvent.Push → F3 이벤트 발행 | | |
+| T-KISA-13 | adapter | 다건 판단 별칭 없음 → 표준 /access/v1/evaluations 안내 (별칭) | 함수목록 원칙 (e) | |
+| T-KISA-14 | adapter | 본문 비밀값(password·client_secret 등)은 버리고 판단 | 함수목록 4절 규칙 5 | 예 |
+| T-MGT-01 | mgmt | 관리 API: 인증 없으면 401 Problem (unauthenticated) | | |
+| T-MGT-02 | mgmt | 관리 API: 없는 리소스 → 404 not_found | | |
+| T-MGT-03 | mgmt | AuthZEN 메타데이터·관리 API 경로 버전이 /v1/ | 버전 | |
+| T-PEP-01 | mgmt | F5 REST 등록: 등록 토큰 없으면 401 Problem | | |
+| T-PEP-02 | mgmt | 번들 경로: 인증 없으면 401 | | |
+| T-PEP-03 | mgmt | 명령 롱폴링: 다른 PEP의 pep_id로는 못 받음 | REST 바인딩 E5 | |
+| T-PERF-01 | pdp | 판단 처리시간 측정 (지표 5 참고값, 200회 순차) | | |
+| T-PIP-01 | pip | F2 속성 조회 응답 형식 (values·missing) | | |
+| T-PIP-02 | pip | 값을 줄 소스가 없으면 missing + NO_SOURCE | | |
+| T-PIP-03 | pip | 위험점수 risk.score 값 형식 (0~100, 높을수록 위험) | | 예 |
+| T-PIP-04 | pip | max_age보다 오래된 값은 stale:true로 돌려줌 (재수집 안 함) | max_age | 예 |
+| T-PIP-05 | pip | 잘못된 요청 → 400 Problem Details (invalid_request) | | |
+| T-PIP-06 | pip | 속성 이름 형식 위반 → 400 | | |
+| T-PRV-01 | spec | Provider 매니페스트 형식·슬롯 이름 (provider.yaml) | 아키 v0.3 3.2 A.2 | |
+| T-SCH-01 | spec | 명세 체크아웃의 주요 스키마가 컴파일됨 | B5 | |
+| T-SCH-02 | spec | 고정 정책 요청·속성·PEP 계약이 명세 스키마에 맞음 | B5 | |
+| T-SCH-03 | spec | 고정 정책이 쓰는 사유 코드·의무 유형·행위가 카탈로그에 있음 | | |
+| T-SSF-01 | pip | SSF 설정 메타데이터 (/.well-known/ssf-configuration) | SSF 1.0 7 | |
+| T-SSF-02 | pip | 미등록 송신자 SET 거부 (invalid_issuer) | F4 SET 검증 | |
+| T-SSF-03 | pip | 등록 송신자의 정상 SET 수신 (202) | RFC 8935 2.2 | |
+| T-SSF-04 | pip | 서명 위조 SET 거부 (등록 안 된 키) | F4 SET 검증 | |
+| T-SSF-05 | pip | 같은 jti 재전송 거부 | F4 SET 검증 | |
+| T-SSF-06 | pip | 오래된 iat SET 거부 | F4 SET 검증 | |
+| T-SSF-07 | pip | aud 불일치 SET 거부 (invalid_audience) | F4 SET 검증 | |
+| T-TOK-01 | pdp | 허용 결정에만 결정 토큰을 붙임 | | 예 |
+| T-TOK-02 | pdp | 테넌트 JWKS: 비대칭 키만, 허용 알고리즘만 | | |
+| T-TOK-03 | pdp | 결정 토큰 서명·클레임·만료(exp-iat=ttl)·decision_id 일치 | | 예 |
+| T-TOK-04 | pdp | 검증 프로파일 음성 시험 (테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 바꿔치기) | 검증 프로파일 | 예 |
+| T-TOK-05 | pdp | 토큰 iss = 메타데이터 policy_decision_point (테넌트 호스트 /pdp) | | 예 |

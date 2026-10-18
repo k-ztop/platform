@@ -1,0 +1,197 @@
+// Package policytool is the Go policy tool the management server runs as a process (MS-6,
+// KR-7 draft): one JSON document on stdin, one on stdout.
+//
+//	digest    any JSON                         -> {canonical, digest}
+//	validate  {resource, base}                 -> {issues: [ValidationIssue]}
+//	simulate  {revision, content, requests,    -> {decisions: [Decision]}  (no decision tokens)
+//	           attributes?, peps?}
+//	build     {revision, engine, content}      -> {bundle: Bundle, content: canonical JSON}
+//	version                                    -> {version, engine}
+//
+// Exit code 0 also when validation finds issues; 2 usage or bad input; 1 internal error.
+package policytool
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
+)
+
+// Version of the tool, shown in replay evidence (PolicyTool.version()).
+const Version = "ztop-policytool/0.9.0-dev opa-v1.21"
+
+// Options for the build command.
+type Options struct {
+	Signer *policy.Signer // nil: build refuses to run
+	Now    func() time.Time
+}
+
+// ErrUsage is a usage or input error (exit 2).
+var ErrUsage = errors.New("usage")
+
+// Run executes one command.
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, opt Options) error {
+	if len(args) != 1 {
+		return fmt.Errorf("%w: ztop-policytool digest|validate|simulate|build|version", ErrUsage)
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if args[0] == "version" {
+		return emit(stdout, map[string]any{"version": Version, "engine": "opa"})
+	}
+	in, err := io.ReadAll(io.LimitReader(stdin, 64<<20))
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "digest":
+		c, err := policy.Canonical(in)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrUsage, err)
+		}
+		return emit(stdout, map[string]any{"canonical": c, "digest": policy.Digest(c)})
+	case "validate":
+		var req struct {
+			Resource struct {
+				Kind string            `json:"kind"`
+				Spec policy.PolicySpec `json:"spec"`
+			} `json:"resource"`
+			Base string `json:"base"`
+		}
+		if err := json.Unmarshal(in, &req); err != nil {
+			return fmt.Errorf("%w: %w", ErrUsage, err)
+		}
+		issues := []policy.Issue{}
+		if req.Resource.Kind == "Policy" {
+			issues = append(issues, policy.ValidatePolicy(req.Resource.Spec, req.Base)...)
+		}
+		return emit(stdout, map[string]any{"issues": issues})
+	case "simulate":
+		return simulate(ctx, in, stdout)
+	case "build":
+		return build(in, stdout, opt)
+	}
+	return fmt.Errorf("%w: unknown command %q", ErrUsage, args[0])
+}
+
+func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
+	var req struct {
+		Revision   string           `json:"revision"`
+		Content    json.RawMessage  `json:"content"`
+		Requests   []map[string]any `json:"requests"`
+		Attributes []struct {
+			Entity struct{ Type, ID string } `json:"entity"`
+			Name   string                    `json:"name"`
+			Value  any                       `json:"value"`
+		} `json:"attributes"`
+		Peps []struct {
+			Name     string `json:"name"`
+			Contract []struct {
+				Name string `json:"name"`
+			} `json:"attribute_contract"`
+		} `json:"peps"`
+	}
+	if err := json.Unmarshal(in, &req); err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+	b, err := policy.Load(ctx, req.Revision, req.Content)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+	attrs := map[string]map[string]any{}
+	for _, a := range req.Attributes {
+		k := a.Entity.Type + "/" + a.Entity.ID
+		if attrs[k] == nil {
+			attrs[k] = map[string]any{}
+		}
+		attrs[k][a.Name] = a.Value
+	}
+	contracts := map[string][]string{}
+	for _, p := range req.Peps {
+		for _, c := range p.Contract {
+			contracts[p.Name] = append(contracts[p.Name], c.Name)
+		}
+	}
+	out := make([]any, 0, len(req.Requests))
+	for _, r := range req.Requests {
+		sub, _ := r["subject"].(map[string]any)
+		st, _ := sub["type"].(string)
+		sid, _ := sub["id"].(string)
+		cx, _ := r["context"].(map[string]any)
+		pep, _ := cx["pep_id"].(string)
+		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: attrs[st+"/"+sid], Contract: contracts[pep]})
+		if err != nil {
+			return err
+		}
+		out = append(out, res.Decision(newID(), req.Revision, ""))
+	}
+	return emit(stdout, map[string]any{"decisions": out})
+}
+
+func build(in []byte, stdout io.Writer, opt Options) error {
+	var req struct {
+		Revision string          `json:"revision"`
+		Engine   string          `json:"engine"`
+		Content  json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(in, &req); err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+	if opt.Signer == nil {
+		return errors.New("no bundle signing key (ZTOP_BUNDLE_SIGNING_KEY)")
+	}
+	if _, err := policy.Load(context.Background(), req.Revision, req.Content); err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+	c, err := policy.Canonical(req.Content)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+	sig, err := opt.Signer.Sign([]byte(c))
+	if err != nil {
+		return err
+	}
+	var content policy.Content
+	_ = json.Unmarshal(req.Content, &content)
+	versions := map[string]int{}
+	for name, p := range content.Policies {
+		if p.Version != nil {
+			versions[name] = *p.Version
+		}
+	}
+	bundle := map[string]any{
+		"revision": req.Revision, "engine": req.Engine, "digest": policy.Digest(c),
+		"signatures": []policy.Signature{sig}, "created_at": opt.Now().UTC().Format(time.RFC3339),
+		"source_versions": versions,
+	}
+	return emit(stdout, map[string]any{"bundle": bundle, "content": c})
+}
+
+func emit(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}
+
+// newID returns a UUIDv7.
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	ms := uint64(time.Now().UnixMilli())
+	var t [8]byte
+	binary.BigEndian.PutUint64(t[:], ms)
+	copy(b[:6], t[2:])
+	b[6] = b[6]&0x0f | 0x70
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b[:])
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}

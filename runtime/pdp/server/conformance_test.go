@@ -1,0 +1,186 @@
+package server_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/k-ztop/platform/runtime/internal/cloudevents"
+	"github.com/k-ztop/platform/runtime/pdp/server"
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
+	"github.com/k-ztop/platform/testkit/cases"
+	"github.com/k-ztop/platform/testkit/fixtures"
+	"github.com/k-ztop/platform/testkit/kit"
+)
+
+// seedPIP answers F2 from the testkit fixture.
+type seedPIP map[string]map[string]any
+
+func (s seedPIP) Attributes(_ context.Context, et, id string, names []string) (map[string]any, error) {
+	out := map[string]any{}
+	for _, n := range names {
+		if v, ok := s[et+"/"+id][n]; ok {
+			out[n] = v
+		}
+	}
+	return out, nil
+}
+
+func newSeedPIP() seedPIP {
+	s := seedPIP{}
+	for _, a := range fixtures.Attributes() {
+		k := a.Entity["type"] + "/" + a.Entity["id"]
+		if s[k] == nil {
+			s[k] = map[string]any{}
+		}
+		b, _ := json.Marshal(a.Value)
+		var v any
+		_ = json.Unmarshal(b, &v)
+		s[k][a.Name] = v
+	}
+	return s
+}
+
+func cert(t *testing.T, cn string, ca *x509.Certificate, caKey *ecdsa.PrivateKey, isCA bool) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
+	t.Helper()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: cn},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: isCA, BasicConstraintsValid: true,
+		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, DNSNames: []string{"127.0.0.1"}}
+	parent, pk := tpl, k
+	if ca != nil {
+		parent, pk = ca, caKey
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, parent, &k.PublicKey, pk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := x509.ParseCertificate(der)
+	return c, k, der
+}
+
+// startPDP starts the PDP with the fixture over mTLS and returns an Env for the testkit.
+func startPDP(t *testing.T) (*kit.Env, *server.Publisher) {
+	ca, caKey, _ := cert(t, "testkit CA", nil, nil, true)
+	_, pepKey, pepDER := cert(t, fixtures.TrustedPEP, ca, caKey, false)
+	_, otherKey, otherDER := cert(t, fixtures.UnknownPEP, ca, caKey, false)
+	signer, err := server.NewTokenSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peps := server.NewPepRegistry()
+	b, _ := json.Marshal(fixtures.Peps())
+	if err := peps.Set(b); err != nil {
+		t.Fatal(err)
+	}
+	pub := &server.Publisher{Publisher: cloudevents.New("", fixtures.Tenant, "pdp", "pdp-test", nil, nil)}
+	ts := httptest.NewUnstartedServer(http.NotFoundHandler())
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	ts.TLS = &tls.Config{ClientCAs: pool, ClientAuth: tls.VerifyClientCertIfGiven, MinVersion: tls.VersionTLS13}
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	srv2 := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: ts.URL, Signer: signer, Peps: peps,
+		PIP: newSeedPIP(), Events: pub})
+	ts.Config.Handler = srv2 // PublicBase is known only after the listener exists
+	content, _ := json.Marshal(fixtures.BundleContent())
+	bundle, err := policy.Load(context.Background(), fixtures.Revision, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv2.SetBundle(bundle)
+
+	client := ts.Client()
+	tr := client.Transport.(*http.Transport)
+	tr.TLSClientConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{pepDER}, PrivateKey: pepKey}}
+	other := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		RootCAs: tr.TLSClientConfig.RootCAs, MinVersion: tls.VersionTLS13,
+		Certificates: []tls.Certificate{{Certificate: [][]byte{otherDER}, PrivateKey: otherKey}}}}}
+	sum := sha256.Sum256(pepDER)
+	env := &kit.Env{Targets: map[string]string{kit.TargetPDP: ts.URL}, HTTP: client, Spec: kit.FindSpec(""),
+		Fixture: true, Tenant: fixtures.Tenant, CertThumb: base64.RawURLEncoding.EncodeToString(sum[:]),
+		PEPClients: map[string]*http.Client{fixtures.UnknownPEP: other}}
+	return env, pub
+}
+
+// TestConformance runs the testkit F1 and decision token cases against the PDP.
+func TestConformance(t *testing.T) {
+	env, _ := startPDP(t)
+	for _, r := range kit.Run(env, cases.All(), kit.Filter{Targets: []string{kit.TargetPDP}}) {
+		switch r.Status {
+		case kit.Pass:
+		case kit.Skip:
+			t.Logf("%s SKIP %s", r.ID, strings.Join(r.Messages, "; "))
+		default:
+			t.Errorf("%s %s %s: %s", r.ID, r.Status, r.Title, strings.Join(r.Messages, "; "))
+		}
+	}
+}
+
+// TestDecisionEvents checks the F3 decision event of a decision against the spec schemas.
+func TestDecisionEvents(t *testing.T) {
+	env, pub := startPDP(t)
+	spec := env.Spec
+	req, _ := json.Marshal(fixtures.Request("alice", "public", "read", true))
+	hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/evaluation", strings.NewReader(string(req)))
+	hreq.Header.Set("X-Request-ID", "tk-event-1")
+	res, err := env.HTTP.Do(hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pub.Close(ctx)
+	evs := pub.Captured()
+	if len(evs) != 1 {
+		t.Fatalf("%d events, want 1", len(evs))
+	}
+	e := evs[0]
+	if e["requestid"] != "tk-event-1" || e["pepid"] != fixtures.TrustedPEP || e["policyrev"] != fixtures.Revision {
+		t.Errorf("correlation keys: %v %v %v", e["requestid"], e["pepid"], e["policyrev"])
+	}
+	if spec == nil {
+		t.Skip("no spec checkout")
+	}
+	doc, _ := json.Marshal(e)
+	if err := spec.Validate("events/rules.v1.schema.json", doc); err != nil {
+		t.Errorf("envelope: %v", err)
+	}
+	data, _ := json.Marshal(e["data"])
+	if err := spec.Validate("events/decision.v1.schema.json", data); err != nil {
+		t.Errorf("data: %v", err)
+	}
+}
+
+// TestPepIDMustMatchCertificate checks the mTLS identity rule (403).
+func TestPepIDMustMatchCertificate(t *testing.T) {
+	env, _ := startPDP(t)
+	req := fixtures.Request("alice", "public", "read", true)
+	req["context"].(map[string]any)["pep_id"] = "pep-someone-else"
+	b, _ := json.Marshal(req)
+	hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/evaluation", strings.NewReader(string(b)))
+	hreq.Header.Set("Content-Type", "application/json")
+	res, err := env.HTTP.Do(hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("status %d, want 403", res.StatusCode)
+	}
+}

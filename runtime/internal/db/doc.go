@@ -3,5 +3,5 @@
 // Go components write runtime tables only (events, audit); the metadata DB is
 // read by the Java management server only (boundary rule B3).
 //
-// Not implemented yet. pgx (MIT) is added when the first component needs it.
+// Open is the connection; ztop-events is the first user.
 package db

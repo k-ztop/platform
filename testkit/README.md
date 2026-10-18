@@ -1,0 +1,70 @@
+# testkit - K-ZTOP 적합성 시험
+
+K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 자동 시험으로 만든 것입니다(아키텍처 v0.3 6절 `testkit/`). 구성요소는 **공개 API로만** 시험하므로, 같은 시험이 ① 구성요소 자기 `go test` 안(시험 서버를 띄워서)과 ② 설치된 환경(`ztop-testkit run`)에서 똑같이 돕니다.
+
+- 시험 ID: `T-<분류>-<번호>` (결정). 전체 목록은 [CASES.md](CASES.md) (`ztop-testkit list -md`로 생성).
+- 결과: `PASS` · `FAIL` · `NOTIMPL`(대상·경로가 아직 없음) · `SKIP`(이번 실행에 설정 안 됨). NOTIMPL을 FAIL과 나눠, 뼈대(stub) 런타임에 돌린 결과가 그대로 **구현 순서**가 되게 했습니다(`-format md`의 "구현 순서").
+- 근거 열: B과제 시험(UT-xx·IT-xx), 함수 목록 행(ZT-xxx), 결정(Dnn), 명세 절.
+
+## 분류
+
+| 분류 | 대상 | 내용 | 건수 |
+|---|---|---|---|
+| T-SCH | spec | 명세 스키마 컴파일, 고정 정책 자료가 스키마·카탈로그에 맞는지 | 3 |
+| T-AZN · T-PERF | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치·처리시간 | 15 |
+| T-TOK | pdp | 결정 토큰: JWKS, 서명·클레임·만료, **검증 프로파일 음성 시험**(테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 세대 바꿔치기, 위조·alg none) | 5 |
+| T-PIP | pip | F2 속성 조회: 형식, NO_SOURCE, risk.score, max_age→stale, 400 Problem | 6 |
+| T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202 | 7 |
+| T-EVT | events | F3 발행: 묶음 접수, 중복 제거, 부분 접수, 유형별 필수 확장·data 스키마, 빈 묶음 400 | 6 |
+| T-DIS | pepagent | **통신 단절 시나리오**: failsafe deny·cache·allow(C·S 금지), 500·지연·복구, ttl 0 캐시 금지 | 8 |
+| T-CNX | pepagent | **F5 Connect 클라이언트**(REST) - 가짜 F5 제공자 상대: 등록(토큰은 헤더만)·상태 주기·설정 ETag 적용·명령 revoke_session·block_subject(DENY_BLOCKED)·만료·중복·순번 보고, 보낸 본문의 명세 형식 | 8 |
+| T-CON | tool | **Java↔Go 계약**: 정규 JSON 바이트 일치(벡터 파일 공유), 검증·시뮬레이션·번들 생성 | 4 |
+| T-KISA | adapter | **B과제 호환 어댑터**: 별칭표, 판단·STEP_UP·신뢰도=100-위험점수·속성·JWKS·이벤트, 미지원·범위 밖·비공개 501, 비밀값 버리기 | 14 |
+| T-PEP · T-MGT | mgmt | F5 REST·관리 API 인증 음성 시험 (관리 서버 세션 몫의 계약 확인) | 6 |
+| T-PRV | spec | Provider 매니페스트 형식·슬롯 이름 | 1 |
+
+## 고정 정책 (fixtures/)
+
+값까지 확인하는 시험(`Fixture: true`)은 대상이 **시험용 고정 정책**을 읽은 상태를 전제로 합니다.
+
+| 파일 | 내용 | 읽는 쪽 |
+|---|---|---|
+| `conformance.rego` | 정책 규칙(Trust Algorithm ①). 판단 계약 | 번들 안 |
+| `ztop-testkit fixture bundle` | 번들 `{revision, engine, content}` - 관리 서버 정책 세트 내용 형식 + `profiles` | `ztop-pdp -bundle-file` |
+| `ztop-testkit fixture attributes` | PIP 씨앗 값(risk.score·n2sf.clearance·hr.department) | `ztop-pip -seed-file` |
+| `ztop-testkit fixture peps` | PEP 속성 계약(Pep.spec.attribute_contract) | `ztop-pdp -peps-file` |
+| `contract/canonical.json` | 정규 JSON 벡터 - 관리 서버 `Canonical`과 Go 정책 도구가 같은 파일로 시험 | Java·Go 양쪽 |
+
+판단 표(fixtures.Expected): 공개 페이지 허용, loa3 필요한 S 페이지 → step_up, C 파일 인가 등급 부족 → DENY_GRADE, **계약 밖 PEP가 보낸 clearance 무시**, 위험점수 90 → DENY_RISK, 정책 없음 → DENY_NO_POLICY 등 11건.
+
+## 실행
+
+```bash
+cd testkit && go test ./...                                    # testkit 자체 시험 (명세 체크아웃이 옆에 있으면 T-SCH 포함)
+cd runtime/pdp && go test ./...                                # 구성요소 안에서 그 대상 시험 (각 모듈의 conformance_test.go)
+go run ./cmd/ztop-testkit run -pdp https://default.<서버> -pip … -events … -adapter … -fixture \
+   -cert pep.pem -key pep.key -ca ca.pem -format md -out report.md   # 설치된 환경
+go run ./cmd/ztop-testkit run -only T-CON -policytool ./ztop-policytool   # Java↔Go 계약 (ZTOP_BUNDLE_SIGNING_KEY 필요)
+go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통신 단절
+```
+
+- 명세: `-spec` 또는 `ZTOP_SPEC_DIR`, 없으면 저장소 옆 `…/K-ZTOP/spec`(관리 서버 빌드와 같은 기본값). 없으면 스키마 검사는 기록만 합니다.
+- 관리 API 토큰은 값을 넘기지 않고 **환경 변수 이름**만 넘깁니다(`-mgmt-token-env`). 출력에 쓰지 않습니다.
+- `-strict`: NOTIMPL도 실패로 셈(릴리스 시험용).
+
+## 구현 순서 (2026-10-18)
+
+뼈대 런타임(포트 없음)에 처음 돌린 결과: **PASS 3 · NOTIMPL 66 · SKIP 5**. 그 목록 순서(pdp → pip → events → tool → adapter → pepagent → mgmt)대로 구현했고, 지금은 각 구성요소 `go test`에서:
+
+| 대상 | 시험 | 결과 | 구현 |
+|---|---|---|---|
+| spec | T-SCH 3 | PASS | - |
+| pdp | T-AZN 14 · T-TOK 5 · T-PERF 1 | PASS (T-AZN-14 검색은 선택이라 SKIP) | `runtime/pdp` |
+| pip | T-PIP 6 · T-SSF 7 | PASS | `runtime/pip` |
+| events | T-EVT 6 | PASS | `runtime/events` |
+| tool | T-CON 4 | PASS | `runtime/toolchain` (`ztop-policytool`) |
+| adapter | T-KISA 14 | PASS (실제 PDP·PIP·events와 함께) | `adapters/kisa` |
+| pepagent | T-DIS 8 · T-CNX 8 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |
+| mgmt | T-PEP 3 · T-MGT 3 | 관리 서버(mgmt-dev)에서 실행 예정 | 관리 서버 세션 |
+
+남은 순서: 설치 환경(VM)에서 전 구간 `ztop-testkit run`, ztop-crypto, ztop-ldap, T-PRV-02(Provider SPI `Describe`·`Health`).
