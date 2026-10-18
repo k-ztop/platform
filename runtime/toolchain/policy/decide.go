@@ -198,7 +198,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	// Elevated risk below the deny threshold asks for one level above the grade minimum
 	// (P-2, only when the profile sets thresholds.risk_step_up). The target is fixed by the
 	// grade, so a session that re-authenticated to it is not asked again.
-	if su, ok := num(b.profile.Thresholds["risk_step_up"]); ok && !skipRisk && haveRisk && score >= int(su) {
+	if su := b.profile.Thresholds.RiskStepUp; su != nil && !skipRisk && haveRisk && score >= *su {
 		base := "loa1"
 		if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
 			base = r.MinAcr
@@ -220,8 +220,8 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if res.TTL <= 0 {
 		res.TTL = DefaultTTL
 	}
-	if m, ok := num(b.profile.Thresholds["decision_ttl_max"]); ok && m > 0 && res.TTL > int(m) {
-		res.TTL = int(m)
+	if m := b.profile.Thresholds.DecisionTTLMax; m != nil && *m > 0 && res.TTL > *m {
+		res.TTL = *m
 	}
 	// A permit must not outlive what it relied on: the trust exception's valid_until and the
 	// validity of the attributes used. Neither the PEP cache nor the decision token keeps it longer.
@@ -273,8 +273,8 @@ func levelAbove(acr string) string {
 }
 
 func (b *Bundle) riskUnavailable() string {
-	if s, ok := b.profile.Thresholds["risk_unavailable"].(string); ok {
-		return s
+	if s := b.profile.Thresholds.RiskUnavailable; s != nil {
+		return string(*s)
 	}
 	return "deny_cs"
 }
@@ -288,8 +288,8 @@ func deny(r Result, code string) Result {
 }
 
 func (b *Bundle) riskDeny() int {
-	if v, ok := num(b.profile.Thresholds["risk_deny"]); ok {
-		return int(v)
+	if v := b.profile.Thresholds.RiskDeny; v != nil {
+		return *v
 	}
 	return DefaultRiskDeny
 }

@@ -42,7 +42,7 @@ type Content struct {
 		Version *int               `json:"version"`
 		Spec    modelv1.PolicySpec `json:"spec"`
 	} `json:"policies"`
-	Profiles map[string]Profile `json:"profiles"`
+	Profiles map[string]modelv1.ProfileSpec `json:"profiles"` // decoded strictly (a typo must not drop a threshold)
 	// LoaMappings are the tenant's LoaMapping.spec by name (KR-15, draft): the PDP turns the
 	// IdP's acr/amr into loa1~loa3 before the policies see them.
 	LoaMappings map[string]modelv1.LoaMappingSpec `json:"loa_mappings"`
@@ -64,18 +64,17 @@ type Content struct {
 	Playbooks      map[string]json.RawMessage `json:"playbooks"`
 }
 
-// Profile is Profile.spec; the PDP reads thresholds and grade_rules.
+// Profile is the merged view of the bundle's profiles (Profile.spec, KR-2, RT-07): each
+// threshold and grade rule field from the last profile that sets it.
 type Profile struct {
-	Domain     string               `json:"domain"`
-	Parent     string               `json:"parent"`
-	Thresholds map[string]any       `json:"thresholds"`
-	GradeRules map[string]GradeRule `json:"grade_rules"`
+	Thresholds modelv1.ProfileThresholds
+	GradeRules map[string]GradeRule
 }
 
-// GradeRule is one entry of Profile.grade_rules (draft keys).
+// GradeRule is one resolved entry of Profile.grade_rules.
 type GradeRule struct {
-	MinClearance string `json:"min_clearance"`
-	MinAcr       string `json:"min_acr"`
+	MinClearance string
+	MinAcr       string
 }
 
 // Combining rules (PolicySet.combining, D9).
@@ -153,6 +152,19 @@ func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOpti
 	dec := json.NewDecoder(strings.NewReader(string(content)))
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("bundle content: %w", err)
+	}
+	// Profiles again, strictly: an unknown key (a typo) is an error, not a dropped threshold.
+	var raw struct {
+		Profiles json.RawMessage `json:"profiles"`
+	}
+	_ = json.Unmarshal(content, &raw)
+	if len(raw.Profiles) > 0 && string(raw.Profiles) != "null" {
+		pd := json.NewDecoder(strings.NewReader(string(raw.Profiles)))
+		pd.DisallowUnknownFields()
+		c.Profiles = nil
+		if err := pd.Decode(&c.Profiles); err != nil {
+			return nil, fmt.Errorf("bundle profiles: %w", err)
+		}
 	}
 	if len(c.PolicySet.Policies) == 0 && len(c.Models) == 0 {
 		return nil, errors.New("bundle content: policy_set.policies is empty")
@@ -263,7 +275,7 @@ func prepare(ctx context.Context, name, src string) (rego.PreparedEvalQuery, err
 // profile brings its parent chain first: ancestors, then the profile's own keys. Grade
 // rules merge per field, so a child may raise min_acr and keep the parent's min_clearance.
 func mergeProfiles(c Content) (Profile, error) {
-	out := Profile{Thresholds: map[string]any{}, GradeRules: map[string]GradeRule{}}
+	out := Profile{GradeRules: map[string]GradeRule{}}
 	names := append([]string(nil), c.PolicySet.ProfileChain...)
 	extra := map[string]bool{}
 	for _, n := range c.PolicySet.Policies {
@@ -287,22 +299,25 @@ func mergeProfiles(c Content) (Profile, error) {
 		if !ok || applied[n] {
 			return nil
 		}
-		if p.Parent != "" {
-			if err := apply(p.Parent, append(path, n)); err != nil {
+		if p.Parent != nil && *p.Parent != "" {
+			if err := apply(*p.Parent, append(path, n)); err != nil {
 				return err
 			}
 		}
 		applied[n] = true
-		for k, v := range p.Thresholds {
-			out.Thresholds[k] = v
+		if t := p.Thresholds; t != nil {
+			out.Thresholds.RiskDeny = or2(t.RiskDeny, out.Thresholds.RiskDeny)
+			out.Thresholds.RiskStepUp = or2(t.RiskStepUp, out.Thresholds.RiskStepUp)
+			out.Thresholds.DecisionTTLMax = or2(t.DecisionTTLMax, out.Thresholds.DecisionTTLMax)
+			out.Thresholds.RiskUnavailable = or2(t.RiskUnavailable, out.Thresholds.RiskUnavailable)
 		}
 		for g, r := range p.GradeRules {
 			cur := out.GradeRules[g]
-			if r.MinClearance != "" {
-				cur.MinClearance = r.MinClearance
+			if r.MinClearance != nil && *r.MinClearance != "" {
+				cur.MinClearance = string(*r.MinClearance)
 			}
-			if r.MinAcr != "" {
-				cur.MinAcr = r.MinAcr
+			if r.MinAcr != nil && *r.MinAcr != "" {
+				cur.MinAcr = string(*r.MinAcr)
 			}
 			out.GradeRules[g] = cur
 		}
@@ -318,39 +333,46 @@ func mergeProfiles(c Content) (Profile, error) {
 
 // checkProfiles holds the bundle's profiles to the keys the spec defines: a typo
 // must not silently drop a threshold.
-func checkProfiles(ps map[string]Profile) error {
+func checkProfiles(ps map[string]modelv1.ProfileSpec) error {
 	for n, p := range ps {
-		for k, v := range p.Thresholds {
-			switch k {
-			case "risk_deny", "risk_step_up":
-				if f, ok := num(v); !ok || f < 0 || f > 100 {
+		if t := p.Thresholds; t != nil {
+			for k, v := range map[string]*int{"risk_deny": t.RiskDeny, "risk_step_up": t.RiskStepUp} {
+				if v != nil && (*v < 0 || *v > 100) {
 					return fmt.Errorf("profile %s: thresholds.%s must be 0..100", n, k)
 				}
-			case "decision_ttl_max":
-				if f, ok := num(v); !ok || f < 1 {
-					return fmt.Errorf("profile %s: thresholds.decision_ttl_max must be at least 1", n)
-				}
-			case "risk_unavailable":
-				if v != "deny_cs" && v != "open" {
-					return fmt.Errorf("profile %s: thresholds.risk_unavailable must be deny_cs or open", n)
-				}
-			default:
-				return fmt.Errorf("profile %s: unknown threshold %q", n, k)
+			}
+			if t.DecisionTTLMax != nil && *t.DecisionTTLMax < 1 {
+				return fmt.Errorf("profile %s: thresholds.decision_ttl_max must be at least 1", n)
+			}
+			if u := t.RiskUnavailable; u != nil && *u != modelv1.RiskUnavailableDenyCs && *u != modelv1.RiskUnavailableOpen {
+				return fmt.Errorf("profile %s: thresholds.risk_unavailable must be deny_cs or open", n)
 			}
 		}
 		for g, r := range p.GradeRules {
 			if _, ok := gradeRank[g]; !ok {
 				return fmt.Errorf("profile %s: grade_rules key %q (O, S or C)", n, g)
 			}
-			if _, ok := gradeRank[r.MinClearance]; r.MinClearance != "" && !ok {
-				return fmt.Errorf("profile %s: grade_rules.%s.min_clearance %q", n, g, r.MinClearance)
+			if r.MinClearance != nil {
+				if _, ok := gradeRank[string(*r.MinClearance)]; !ok {
+					return fmt.Errorf("profile %s: grade_rules.%s.min_clearance %q", n, g, *r.MinClearance)
+				}
 			}
-			if _, ok := acrRank[r.MinAcr]; r.MinAcr != "" && !ok {
-				return fmt.Errorf("profile %s: grade_rules.%s.min_acr %q", n, g, r.MinAcr)
+			if r.MinAcr != nil {
+				if _, ok := acrRank[string(*r.MinAcr)]; !ok {
+					return fmt.Errorf("profile %s: grade_rules.%s.min_acr %q", n, g, *r.MinAcr)
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// or2 returns a when it is set, else b.
+func or2[T any](a, b *T) *T {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 func contains(l []string, s string) bool {
