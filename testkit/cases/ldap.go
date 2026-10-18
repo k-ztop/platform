@@ -130,7 +130,7 @@ func ldapCases() []kit.Case {
 			c := ldapConn(t)
 			defer c.Close()
 			ldapBind(t, c, "alice")
-			es, err := search(t, c, "ou=other,dc=ztop", "(uid=*)", "uid")
+			es, err := search(t, c, "o=other", "(uid=*)", "uid")
 			t.Check(len(es) == 0, "other tenant returned %d entries", len(es))
 			t.Check(err == nil || ldapCode(err) == ldap.LDAPResultNoSuchObject, "other tenant: %v", err)
 		}},

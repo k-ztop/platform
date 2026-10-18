@@ -224,7 +224,7 @@ func JSON(v any) []byte {
 }
 
 // LDAP view of the fixture (ztop-ldap, D53): one tenant under LDAPBaseDN.
-const LDAPBaseDN = "ou=default,dc=ztop"
+const LDAPBaseDN = "o=default"
 
 // LDAPUserDN is the DN of a fixture user (uid = the fixture name).
 func LDAPUserDN(name string) string { return "uid=" + name + ",ou=people," + LDAPBaseDN }
