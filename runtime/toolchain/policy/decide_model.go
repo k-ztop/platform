@@ -32,7 +32,15 @@ const (
 // Attributes the formula reads besides risk, clearance and posture (KR-28, draft names).
 const (
 	AttrActiveSessions = "session.active_count" // concurrent sessions of the subject; absent = not checked
+	// PDP state written by the response engine's playbooks, on the subject or its
+	// device: PB-2 step-up, PB-3 shorter decisions, PB-4 sign in again.
+	AttrRespStepUp      = "response.step_up"          // {"acr_values": "loa3"}
+	AttrRespTTL         = "response.decision_ttl_max" // seconds
+	AttrRespReauthAfter = "response.reauth_after"     // unix seconds
 )
+
+// ResponseAttributes are the response state names the PDP reads for the subject and the device.
+var ResponseAttributes = []string{AttrRespStepUp, AttrRespTTL, AttrRespReauthAfter}
 
 // Formula stages (events decision.v1 stages).
 const (
@@ -201,9 +209,20 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 			need = maxLoa(need, want)
 		}
 	}
+	// Response state (PB-2, PB-4): a forced step-up level, and sessions signed in before a
+	// revocation must sign in again.
+	if m, ok := in.Attributes[AttrRespStepUp].(map[string]any); ok {
+		if want := str(m["acr_values"]); acrRank[want] > acrRank[acr] {
+			need = maxLoa(or(need, want), want)
+		}
+	}
+	forceAge := false
+	if after, ok := num(in.Attributes[AttrRespReauthAfter]); ok && (!haveAuth || authTime < after) {
+		need, maxAge, forceAge = or(need, or(cell.MinLoa, or(acr, "loa1"))), max(int(now.Unix()-int64(after)), 0), true
+	}
 	if need != "" {
 		out := stepUp(res, need)
-		if maxAge > 0 {
+		if maxAge > 0 || forceAge {
 			out.Obligations[0]["params"].(map[string]any)["max_age"] = maxAge
 		}
 		out.Stages = append(out.Stages, Stage{Name: StageStepUp, Reasons: out.ReasonCodes})
@@ -233,7 +252,11 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
-	for _, m := range []*int{cell.DecisionTTLMax, ptr(r.Model.DecisionTTLMax)} {
+	resp := 0
+	if v, ok := num(in.Attributes[AttrRespTTL]); ok && v >= 1 {
+		resp = int(v) // PB-3 shorter decisions
+	}
+	for _, m := range []*int{cell.DecisionTTLMax, ptr(r.Model.DecisionTTLMax), ptr(resp)} {
 		if m != nil && *m > 0 && ttl > *m {
 			ttl = *m
 		}

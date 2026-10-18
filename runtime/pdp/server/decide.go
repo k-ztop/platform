@@ -113,7 +113,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
 	defer cancel()
-	vals, err := read(st, sid, []string{policy.AttrRisk, policy.AttrClearance})
+	vals, err := read(st, sid, append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...))
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
 		vals = map[string]any{}
@@ -132,9 +132,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		dev = sid
 	}
 	if dev != "" {
-		dv, err := read("device", dev, []string{policy.AttrPosture})
+		dv, err := read("device", dev, append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...))
 		if err == nil {
 			for k, v := range dv {
+				if old, ok := vals[k]; ok && k != policy.AttrPosture {
+					vals[k] = stricterState(k, old, v)
+					continue
+				}
 				vals[k] = v
 			}
 		}
@@ -207,4 +211,35 @@ func mergeSubject(req map[string]any, props map[string]any) map[string]any {
 	sub["properties"] = p
 	out["subject"] = sub
 	return out
+}
+
+// stricterState combines values of the subject and of its device: the higher risk score, the
+// later reauth time, the shorter decision ttl, the higher step-up level.
+func stricterState(name string, a, b any) any {
+	switch name {
+	case policy.AttrRespReauthAfter:
+		x, _ := a.(float64)
+		y, _ := b.(float64)
+		return max(x, y)
+	case policy.AttrRisk: // the subject's or its device's, whichever is riskier
+		am, _ := a.(map[string]any)
+		bm, _ := b.(map[string]any)
+		x, _ := am["score"].(float64)
+		y, _ := bm["score"].(float64)
+		if y > x {
+			return b
+		}
+		return a
+	case policy.AttrRespTTL:
+		x, _ := a.(float64)
+		y, _ := b.(float64)
+		return min(x, y)
+	case policy.AttrRespStepUp:
+		am, _ := a.(map[string]any)
+		bm, _ := b.(map[string]any)
+		if str(bm["acr_values"]) > str(am["acr_values"]) { // loa1 < loa2 < loa3
+			return b
+		}
+	}
+	return a
 }

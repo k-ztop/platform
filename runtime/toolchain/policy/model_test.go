@@ -373,3 +373,31 @@ func TestEveryDefaultModelDecides(t *testing.T) {
 		}
 	}
 }
+
+// RT-10 response state: PB-2 forces step-up, PB-4 makes earlier sign-ins repeat, PB-3 shortens.
+func TestResponseState(t *testing.T) {
+	b := tenantBundle(t, "n2sf", nil)
+	base := func() map[string]any {
+		return map[string]any{AttrRisk: map[string]any{"score": float64(10)}, AttrPosture: posture(true, "compliant")}
+	}
+	a := base()
+	a[AttrRespStepUp] = map[string]any{"acr_values": "loa3"}
+	if r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a}); r.Outcome() != "pending" || r.Obligations[0]["params"].(map[string]any)["acr_values"] != "loa3" {
+		t.Fatalf("PB-2: %s %v", r.Outcome(), r.Obligations)
+	}
+	a = base()
+	a[AttrRespReauthAfter] = float64(now.Unix() - 10) // revoked 10 s ago, signed in 60 s ago
+	r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a})
+	if r.Outcome() != "pending" || r.Obligations[0]["params"].(map[string]any)["max_age"] != 10 {
+		t.Fatalf("PB-4: %s %v", r.Outcome(), r.Obligations)
+	}
+	a[AttrRespReauthAfter] = float64(now.Unix() - 120) // signed in again after it
+	if r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a}); !r.Allow {
+		t.Fatalf("PB-4 after a new sign-in: %v", r.ReasonCodes)
+	}
+	a = base()
+	a[AttrRespTTL] = float64(30)
+	if r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a}); !r.Allow || r.TTL != 30 {
+		t.Fatalf("PB-3: %v ttl %d", r.Allow, r.TTL)
+	}
+}
