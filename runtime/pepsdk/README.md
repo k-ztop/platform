@@ -1,0 +1,42 @@
+# ztop-pepsdk
+
+PEP SDK (Go) 0.9 일부  
+PEP SDK for Go
+
+- 성숙도: `development` (`metadata.yaml`)
+- `runtime/internal`과 달리 **저장소 밖 앱·게이트웨이도 가져다 쓸 수 있는** 공개 라이브러리입니다. 표준 라이브러리만 씁니다. `k-ztop/sdk` 저장소가 열리면 그리로 옮깁니다. Java·TypeScript SDK는 같은 계약을 따릅니다.
+- PEP Agent를 따로 띄우지 않고 앱이 직접 PEP가 될 때 씁니다. PEP Agent를 쓰는 앱도 `PDP`에 에이전트 주소를 주면 같은 코드로 됩니다(다건은 하나씩 나눠 물음).
+
+## 쓰는 법
+
+```go
+c, _ := pepsdk.New(pepsdk.Config{
+    PDP:      "https://default.ztop.example/pdp",   // 또는 로컬 PEP Agent
+    HTTP:     mtlsClient,                           // PEP 인증서(mTLS)
+    Failsafe: pepsdk.FailCache,                     // Pep.spec.failsafe: deny(기본)·allow·cache
+})
+d, err := c.Evaluate(ctx, pepsdk.Request{
+    Subject:  pepsdk.Entity{Type: "user", ID: sub, Properties: map[string]any{"device_id": dev}},
+    Resource: pepsdk.Entity{Type: "web_page", ID: "/doc", Properties: map[string]any{"n2sf_grade": "O"}},
+    Action:   pepsdk.Action{Name: "read"},
+    Context:  map[string]any{"session_id": sid},
+})
+e := &pepsdk.Enforcer{Handlers: map[string]pepsdk.ObligationHandler{"watermark": addWatermark}}
+ok, why := e.Enforce(ctx, d)      // 의무를 모두 수행했을 때만 true
+if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그인 */ }
+```
+
+| 기능 | 내용 |
+|---|---|
+| F1 | `Evaluate`(단건), `Evaluations`(다건, AuthZEN 1.0 7절 execute_all). 4xx는 `*ClientError`로 돌려줌(failsafe 아님) |
+| 캐시 | 결정의 `ttl` 동안. 거부·추가 인증(ttl 0)은 안 둠. 키 = 요청 전체(`context.time` 제외). `Invalidate("session"·"user"·"device", id)`(F5 reevaluate·revoke_session·block_subject·restrict, CAEP), `Flush`(새 정책 세대) |
+| failsafe | PDP가 답하지 못할 때(5xx·연결 실패·시간 초과, 기본 1초) PEP Agent와 같음: deny → `DENY_PDP_UNAVAILABLE`, allow → `ALLOW_FAILSAFE`(C·S 자원은 거부), cache → 유효한 캐시 아니면 거부. `Decision.Source`가 online·cache·offline |
+| 의무 | `Enforcer`: 처리기가 없거나 실패한 의무가 하나라도 있으면 허가를 쓰지 않음(`DENY_OBLIGATION_UNSUPPORTED`). `Ignore`로 건너뛸 종류 지정 |
+| 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
+| 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
+
+## 아직 없는 것 (다음)
+
+- F5 등록·제어 연결(지금은 PEP Agent의 `connect`), F3 집행 이벤트 보내기
+- Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)
+- 결정 토큰을 받아 F1을 건너뛰는 흐름의 묶음 헬퍼

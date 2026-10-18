@@ -1,0 +1,8 @@
+# 구성요소 메타데이터 (프로젝트운영구조 v0.3 4절). 형식: docs/development/metadata.md
+name: ztop-pepsdk
+title: PEP SDK (Go) - AuthZEN 클라이언트·결정 캐시·failsafe·결정 토큰 검증·의무
+title_en: PEP SDK for Go
+kind: go-library
+maturity: development  # development | alpha | beta | stable
+wave: 1  # 차년도 (1 = 2026)
+owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게
