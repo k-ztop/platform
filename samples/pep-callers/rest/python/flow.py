@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""P1 REST 직접 호출 (Python 3, 표준 라이브러리만) - AuthZEN 1.0 POST /access/v1/evaluation 을 PEP Agent에 보낸다.
+세 기능을 한 흐름으로: ① 인증(ID 토큰을 넘김, 부족하면 추가 인증) ② 권한 확인(공개·민감·기밀) ③ 차단(위험 신호 뒤 같은 요청이 막힘).
+
+    ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=... ZTOP_ID_TOKEN_STEPUP=... python3 flow.py
+
+실제 설치에서는 PDP가 토큰을 검증한다. 시험용 가짜 플랫폼은 ZTOP_FAKE=1 이면 /fake/token 에서 토큰을 받는다.
+"""
+import base64
+import json
+import os
+import sys
+import time
+import urllib.request
+
+PEP = os.environ.get("ZTOP_PEP_URL", "http://127.0.0.1:8280").rstrip("/")
+PREFIX = os.environ.get("ZTOP_RESOURCE_PREFIX", "/demo/pages/")
+
+
+def sub_of(token):
+    """subject.id 를 채우려고 토큰 내용에서 sub 만 읽는다(검증은 PDP)."""
+    try:
+        part = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("sub", "")
+    except (IndexError, ValueError):
+        return ""
+
+
+def evaluate(token, grade):
+    body = {
+        "subject": {"type": "user", "id": sub_of(token), "properties": {"id_token": token}},
+        "resource": {"type": "web_page", "id": PREFIX + grade, "properties": {"n2sf_grade": grade}},
+        "action": {"name": "read"},
+    }
+    req = urllib.request.Request(PEP + "/access/v1/evaluation", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as res:
+        return json.load(res)
+
+
+def show(label, d):
+    ctx = d.get("context", {})
+    obl = [o["type"] for o in ctx.get("obligations") or [] if o["type"] != "step_up"]
+    step = next((o.get("params", {}) for o in ctx.get("obligations") or [] if o["type"] == "step_up"), None)
+    if d.get("decision"):
+        print(f"   {label} → 허용" + (f" (의무: {', '.join(obl)})" if obl else ""))
+    elif step is not None:
+        print(f"   {label} → 추가 인증 필요: {step.get('acr_values')} ({step.get('max_age')}초 안 인증)")
+    else:
+        print(f"   {label} → 거부 {','.join(ctx.get('reason_codes') or [])}")
+
+
+def fake_token(sub, acr):
+    with urllib.request.urlopen(f"{PEP}/fake/token?sub={sub}&acr={acr}", timeout=5) as res:
+        return json.load(res)["id_token"]
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)  # 줄마다 바로 보이게(파이프로 넘길 때도)
+    tok, strong = os.environ.get("ZTOP_ID_TOKEN", ""), os.environ.get("ZTOP_ID_TOKEN_STEPUP", "")
+    if os.environ.get("ZTOP_FAKE") == "1":
+        tok, strong = fake_token("u-1024", "loa2"), fake_token("u-1024", "loa3")
+    if not tok:
+        print("ZTOP_ID_TOKEN (통합 로그인 ID 토큰)이 필요합니다", file=sys.stderr)
+        return 2
+    print("K-ZTOP 호출 샘플 - P1 REST 직접 호출 (Python)")
+    print(f"① 인증: 사용자 {sub_of(tok)} 의 ID 토큰을 판단 요청에 넣습니다")
+    print("② 권한 확인")
+    show("공개(O)", evaluate(tok, "O"))
+    show("민감(S)", evaluate(tok, "S"))
+    c = evaluate(tok, "C")
+    show("기밀(C)", c)
+    if not c.get("decision") and strong:
+        print("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
+        show("기밀(C)", evaluate(strong, "C"))
+    wait = int(os.environ.get("ZTOP_WAIT", "60"))
+    print(f"③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 {wait}초). 위험 신호가 오면 막힙니다")
+    for _ in range(wait):
+        d = evaluate(tok, "S")
+        if not d.get("decision"):
+            show("민감(S)", d)
+            return 0
+        time.sleep(1)
+    print("   제한 시간 안에 차단되지 않았습니다")
+    return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())
