@@ -11,7 +11,8 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | 분류 | 대상 | 내용 | 건수 |
 |---|---|---|---|
 | T-SCH | spec | 명세 스키마 컴파일, 고정 정책 자료가 스키마·카탈로그에 맞는지 | 3 |
-| T-AZN · T-PERF | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치·처리시간 | 15 |
+| T-AZN | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치 | 14 |
+| T-PERF | pdp · pip · events | **기본 성능 측정**(참고값, 클라이언트 측, 네트워크 포함): F1 단건 순차 평균, 단건 8개 동시·다건 10건 묶음, F2 조회 4개 동시, F3 50건 묶음 처리량 - p50·p95·p99·최대·초당 처리량을 기록하고 넉넉한 상한(p95 F1 200ms·다건 300ms·F2 100ms·F3 묶음 1초)만 판정 | 5 |
 | T-TOK | pdp | 결정 토큰: JWKS, 서명·클레임·만료, **검증 프로파일 음성 시험**(테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 세대 바꿔치기, 위조·alg none) | 5 |
 | T-PIP | pip | F2 속성 조회: 형식, NO_SOURCE, risk.score, max_age→stale, 400 Problem | 6 |
 | T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202, 신호로 risk.score·device.posture 갱신 | 9 |
@@ -62,9 +63,9 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 | 대상 | 시험 | 결과 | 구현 |
 |---|---|---|---|
 | spec | T-SCH 3 | PASS | - |
-| pdp | T-AZN 14 · T-TOK 5 · T-PERF 1 · T-NST 4 | PASS (T-AZN-14 검색은 선택이라 SKIP, T-NST-03·04는 PIP가 필요해 실제 PDP+PIP 시험에서 PASS) | `runtime/pdp` |
-| pip | T-PIP 6 · T-SSF 9 | PASS | `runtime/pip` |
-| events | T-EVT 6 | PASS | `runtime/events` |
+| pdp | T-AZN 14 · T-TOK 5 · T-PERF 3 · T-NST 4 | PASS (T-AZN-14 검색은 선택이라 SKIP, T-NST-03·04는 PIP가 필요해 `adapters/kisa`의 실제 PDP+PIP 시험에서 PASS) | `runtime/pdp` |
+| pip | T-PIP 6 · T-SSF 9 · T-PERF 1 | PASS | `runtime/pip` |
+| events | T-EVT 6 · T-PERF 1 | PASS | `runtime/events` |
 | tool | T-CON 4 · T-NST 3 | PASS | `runtime/toolchain` (`ztop-policytool`) |
 | adapter | T-KISA 14 | PASS (실제 PDP·PIP·events와 함께) | `adapters/kisa` |
 | pepagent | T-DIS 8 · T-CNX 9 · T-NST 2 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |

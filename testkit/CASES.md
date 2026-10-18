@@ -91,6 +91,10 @@
 | T-PEP-02 | mgmt | 번들 경로: 인증 없으면 401 | | |
 | T-PEP-03 | mgmt | 명령 롱폴링: 다른 PEP의 pep_id로는 못 받음 | REST 바인딩 E5 | |
 | T-PERF-01 | pdp | 판단 처리시간 측정 (지표 5 참고값, 200회 순차) | | |
+| T-PERF-02 | pdp | 판단 동시 처리 (8개 동시, 400회: p50·p95·p99·초당 처리량) | | |
+| T-PERF-03 | pdp | 다건 판단 처리시간 (10건 묶음 100회 순차) | AuthZEN 7 | |
+| T-PERF-04 | pip | 속성 조회 처리시간 (F2, 4개 동시 400회) | | |
+| T-PERF-05 | events | 이벤트 접수 처리량 (F3, 50건 묶음 40회, 2개 동시) | | |
 | T-PIP-01 | pip | F2 속성 조회 응답 형식 (values·missing) | | |
 | T-PIP-02 | pip | 값을 줄 소스가 없으면 missing + NO_SOURCE | | |
 | T-PIP-03 | pip | 위험점수 risk.score 값 형식 (0~100, 높을수록 위험) | | 예 |
