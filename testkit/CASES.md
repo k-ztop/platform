@@ -27,7 +27,7 @@
 | T-CNX-07 | pepagent | 같은 command_id 재전달은 duplicate 응답(다시 실행 안 함) | | |
 | T-CNX-08 | pepagent | 상태 보고에 마지막 명령 순번(last_command_seq)이 올라감 | 재동기화 | |
 | T-CON-01 | tool | 정규 JSON·다이제스트가 관리 서버(Java)와 바이트 단위로 같음 | B2, 아키 v0.3 13.4 | |
-| T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류는 문제 항목 | | |
+| T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류·decision 규칙 없음은 오류 | | |
 | T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |
 | T-CON-04 | tool | 번들 생성(M7): digest = sha256(정규 JSON), 대역 서명(stub-hs256) 아님 | | |
 | T-CRY-01 | crypto | 암호 프로파일 조회: pqc·fips·kcmvp 중 하나, 허용 목록에 none·HMAC 없음 | | |

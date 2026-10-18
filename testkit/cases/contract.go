@@ -42,7 +42,7 @@ func contractCases() []kit.Case {
 					t.Check(out["digest"] == v.Digest, "%s: digest %v, want %s", v.Name, out["digest"], v.Digest)
 				}
 			}},
-		{ID: "T-CON-02", Title: "정책 검증(M5): 고정 정책 통과, package 없음·문법 오류는 문제 항목", Target: tl,
+		{ID: "T-CON-02", Title: "정책 검증(M5): 고정 정책 통과, package 없음·문법 오류·decision 규칙 없음은 오류", Target: tl,
 			Refs: []string{"UT-06", "ZT-MGT-05", "MS-6"}, Run: func(t *kit.T) {
 				policy := func(src string) map[string]any {
 					return map[string]any{"apiVersion": "kr.ztop/v1", "kind": "Policy",
@@ -57,6 +57,11 @@ func contractCases() []kit.Case {
 				t.Check(len(issues(fixtures.Rego())) == 0, "fixture policy has issues: %v", issues(fixtures.Rego()))
 				noPkg := issues("allow := true")
 				t.Check(len(noPkg) > 0, "policy without package passed")
+				noDecision := issues("package x\n\nallow := true\n")
+				if t.Check(len(noDecision) == 1, "policy without a decision rule: %v", noDecision) {
+					first, _ := noDecision[0].(map[string]any)
+					t.Check(first["code"] == "no_decision_rule" && first["severity"] == "error", "issue %v, want error no_decision_rule (KR-1)", first)
+				}
 				bad := issues("package x\n\ndecision := {")
 				if t.Check(len(bad) > 0, "syntax error passed") {
 					first, _ := bad[0].(map[string]any)

@@ -53,7 +53,7 @@ func ValidatePolicy(spec PolicySpec, base string) []Issue {
 		}
 	}
 	if !found {
-		out = append(out, Issue{src, "no_decision_rule", "the policy defines no `decision` rule; it never applies", "warning"})
+		out = append(out, Issue{src, "no_decision_rule", "the policy defines no `decision` rule; it would never apply", "error"})
 	}
 	return out
 }
