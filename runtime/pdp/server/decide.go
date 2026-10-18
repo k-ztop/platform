@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -149,7 +150,8 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 // subjectToken verifies subject.properties.id_token (RT-25, KR-25 draft). The token is always
 // removed from the request (it never reaches policies, events or the decision token). A token
 // that does not verify, or whose sub is not subject.id, is an error: the request is denied with
-// DENY_TOKEN_INVALID. Without a verifier the property is only dropped.
+// DENY_TOKEN_INVALID. Without a verifier a token is also refused: a PEP that passes a
+// token relies on the PDP to verify it, so its unverified subject must not be decided.
 func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[string]any, map[string]any, error) {
 	sub, _ := req["subject"].(map[string]any)
 	props, _ := sub["properties"].(map[string]any)
@@ -174,7 +176,7 @@ func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[stri
 	}
 	out["subject"] = ns
 	if s.cfg.IDTokens == nil {
-		return out, nil, nil
+		return out, nil, errors.New("subject token given but no token issuers are configured (-idp-file)")
 	}
 	r, err := s.cfg.IDTokens.Verify(ctx, tok)
 	if err != nil {
