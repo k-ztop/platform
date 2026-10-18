@@ -33,6 +33,22 @@ func TestForwarded(t *testing.T) {
 	if c := f.Cert(r); c != nil {
 		t.Fatal("untrusted address accepted")
 	}
+	r.RemoteAddr = "127.0.0.1:40000"
+	// Traefik 3.7 form: the DER base64 as it is, '+' and '/' not escaped (a '+' must not
+	// become a space); issue until the base64 has a '+'
+	raw := body
+	for i := 0; !strings.Contains(raw, "+") && i < 50; i++ {
+		rf, _ := p.issue(t, "pep-a", "urn:ztop:pep:pep-a", false)
+		rb, _ := os.ReadFile(rf) //nolint:gosec // test file
+		raw = strings.NewReplacer("-----BEGIN CERTIFICATE-----", "", "-----END CERTIFICATE-----", "", "\n", "").Replace(string(rb))
+	}
+	if !strings.Contains(raw, "+") {
+		t.Fatal("no certificate with '+' in its base64")
+	}
+	r.Header.Set(ForwardedHeader, raw)
+	if c := f.Cert(r); c == nil {
+		t.Fatal("raw base64 with '+' refused")
+	}
 	// full PEM form works too
 	r.RemoteAddr = "127.0.0.1:1"
 	r.Header.Set(ForwardedHeader, url.QueryEscape(string(pemBytes)))

@@ -12,8 +12,8 @@ import (
 )
 
 // ForwardedHeader carries the client certificate a TLS-terminating proxy saw (Traefik
-// passTLSClientCert with pem: true): URL-escaped PEM, possibly without the BEGIN/END lines,
-// the first of a comma-separated list (IN-01, same as the management server's PepIdentity).
+// passTLSClientCert with pem: true): the DER base64 as it is (Traefik 3.7), or URL-escaped PEM
+// with or without the BEGIN/END lines; the first of a comma-separated list (IN-01, same as the management server's PepIdentity).
 const ForwardedHeader = "X-Forwarded-Tls-Client-Cert"
 
 // Forwarded reads the client certificate from ForwardedHeader, only for requests whose peer
@@ -24,7 +24,22 @@ type Forwarded struct {
 	Roots   *x509.CertPool
 }
 
-var pemLines = regexp.MustCompile(`-----(BEGIN|END) CERTIFICATE-----`)
+// pemLines matches the BEGIN/END lines, also with the space escaped as '+' (form encoding).
+var pemLines = regexp.MustCompile(`-----(BEGIN|END)[ +]CERTIFICATE-----`)
+
+// forwardedDER decodes one header value. Traefik sends the DER base64 as it is ('+' and '/'
+// not escaped), so the value is percent-decoded only when it has '%', and never as a form
+// ('+' stays '+'); BEGIN/END lines and whitespace are dropped before the base64 decoding.
+func forwardedDER(v string) ([]byte, error) {
+	if strings.Contains(v, "%") {
+		dec, err := url.PathUnescape(v)
+		if err != nil {
+			return nil, err
+		}
+		v = dec
+	}
+	return base64.StdEncoding.DecodeString(strings.Join(strings.Fields(pemLines.ReplaceAllString(v, "")), ""))
+}
 
 // Cert returns the caller's verified client certificate: the TLS peer certificate, else a
 // trusted proxy's forwarded one; nil when there is none.
@@ -50,12 +65,7 @@ func (f *Forwarded) Cert(r *http.Request) *x509.Certificate {
 		return nil // the header of an untrusted address is ignored
 	}
 	first, _, _ := strings.Cut(h, ",")
-	dec, err := url.QueryUnescape(first)
-	if err != nil {
-		return nil
-	}
-	b64 := strings.Join(strings.Fields(pemLines.ReplaceAllString(dec, "")), "")
-	der, err := base64.StdEncoding.DecodeString(b64)
+	der, err := forwardedDER(first)
 	if err != nil {
 		return nil
 	}
