@@ -2,7 +2,20 @@
 
 `k-ztop/spec`(표준 API·데이터 모델·이벤트·종)에서 **태그마다 Go·Java 모델 패키지**가 생성됩니다(운영 구조 v0.3 2.1, B5). 이 폴더는 그것을 본체가 받는 자리입니다.
 
-> 상태: **자리만**. 생성 방식은 spec 작업이 정하는 중이며, 정해지면 이 문서와 빌드 설정을 맞춥니다.
+> 상태 (2026-10-18): **Go는 안 V로 받음** - `specgen/go/`(모듈 `github.com/k-ztop/spec/gen/go`)에 spec 커밋의 `gen/go`(go-jsonschema 모델 `model/v1`, buf 생성 `ztop/...` protobuf·gRPC)를 복사하고 `specgen/go/spec.lock`에 spec 커밋을 적습니다. Java는 지금처럼 옆 spec 체크아웃을 복합 빌드로 받습니다(`management/settings.gradle.kts`).
+
+## Go: 받기와 쓰기
+
+```bash
+./specgen/sync-go.sh            # 옆 ../spec 의 HEAD 커밋에서 복사 (커밋된 것만, 작업 트리는 안 봄)
+./specgen/sync-go.sh ../spec v0.9.0-alpha.1
+```
+
+- 쓰는 모듈은 `require github.com/k-ztop/spec/gen/go v0.0.0` + `replace github.com/k-ztop/spec/gen/go => ../../specgen/go`(상대 경로). replace는 전이되지 않으므로 그 모듈을 쓰는 모듈(예: toolchain을 쓰는 pdp·adapters/kisa)에도 같은 replace가 필요합니다.
+- import 경로는 공개 뒤 안 M(모듈 require)으로 옮겨도 그대로입니다(spec에 `gen/go/go.mod`를 두면 replace만 지움).
+- `specgen/go`는 손으로 고치지 않습니다. CI의 Go 시험·lint 대상(`devtool gomods`)이 아니고, 바뀌면 replace로 쓰는 모듈이 다시 시험됩니다.
+- 지금 생성 타입으로 바꾼 곳: 정책 번들의 `Policy.spec`·`LoaMapping.spec`·`TrustException.spec`(runtime/toolchain), 정책 도구 검증 입력, 결정 토큰 폐기 요청·응답(runtime/pdp).
+- 손으로 쓴 타입이 남은 곳과 이유: Profile(`grade_rules`·`thresholds`가 spec에서 아직 자유 객체 - 에서 키를 spec에 정의한 뒤), F2 요청(필드별 RFC 9457 오류를 직접 만듦), 이벤트 `data`(맵으로 만들고 events가 스키마로 검사 - 형 전환은 이벤트별로), SIEM 대상(로컬 파일 경로 필드 추가), 결정 토큰 클레임(수신자는 모르는 클레임을 무시해야 함). 생성 모델에는 `UnmarshalJSON` 검증이 없으므로 스키마 검사는 지금처럼 JSON Schema(관리 서버 M5, events 검사기)로 합니다.
 
 ## 받는 방식
 

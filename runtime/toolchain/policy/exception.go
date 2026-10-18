@@ -5,43 +5,28 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
 )
 
 // Trust exception steps (TrustException.spec.conditions.skip_steps, RP-11). The N2SF grade,
 // the assurance minimum and the policy rules are never skipped.
 const (
-	StepRiskThreshold     = "risk_threshold" // risk deny, risk unavailable and the risk step-up band
-	StepDevicePosture     = "device_posture" // device conditions (fixed stage with P-6; rego reads input.trust_exception)
+	StepRiskThreshold     = string(modelv1.TrustAlgorithmStepRiskThreshold) // risk deny, risk unavailable and the risk step-up band
+	StepDevicePosture     = string(modelv1.TrustAlgorithmStepDevicePosture) // device conditions (fixed stage with P-6; rego reads input.trust_exception)
 	TrustExceptionApplied = "TRUST_EXCEPTION"
 )
 
-// TrustException is TrustException.spec as the bundle carries it (draft): the management
-// server puts only Published exceptions in the bundle and rebuilds it when one is published or
-// retired.
-type TrustException struct {
-	Subject    EntityRef   `json:"subject"`
-	Resources  []EntityRef `json:"resources"`
-	ValidFrom  time.Time   `json:"valid_from"`
-	ValidUntil time.Time   `json:"valid_until"`
-	Conditions struct {
-		SkipSteps []string `json:"skip_steps"`
-	} `json:"conditions"`
-}
-
-// EntityRef is entity_ref.v1 (type and id).
-type EntityRef struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-}
-
+// exception is one TrustException.spec of the bundle (KR-16, draft): the management server puts
+// only Published exceptions in the bundle and rebuilds it when one is published or retired.
 type exception struct {
 	name string
-	TrustException
+	modelv1.TrustExceptionSpec
 }
 
 // loadExceptions checks the bundle's exceptions; a malformed one fails the bundle so that a
 // broad exception is never applied by accident.
-func loadExceptions(m map[string]TrustException) ([]exception, error) {
+func loadExceptions(m map[string]modelv1.TrustExceptionSpec) ([]exception, error) {
 	names := make([]string, 0, len(m))
 	for n := range m {
 		names = append(names, n)
@@ -68,16 +53,16 @@ func loadExceptions(m map[string]TrustException) ([]exception, error) {
 			return nil, fmt.Errorf("trust exception %s: conditions.skip_steps is empty", n)
 		}
 		for _, s := range e.Conditions.SkipSteps {
-			if s != StepRiskThreshold && s != StepDevicePosture {
+			if string(s) != StepRiskThreshold && string(s) != StepDevicePosture {
 				return nil, fmt.Errorf("trust exception %s: step %q cannot be skipped", n, s)
 			}
 		}
-		out = append(out, exception{name: n, TrustException: e})
+		out = append(out, exception{name: n, TrustExceptionSpec: e})
 	}
 	return out, nil
 }
 
-func concrete(r EntityRef) bool {
+func concrete(r modelv1.EntityRef) bool {
 	return r.Type != "" && r.ID != "" && !strings.ContainsAny(r.ID, "*?")
 }
 
@@ -103,7 +88,7 @@ func (b *Bundle) exceptionsFor(req map[string]any, now time.Time) ([]string, map
 					until = e.ValidUntil
 				}
 				for _, s := range e.Conditions.SkipSteps {
-					skip[s] = true
+					skip[string(s)] = true
 				}
 				break
 			}

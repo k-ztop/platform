@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
+
 	"github.com/open-policy-agent/opa/v1/ast"
 )
 
@@ -18,9 +20,9 @@ type Issue struct {
 
 // ValidatePolicy checks one Policy.spec. base is the JSON Pointer of the resource, e.g.
 // "/resources/0"; issue paths are below base + "/spec".
-func ValidatePolicy(spec PolicySpec, base string) []Issue {
+func ValidatePolicy(spec modelv1.PolicySpec, base string) []Issue {
 	src := base + "/spec/source/inline"
-	if spec.Engine != "opa" || spec.Language != "rego" {
+	if spec.Engine != modelv1.PolicyEngineOpa || spec.Language != "rego" {
 		return nil // other engines are checked by their engine plug-in (PE SPI)
 	}
 	if spec.Source.Inline == nil {

@@ -6,6 +6,7 @@ toolchain go1.27.2
 
 require (
 	github.com/k-ztop/platform/testkit v0.0.0
+	github.com/k-ztop/spec/gen/go v0.0.0
 	github.com/open-policy-agent/opa v1.21.2
 )
 
@@ -45,3 +46,6 @@ require (
 )
 
 replace github.com/k-ztop/platform/testkit => ../../testkit
+
+// Generated spec models (B5, RT-01), copied by specgen/sync-go.sh (receiving plan V).
+replace github.com/k-ztop/spec/gen/go => ../../specgen/go

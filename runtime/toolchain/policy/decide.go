@@ -360,7 +360,7 @@ func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
 	}
 	loa := ""
 	for _, r := range b.loaRules {
-		if r.Acr != "" && r.Acr != acr {
+		if r.Acr != nil && *r.Acr != "" && *r.Acr != acr {
 			continue
 		}
 		all := true
@@ -372,7 +372,7 @@ func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
 			anyOK = anyOK || amr[a]
 		}
 		if all && anyOK {
-			loa = r.Loa
+			loa = string(r.Loa)
 			break
 		}
 	}

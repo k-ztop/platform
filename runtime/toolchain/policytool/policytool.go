@@ -22,6 +22,8 @@ import (
 	"io"
 	"time"
 
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
+
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
@@ -62,8 +64,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, 
 	case "validate":
 		var req struct {
 			Resource struct {
-				Kind string            `json:"kind"`
-				Spec policy.PolicySpec `json:"spec"`
+				Kind string          `json:"kind"`
+				Spec json.RawMessage `json:"spec"`
 			} `json:"resource"`
 			Base string `json:"base"`
 		}
@@ -72,7 +74,14 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, 
 		}
 		issues := []policy.Issue{}
 		if req.Resource.Kind == "Policy" {
-			issues = append(issues, policy.ValidatePolicy(req.Resource.Spec, req.Base)...)
+			var spec modelv1.PolicySpec
+			if err := json.Unmarshal(req.Resource.Spec, &spec); err != nil {
+				// Not a Policy.spec at all (wrong member types); the schema itself is checked by
+				// the management server (M5) before the tool is asked.
+				issues = append(issues, policy.Issue{Path: req.Base + "/spec", Code: "schema", Message: err.Error(), Severity: "error"})
+			} else {
+				issues = append(issues, policy.ValidatePolicy(spec, req.Base)...)
+			}
 		}
 		return emit(stdout, map[string]any{"issues": issues})
 	case "simulate":

@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
@@ -38,40 +39,15 @@ type Content struct {
 		Combining    string   `json:"combining"`
 	} `json:"policy_set"`
 	Policies map[string]struct {
-		Version *int       `json:"version"`
-		Spec    PolicySpec `json:"spec"`
+		Version *int               `json:"version"`
+		Spec    modelv1.PolicySpec `json:"spec"`
 	} `json:"policies"`
 	Profiles map[string]Profile `json:"profiles"`
 	// LoaMappings are the tenant's LoaMapping.spec by name (KR-15, draft): the PDP turns the
 	// IdP's acr/amr into loa1~loa3 before the policies see them.
-	LoaMappings map[string]LoaMapping `json:"loa_mappings"`
+	LoaMappings map[string]modelv1.LoaMappingSpec `json:"loa_mappings"`
 	// TrustExceptions are the tenant's Published TrustException.spec by name (KR-16, draft).
-	TrustExceptions map[string]TrustException `json:"trust_exceptions"`
-}
-
-// LoaMapping is LoaMapping.spec.
-type LoaMapping struct {
-	IdP   string    `json:"idp"`
-	Rules []LoaRule `json:"rules"`
-}
-
-// LoaRule is one rule; the first matching rule wins.
-type LoaRule struct {
-	Acr    string   `json:"acr"`
-	AmrAll []string `json:"amr_all"`
-	AmrAny []string `json:"amr_any"`
-	Loa    string   `json:"loa"`
-}
-
-// PolicySpec is Policy.spec.
-type PolicySpec struct {
-	Engine   string `json:"engine"`
-	Language string `json:"language"`
-	Source   struct {
-		Inline *string         `json:"inline"`
-		Git    json.RawMessage `json:"git"`
-	} `json:"source"`
-	Profile string `json:"profile"`
+	TrustExceptions map[string]modelv1.TrustExceptionSpec `json:"trust_exceptions"`
 }
 
 // Profile is Profile.spec; the PDP reads thresholds and grade_rules.
@@ -102,8 +78,8 @@ type Bundle struct {
 	Revision   string
 	Combining  string
 	policies   []compiled
-	profile    Profile   // merged profile chain
-	loaRules   []LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
+	profile    Profile           // merged profile chain
+	loaRules   []modelv1.LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
 	exceptions []exception
 }
 
@@ -136,7 +112,7 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		if !ok {
 			return nil, fmt.Errorf("policy %s is listed but not in the bundle", name)
 		}
-		if p.Spec.Engine != "opa" || p.Spec.Language != "rego" {
+		if p.Spec.Engine != modelv1.PolicyEngineOpa || p.Spec.Language != "rego" {
 			return nil, fmt.Errorf("policy %s: engine %s/%s is not built in (OPA rego only)", name, p.Spec.Engine, p.Spec.Language)
 		}
 		if p.Spec.Source.Inline == nil {
@@ -155,7 +131,7 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if m := c.LoaMappings[n]; m.IdP == "" {
+		if m := c.LoaMappings[n]; m.Idp == nil || *m.Idp == "" {
 			b.loaRules = append(b.loaRules, m.Rules...)
 		}
 	}
@@ -188,8 +164,8 @@ func mergeProfiles(c Content) Profile {
 	names := append([]string(nil), c.PolicySet.ProfileChain...)
 	extra := map[string]bool{}
 	for _, n := range c.PolicySet.Policies {
-		if p := c.Policies[n].Spec.Profile; p != "" && !contains(names, p) {
-			extra[p] = true
+		if p := c.Policies[n].Spec.Profile; p != nil && *p != "" && !contains(names, *p) {
+			extra[*p] = true
 		}
 	}
 	keys := make([]string, 0, len(extra))

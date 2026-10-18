@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/k-ztop/platform/runtime/internal/problem"
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
 )
 
 // RevocationStore keeps revoked decision tokens (token_revocations, RT-02). Every revocation
@@ -173,30 +174,22 @@ func (s *Server) revokeTokens(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusUnauthorized, "unauthenticated", "client certificate required")
 		return
 	}
-	var req struct {
-		SessionID string `json:"session_id"`
-		Subject   *struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
-		} `json:"subject"`
-		JTIs   []string `json:"jtis"`
-		Reason string   `json:"reason"`
-	}
+	var req modelv1.TokenRevocationRequest
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err := json.Unmarshal(b, &req); err != nil {
 		problem.Write(w, r, http.StatusBadRequest, "invalid_request", "body is not a TokenRevocationRequest")
 		return
 	}
-	subject := ""
+	session, subject, reason := deref(req.SessionID), "", deref(req.Reason)
 	if req.Subject != nil {
 		subject = req.Subject.ID
 	}
-	if req.SessionID == "" && subject == "" && len(req.JTIs) == 0 {
+	if session == "" && subject == "" && len(req.Jtis) == 0 {
 		problem.Write(w, r, http.StatusBadRequest, "invalid_request", "give session_id, subject or jtis",
 			problem.FieldError{Path: "", Code: "required", Message: "one of session_id, subject, jtis"})
 		return
 	}
-	toks := s.rev.match(req.SessionID, subject, req.JTIs)
+	toks := s.rev.match(session, subject, req.Jtis)
 	gen := s.rev.gen.Load()
 	if len(toks) > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -212,8 +205,15 @@ func (s *Server) revokeTokens(w http.ResponseWriter, r *http.Request) {
 			gen = g
 		}
 	}
-	s.cfg.Log.Info("decision tokens revoked", "revoked", len(toks), "rev_gen", gen, "session", req.SessionID != "",
-		"subject", subject != "", "reason", req.Reason)
+	s.cfg.Log.Info("decision tokens revoked", "revoked", len(toks), "rev_gen", gen, "session", session != "",
+		"subject", subject != "", "reason", reason)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"revoked": len(toks), "rev_gen": gen})
+	_ = json.NewEncoder(w).Encode(modelv1.TokenRevocationResponse{Revoked: len(toks), RevGen: int(gen)})
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
