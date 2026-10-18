@@ -16,7 +16,8 @@ import (
 //	hierarchy      a higher level asks less than a lower one
 //	relaxed        a copy, import, new edition or site override asks less than its base
 //	not_relaxable  an item that no model may relax, even by exception (policy model v0.2 6.2):
-//	               a level for N2SF grade C needs a compliant device, administrators need MFA (loa2+),
+//	               a level for N2SF grade C needs a compliant device (and may not fall back to
+//	               restricted access on it, KR-35), administrators need MFA (loa2+),
 //	               the two highest levels never take failsafe allow, a cell may not drop the
 //	               base's clearance minimum. "No policy = deny" and "an obligation that cannot
 //	               be carried out = deny" are rules of the decision engine, not model values.
@@ -117,6 +118,10 @@ func modelIssues(m *Model) []Issue {
 			if ok && !isTrue(cell.Deny) && (cell.Device == nil || deviceRank[cell.Device.Trust] < deviceRank["compliant"]) {
 				issues = append(issues, Issue{Path: specPath("matrix." + c.Name + "." + l.Name + ".device.trust"), Code: "not_relaxable", Severity: "error",
 					Message: "a level for N2SF grade C needs a compliant device (policy model v0.2 6.2)"})
+			}
+			if ok && cell.Restricted != nil && slices.Contains(cell.Restricted.When, "device") {
+				issues = append(issues, Issue{Path: specPath("matrix." + c.Name + "." + l.Name + ".restricted.when"), Code: "not_relaxable", Severity: "error",
+					Message: "a level for N2SF grade C may not fall back to restricted access on a device that is not compliant"})
 			}
 		}
 		if c.Name == "admin" {

@@ -401,3 +401,119 @@ func TestResponseState(t *testing.T) {
 		t.Fatalf("PB-3: %v ttl %d", r.Allow, r.TTL)
 	}
 }
+
+// restrictedBundle is the n2sf model with restricted access on user.S for a device that
+// is not managed (C-6, BYOD) and on user.C for remote access (H-6).
+func restrictedBundle(t *testing.T) *Bundle {
+	t.Helper()
+	d := defaults(t)
+	var ps, pol, md map[string]any
+	_ = json.Unmarshal(d["PolicySet"]["ztop-base"], &ps)
+	_ = json.Unmarshal(d["Policy"]["ztop-base-actions"], &pol)
+	_ = json.Unmarshal(d["PolicyModel"]["n2sf"], &md)
+	user := md["matrix"].(map[string]any)["user"].(map[string]any)
+	user["S"].(map[string]any)["restricted"] = map[string]any{"when": []any{"device"}, "actions": []any{"read"},
+		"obligations": []any{map[string]any{"type": "download_block"}, map[string]any{"type": "watermark"}}}
+	c := user["C"].(map[string]any)
+	c["network"] = map[string]any{"zones": []any{"internal"}, "remote": "deny"}
+	c["restricted"] = map[string]any{"when": []any{"network"}, "obligations": []any{map[string]any{"type": "download_block"}}}
+	content := map[string]any{
+		"policy_sets": map[string]any{"ztop-base": ps},
+		"policies":    map[string]any{"ztop-base-actions": map[string]any{"version": 1, "spec": pol}},
+		"models":      map[string]any{"n2sf": md},
+		"sites":       map[string]any{"default": map[string]any{"default": true, "resources": map[string]any{}, "model_ref": map[string]any{"name": "n2sf"}}},
+	}
+	b, _ := json.Marshal(content)
+	bun, err := Load(context.Background(), "default:tenant@1", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bun
+}
+
+// TestRestrictedAccess is NIST SP 1800-35 C-6 and H-6 (policy model v0.2 8.5, KR-35): a failed
+// device or network condition with restricted access gives a conditional permit the PEP must
+// enforce; another action, a PEP that cannot enforce it, or a cell without it stays denied.
+func TestRestrictedAccess(t *testing.T) {
+	b := restrictedBundle(t)
+	risk := map[string]any{"score": float64(10)}
+	byod := map[string]any{AttrRisk: risk, AttrPosture: posture(false, "unknown"), AttrClearance: "C"}
+	good := map[string]any{AttrRisk: risk, AttrPosture: posture(true, "compliant"), AttrClearance: "C"}
+	enforce := []string{"download_block", "watermark", "record"}
+	cases := []struct {
+		name    string
+		in      Input
+		outcome string
+		code    string
+	}{
+		{"C-6 BYOD read with a PEP that enforces", Input{Request: request("S", "read", "loa2", "pwd", "otp"), Attributes: byod, Capabilities: enforce}, "permit_conditional", AllowRestricted},
+		{"C-6 BYOD write stays denied", Input{Request: withAllowed(request("S", "write", "loa2", "pwd", "otp"), "write"), Attributes: byod, Capabilities: enforce}, "deny", DenyDevice},
+		{"C-6 PEP cannot enforce", Input{Request: request("S", "read", "loa2", "pwd", "otp"), Attributes: byod, Capabilities: []string{"watermark"}}, "deny", DenyDevice},
+		{"C-6 PEP capabilities unknown", Input{Request: request("S", "read", "loa2", "pwd", "otp"), Attributes: byod}, "deny", DenyDevice},
+		{"C-6 managed device: plain permit", Input{Request: request("S", "read", "loa2", "pwd", "otp"), Attributes: good, Capabilities: enforce}, "permit", AllowPolicy},
+		{"C-6 restricted still needs the loa", Input{Request: request("S", "read", "loa1", "pwd"), Attributes: byod, Capabilities: enforce}, "pending", StepUpRequired},
+		{"H-6 C remote read", Input{Request: withZone(request("C", "read", "loa3", "hwk"), "internet"), Attributes: good, Capabilities: enforce}, "permit_conditional", AllowRestricted},
+		{"H-6 C remote download denied", Input{Request: withAllowed(withZone(request("C", "download", "loa3", "hwk"), "internet"), "download"), Attributes: good, Capabilities: enforce}, "deny", DenyNetwork},
+		{"H-6 C internal read: plain permit", Input{Request: request("C", "read", "loa3", "hwk"), Attributes: good, Capabilities: enforce}, "permit", AllowPolicy},
+		{"C-4 C device not compliant: no fallback", Input{Request: request("C", "read", "loa3", "hwk"), Attributes: map[string]any{AttrRisk: risk, AttrPosture: posture(true, "noncompliant"), AttrClearance: "C"}, Capabilities: enforce}, "deny", DenyDevice},
+	}
+	for _, c := range cases {
+		r := decideIn(t, b, c.in)
+		if r.Outcome() != c.outcome || !slices.Contains(r.ReasonCodes, c.code) {
+			t.Errorf("%s: %s %v (stages %+v), want %s %s", c.name, r.Outcome(), r.ReasonCodes, r.Stages, c.outcome, c.code)
+		}
+		if c.code == AllowRestricted && !slices.Contains(obligationTypes(r.Obligations), "download_block") {
+			t.Errorf("%s: obligations %v lack the restriction", c.name, r.Obligations)
+		}
+	}
+	// the default models have no restricted access: C-6 BYOD on S is denied
+	r := decideIn(t, tenantBundle(t, "n2sf", nil), Input{Request: request("S", "read", "loa2", "pwd", "otp"), Attributes: byod, Capabilities: enforce})
+	if r.Outcome() != "deny" || !slices.Contains(r.ReasonCodes, DenyDevice) {
+		t.Errorf("default model BYOD: %s %v", r.Outcome(), r.ReasonCodes)
+	}
+}
+
+// Restricted access is checked like every relaxation.
+func TestRestrictedMetaPolicy(t *testing.T) {
+	m := &Model{Levels: []Level{{Name: "C", N2SFGrades: []string{"C"}}, {Name: "O"}}}
+	base := Cell{Device: &Device{Trust: "managed"}}
+	withR := Cell{Device: &Device{Trust: "managed"}, Restricted: &Restricted{When: []string{"device"}, Obligations: []map[string]any{{"type": "download_block"}}}}
+	if !slices.Contains(m.Relaxed(base, withR), "restricted.when") {
+		t.Error("adding restricted access to a device condition is not a relaxation")
+	}
+	if len(m.Relaxed(withR, withR)) != 0 {
+		t.Error("same restricted access reported as relaxed")
+	}
+	more := Cell{Device: &Device{Trust: "managed"}, Restricted: &Restricted{When: []string{"device"}, Actions: []string{"read", "write"}, Obligations: []map[string]any{{"type": "download_block"}}}}
+	if !slices.Contains(m.Relaxed(withR, more), "restricted.actions") {
+		t.Error("more restricted actions is not a relaxation")
+	}
+	fewer := Cell{Device: &Device{Trust: "managed"}, Restricted: &Restricted{When: []string{"device"}, Obligations: []map[string]any{{"type": "watermark"}}}}
+	if !slices.Contains(m.Relaxed(withR, fewer), "restricted.obligations") {
+		t.Error("dropping a restricted obligation is not a relaxation")
+	}
+	if p := m.checkCell(Cell{Restricted: &Restricted{When: []string{"device"}, Obligations: []map[string]any{{"type": "x"}}}}, "human", 1); len(p) == 0 {
+		t.Error("restricted on a cell without a device condition accepted")
+	}
+	// merge: only where both classes allow it
+	merged := m.Merge(withR, base)
+	if merged.Restricted != nil {
+		t.Error("merge kept restricted access one class does not allow")
+	}
+	// N2SF grade C: no restricted access on the device (meta-policy)
+	md, _ := json.Marshal(map[string]any{"spec": map[string]any{"model_version": 1, "levels": []any{map[string]any{"name": "C", "n2sf_grades": []any{"C"}}},
+		"subject_classes": []any{map[string]any{"name": "user", "kind": "human"}}, "allow": map[string]any{"policy_set": "x"},
+		"matrix": map[string]any{"user": map[string]any{"C": map[string]any{"device": map[string]any{"trust": "compliant"},
+			"restricted": map[string]any{"when": []any{"device"}, "obligations": []any{map[string]any{"type": "download_block"}}}}}}}})
+	issues, err := CheckModelResource("PolicyModel", md, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, i := range issues {
+		found = found || i.Code == "not_relaxable" && strings.HasSuffix(i.Path, "/restricted/when")
+	}
+	if !found {
+		t.Errorf("restricted device access on grade C accepted: %+v", issues)
+	}
+}

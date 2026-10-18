@@ -15,12 +15,16 @@ import (
 //	2 risk        score >= risk.deny -> DENY_RISK, no score and risk_unavailable deny -> EVAL_*
 //	3 permission  the site's allow policies, combined -> deny, DENY_NO_POLICY or EVAL_POLICY_ERROR
 //	4 step-up     loa, phishing resistance, reauthentication, sensitive actions, risk band
-//	5 result      cell + policy obligations; one the PEP cannot enforce -> DENY_OBLIGATION_UNSUPPORTED;
+//	              (a failed device or network condition with the cell's restricted access for the
+//	              action goes on as restricted, KR-35)
+//	5 result      cell + policy obligations; one the PEP cannot enforce -> DENY_OBLIGATION_UNSUPPORTED
+//	              (restricted access it cannot enforce -> the original DENY_DEVICE/DENY_NETWORK);
 //	              ttl = min(policy, cell and model bounds, session left, reauth left, attributes,
 //	              exceptions)
 
 // More reason codes of the formula (data-model/catalog/reason_codes.yaml).
 const (
+	AllowRestricted           = "ALLOW_RESTRICTED" // permitted with the cell's restricted-access obligations
 	DenyCell                  = "DENY_CELL"
 	DenyDevice                = "DENY_DEVICE"
 	DenyNetwork               = "DENY_NETWORK"
@@ -107,9 +111,14 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 			return stop(StageMandatory, DenyGrade)
 		}
 	}
+	action := str(path(req, "action", "name"))
+	restrictedBy := "" // the deny code restricted access replaced
 	if cell.Device != nil && cell.Device.Trust != "none" && !skipDevice {
 		if code := deviceCheck(req, in, cell.Device); code != "" {
-			return stop(stageOf(code), code)
+			if code != DenyDevice || !cell.restrictedFor("device", action) {
+				return stop(stageOf(code), code)
+			}
+			restrictedBy = DenyDevice
 		}
 	}
 	if cell.Network != nil {
@@ -120,7 +129,10 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		case zone == "" && (len(cell.Network.Zones) > 0 || cell.Network.Remote == "deny") && cell.Network.Remote != "allow":
 			return stop(StageAttributes, EvalAttributeMissing)
 		case remote && cell.Network.Remote != "allow" && (len(cell.Network.Zones) > 0 || cell.Network.Remote == "deny"):
-			return stop(StageMandatory, DenyNetwork)
+			if !cell.restrictedFor("network", action) {
+				return stop(StageMandatory, DenyNetwork)
+			}
+			restrictedBy = or(restrictedBy, DenyNetwork)
 		}
 	}
 	if cell.MaxSessions != nil {
@@ -232,6 +244,19 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 
 	// 5 result
 	obl := mergeObligations(cell.Obligations, rule.obligations)
+	if restrictedBy != "" {
+		// restricted access needs a PEP that can carry it out; otherwise the condition denies
+		ro := cell.Restricted.Obligations
+		if in.Capabilities == nil {
+			return stop(StageResult, restrictedBy)
+		}
+		for _, t := range obligationTypes(ro) {
+			if !slices.Contains(in.Capabilities, t) {
+				return stop(StageResult, restrictedBy)
+			}
+		}
+		obl = mergeObligations(obl, ro)
+	}
 	if in.Capabilities != nil {
 		for _, t := range obligationTypes(obl) {
 			if !slices.Contains(in.Capabilities, t) {
@@ -246,6 +271,9 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 	}
 	if len(excs) > 0 {
 		res.ReasonCodes = union(res.ReasonCodes, []string{TrustExceptionApplied})
+	}
+	if restrictedBy != "" {
+		res.ReasonCodes = union(res.ReasonCodes, []string{AllowRestricted})
 	}
 	res.Obligations = obl
 	ttl := rule.ttl

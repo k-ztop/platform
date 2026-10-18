@@ -1,15 +1,17 @@
 package cases
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/k-ztop/platform/testkit/fixtures"
 	"github.com/k-ztop/platform/testkit/kit"
 )
 
-// NIST SP 1800-35 scenario table (policy model design v0.1 8.5): the rows the current runtime
-// can already decide. Rows that need the policy model (restricted access C-6/H-6, DENY_DEVICE
-// C-4, response playbooks PB-4/PB-6) are added with it.
+// NIST SP 1800-35 scenario table (policy model design v0.2 8.5). B-1, B-8, F-1~F-5 and B-7 run
+// against a PDP (or PEP Agent) with the conformance fixture; C-4, C-6 and H-6 need the policy
+// model (restricted access, KR-35) and run through the policy tool with the model fixture.
+// PB-6 is T-NST-05; PB-4 (session end on F-1~F-4) is the response engine's (runtime/pip).
 
 // nistRequest is a fixture request for an ad-hoc subject: the risk the PDP sees then comes
 // only from what the case pushed to the PIP, never from the fixture seed.
@@ -43,7 +45,64 @@ func nistCases() []kit.Case {
 	refs := func(more ...string) []string {
 		return append([]string{"NIST SP 1800-35", "정책모델 설계 8.5"}, more...)
 	}
+	tl := kit.TargetTool
+	model := func(t *kit.T, reqs ...map[string]any) []Decision {
+		var in []any
+		for _, r := range reqs {
+			in = append(in, r)
+		}
+		out := tool(t, []string{"simulate"}, map[string]any{"revision": fixtures.ModelRevision, "content": fixtures.ModelBundleContent(),
+			"requests": in, "attributes": fixtures.ModelAttributes(), "peps": fixtures.ModelPeps()})
+		raw, _ := out["decisions"].([]any)
+		ds := make([]Decision, len(raw))
+		for i, d := range raw {
+			_ = json.Unmarshal(mustJSON(d), &ds[i])
+		}
+		if !t.Check(len(ds) == len(reqs), "%d decisions, want %d", len(ds), len(reqs)) {
+			t.Fatalf("simulate")
+		}
+		return ds
+	}
+	restricted := func(t *kit.T, what string, d Decision) {
+		t.Check(d.Decision && d.Context.Result == "permit_conditional" && has(d.Context.ReasonCodes, "ALLOW_RESTRICTED") &&
+			has(d.ObligationTypes(), "download_block"), "%s: %v %s %v %v, want permit_conditional ALLOW_RESTRICTED with download_block",
+			what, d.Decision, d.Context.Result, d.Context.ReasonCodes, d.ObligationTypes())
+	}
+	denied := func(t *kit.T, what, code string, d Decision) {
+		t.Check(!d.Decision && has(d.Context.ReasonCodes, code), "%s: %v %v, want %s", what, d.Decision, d.Context.ReasonCodes, code)
+	}
 	return []kit.Case{
+		{ID: "T-NST-07", Title: "C-6 개인 기기(BYOD): 제한 강제 가능한 PEP면 조건부 허용(제한), 아니면·다른 작업이면 거부", Target: tl,
+			Refs: refs("C-6", "KR-35", "D127"), Run: func(t *kit.T) {
+				ds := model(t,
+					fixtures.ModelRequest("u-byod", "S", "read", "internal", fixtures.ModelPEP),
+					fixtures.ModelRequest("u-byod", "S", "read", "internal", fixtures.LimitedPEP),
+					fixtures.ModelRequest("u-byod", "S", "download", "internal", fixtures.ModelPEP),
+					fixtures.ModelRequest("u-good", "S", "read", "internal", fixtures.ModelPEP))
+				restricted(t, "BYOD read", ds[0])
+				denied(t, "BYOD read, PEP cannot restrict", "DENY_DEVICE", ds[1])
+				denied(t, "BYOD download", "DENY_DEVICE", ds[2])
+				t.Check(ds[3].Decision && !has(ds[3].Context.ReasonCodes, "ALLOW_RESTRICTED"), "managed device: %v %v, want a plain permit", ds[3].Decision, ds[3].Context.ReasonCodes)
+			}},
+		{ID: "T-NST-08", Title: "H-6 높은 등급 + 원격: 조회는 조건부 허용(내려받기 차단), 내려받기는 거부", Target: tl,
+			Refs: refs("H-6", "KR-35", "D127"), Run: func(t *kit.T) {
+				ds := model(t,
+					fixtures.ModelRequest("u-good", "C", "read", "internet", fixtures.ModelPEP),
+					fixtures.ModelRequest("u-good", "C", "download", "internet", fixtures.ModelPEP),
+					fixtures.ModelRequest("u-good", "C", "read", "internal", fixtures.ModelPEP))
+				restricted(t, "remote read", ds[0])
+				denied(t, "remote download", "DENY_NETWORK", ds[1])
+				t.Check(ds[2].Decision && !has(ds[2].Context.ReasonCodes, "ALLOW_RESTRICTED"), "internal read: %v %v, want a plain permit", ds[2].Decision, ds[2].Context.ReasonCodes)
+			}},
+		{ID: "T-NST-09", Title: "C-4 기기 미준수(C 등급): 거부(DENY_DEVICE), 제한 접근·추가 인증으로 풀리지 않음", Target: tl,
+			Refs: refs("C-4", "M-4", "KR-35"), Run: func(t *kit.T) {
+				ds := model(t,
+					fixtures.ModelRequest("u-noncompliant", "C", "read", "internal", fixtures.ModelPEP),
+					fixtures.ModelRequest("u-byod", "C", "read", "internal", fixtures.ModelPEP))
+				denied(t, "non-compliant on C", "DENY_DEVICE", ds[0])
+				denied(t, "personal device on C", "DENY_DEVICE", ds[1])
+				t.Check(!has(ds[0].ObligationTypes(), "step_up"), "C-4 must not ask for step-up: %v", ds[0].ObligationTypes())
+			}},
 		{ID: "T-NST-01", Title: "B-1·D-1 인증 성공 + 허용 정책 → 허가 (C·S 자원, 기기 조건은 P-6 뒤)", Target: pdp, Fixture: true,
 			Refs: refs("B-1", "D-1"), Run: func(t *kit.T) {
 				_, d := evaluate(t, fixtures.Request("carol", "secret", "read", true))

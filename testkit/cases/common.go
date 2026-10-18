@@ -32,6 +32,7 @@ type Decision struct {
 		PolicyRevision string           `json:"policy_revision"`
 		TTL            *int             `json:"ttl"`
 		DecisionToken  string           `json:"decision_token"`
+		Result         string           `json:"result"` // four-state outcome
 	} `json:"context"`
 }
 

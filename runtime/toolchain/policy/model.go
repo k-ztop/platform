@@ -79,6 +79,31 @@ type Cell struct {
 	Obligations       []map[string]any `json:"obligations,omitempty"`
 	DecisionTTLMax    *int             `json:"decision_ttl_max,omitempty"`
 	Workload          *Workload        `json:"workload,omitempty"`
+	Restricted        *Restricted      `json:"restricted,omitempty"`
+}
+
+// Restricted is RestrictedAccess (KR-35, NIST SP 1800-35 C-6·H-6): when the device or
+// network condition named in When fails, an action in Actions is still allowed with the
+// obligations the PEP must carry out (permit_conditional, ALLOW_RESTRICTED); other actions, a
+// PEP that cannot carry them out, and evaluation errors keep the deny.
+type Restricted struct {
+	When        []string         `json:"when"`              // device | network
+	Actions     []string         `json:"actions,omitempty"` // default [read]
+	Obligations []map[string]any `json:"obligations"`
+}
+
+// restrictedFor reports whether a failed condition ("device" or "network") falls back to
+// restricted access for the action.
+func (c Cell) restrictedFor(cond, action string) bool {
+	r := c.Restricted
+	if r == nil || len(r.Obligations) == 0 || !slices.Contains(r.When, cond) {
+		return false
+	}
+	acts := r.Actions
+	if len(acts) == 0 {
+		acts = []string{"read"}
+	}
+	return slices.Contains(acts, action)
 }
 
 // Device is DeviceRequirement.
@@ -254,6 +279,24 @@ func (m *Model) checkCell(c Cell, kind string, idx int) []string {
 			p = append(p, "obligation without type")
 		}
 	}
+	if r := c.Restricted; r != nil {
+		if len(r.When) == 0 || len(r.Obligations) == 0 {
+			p = append(p, "restricted needs when and obligations")
+		}
+		for _, w := range r.When {
+			switch {
+			case w != "device" && w != "network":
+				p = append(p, "restricted.when "+w+": device or network")
+			case w == "device" && (c.Device == nil || c.Device.Trust == "none"), w == "network" && c.Network == nil:
+				p = append(p, "restricted.when "+w+" without a "+w+" condition")
+			}
+		}
+		for _, o := range r.Obligations {
+			if t, _ := o["type"].(string); t == "" {
+				p = append(p, "restricted obligation without type")
+			}
+		}
+	}
 	return p
 }
 
@@ -304,6 +347,26 @@ func (m *Model) Relaxed(base, c Cell) []string {
 		}
 		if base.Network.Remote == "deny" && cn.Remote != "deny" {
 			add("network.remote")
+		}
+	}
+	// Restricted access lets a failed device or network condition through: it relaxes a cell
+	// that has that condition unless the base falls back the same way, for the same actions,
+	// with at least the same obligations.
+	if r := c.Restricted; r != nil {
+		for _, w := range r.When {
+			has := w == "device" && base.Device != nil && base.Device.Trust != "none" || w == "network" && base.Network != nil
+			if !has {
+				continue
+			}
+			br := base.Restricted
+			switch {
+			case br == nil || !slices.Contains(br.When, w):
+				add("restricted.when")
+			case !subset(orRead(r.Actions), orRead(br.Actions)):
+				add("restricted.actions")
+			case !subset(obligationTypes(br.Obligations), obligationTypes(r.Obligations)):
+				add("restricted.obligations")
+			}
 		}
 	}
 	if base.Session != nil {
@@ -468,6 +531,18 @@ func (m *Model) merge2(a, b Cell) Cell {
 	}
 	o.Obligations = mergeObligations(a.Obligations, b.Obligations)
 	o.DecisionTTLMax = minPtr(a.DecisionTTLMax, b.DecisionTTLMax)
+	// restricted access only where both classes allow it: the conditions and actions both name,
+	// with the obligations of both
+	if a.Restricted == nil || b.Restricted == nil {
+		o.Restricted = nil
+	} else {
+		r := Restricted{When: intersect(a.Restricted.When, b.Restricted.When), Actions: intersect(orRead(a.Restricted.Actions), orRead(b.Restricted.Actions)),
+			Obligations: mergeObligations(a.Restricted.Obligations, b.Restricted.Obligations)}
+		o.Restricted = &r
+		if len(r.When) == 0 || len(r.Actions) == 0 {
+			o.Restricted = nil
+		}
+	}
 	if b.Workload != nil {
 		if a.Workload == nil {
 			o.Workload = b.Workload
@@ -535,7 +610,18 @@ func Overlay(base, over Cell) Cell {
 	if over.Workload != nil {
 		o.Workload = over.Workload
 	}
+	if over.Restricted != nil {
+		o.Restricted = over.Restricted
+	}
 	return o
+}
+
+// orRead is the restricted actions with the default.
+func orRead(acts []string) []string {
+	if len(acts) == 0 {
+		return []string{"read"}
+	}
+	return acts
 }
 
 // RelaxedModel lists where model c asks less than base (a tenant copy of a platform model, or

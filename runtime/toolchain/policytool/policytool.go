@@ -124,6 +124,7 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 			Contract []struct {
 				Name string `json:"name"`
 			} `json:"attribute_contract"`
+			Capabilities *[]string `json:"capabilities"` // obligation types it carries out; absent = not checked
 		} `json:"peps"`
 	}
 	if err := json.Unmarshal(in, &req); err != nil {
@@ -142,9 +143,13 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 		attrs[k][a.Name] = a.Value
 	}
 	contracts := map[string][]string{}
+	caps := map[string][]string{}
 	for _, p := range req.Peps {
 		for _, c := range p.Contract {
 			contracts[p.Name] = append(contracts[p.Name], c.Name)
+		}
+		if p.Capabilities != nil {
+			caps[p.Name] = append([]string{}, *p.Capabilities...)
 		}
 	}
 	out := make([]any, 0, len(req.Requests))
@@ -154,7 +159,7 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 		sid, _ := sub["id"].(string)
 		cx, _ := r["context"].(map[string]any)
 		pep, _ := cx["pep_id"].(string)
-		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: attrs[st+"/"+sid], Contract: contracts[pep]})
+		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: attrs[st+"/"+sid], Contract: contracts[pep], Capabilities: caps[pep]})
 		if err != nil {
 			return err
 		}

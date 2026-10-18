@@ -23,7 +23,7 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | T-PEP · T-MGT | mgmt | F5 REST·관리 API 인증 음성 시험 (관리 서버 세션 몫의 계약 확인) | 6 |
 | T-PRV | spec | Provider 매니페스트 형식·슬롯 이름 | 1 |
 | T-CRY | crypto | ztop-crypto: 암호 프로파일 허용 목록, 알고리즘마다 서명·검증 왕복(ML-DSA 포함), 프로파일 밖 알고리즘 거부, 키 감싸기, JWKS·키 목록에 비밀 없음, PEP 인증서 발급(URI SAN·CSR 위조 거부) | 8 |
-| T-NST | pdp · pepagent | **NIST SP 1800-35 시나리오 판단 표**(정책모델 설계 8.5) 중 지금 판정할 수 있는 것: B-1·D-1 허가, B-8·D-8 민감 자원 추가 인증, F-1~F-4 위험 상승 신호 → 거부, F-5 회복 → 허가(PDP+PIP), F-14~F-17 기기 격리 → 거부, B-7·D-7 짧은 ttl 만료 후 재판단. C-6·H-6 제한 접근, C-4 DENY_DEVICE, PB-4·PB-6 대응은 정책 모델 뒤 | 6 |
+| T-NST | pdp · pepagent · tool | **NIST SP 1800-35 시나리오 판단 표**(정책모델 설계 8.5): B-1·D-1 허가, B-8·D-8 민감 자원 추가 인증, F-1~F-4 위험 상승 신호 → 거부, F-5 회복 → 허가(PDP+PIP), F-14~F-17 기기 격리(PB-6) → 거부, B-7·D-7 짧은 ttl 만료 후 재판단, 정책 모델 고정본(`fixtures/model.go`)으로 C-6 개인 기기·H-6 원격 제한 접근(조건부 허용)과 C-4 기기 미준수 거부. PB-4 세션 종료는 대응 엔진 시험(`runtime/pip`) | 9 |
 | T-LDP | ldap | ztop-ldap: RootDSE, bind 성공·실패·빈 비밀번호 거부, 익명 검색 거부, 사용자·그룹·복합 필터 검색, 쓰기 거부(53), 테넌트 분리 | 7 |
 
 ## 고정 정책 (fixtures/)
@@ -65,7 +65,7 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 | pdp | T-AZN 14 · T-TOK 5 · T-PERF 1 · T-NST 4 | PASS (T-AZN-14 검색은 선택이라 SKIP, T-NST-03·04는 PIP가 필요해 실제 PDP+PIP 시험에서 PASS) | `runtime/pdp` |
 | pip | T-PIP 6 · T-SSF 9 | PASS | `runtime/pip` |
 | events | T-EVT 6 | PASS | `runtime/events` |
-| tool | T-CON 4 | PASS | `runtime/toolchain` (`ztop-policytool`) |
+| tool | T-CON 4 · T-NST 3 | PASS | `runtime/toolchain` (`ztop-policytool`) |
 | adapter | T-KISA 14 | PASS (실제 PDP·PIP·events와 함께) | `adapters/kisa` |
 | pepagent | T-DIS 8 · T-CNX 9 · T-NST 2 | PASS (실행 파일로도 PASS) | `runtime/pep-agent` |
 | crypto | T-CRY 8 | PASS (pqc·kcmvp 프로파일, kcmvp 키 감싸기는 1.0이라 SKIP) | `runtime/crypto` |

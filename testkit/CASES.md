@@ -84,6 +84,9 @@
 | T-NST-04 | pdp | F-5 위험 회복(risk-level-change LOW) 후 재요청 → 허가 | NIST SP 1800-35, 정책모델 설계 8.5, F-5 | 예 |
 | T-NST-05 | pepagent | F-14~F-17 의심 기기 격리(quarantine_device) → 캐시된 허가도 이후 거부 | NIST SP 1800-35, 정책모델 설계 8.5, F-14, F-17, PB-6 | |
 | T-NST-06 | pepagent | B-7·D-7 업무 단계 동안만: 짧은 ttl 허가는 만료 뒤 PDP가 다시 판단 | NIST SP 1800-35, 정책모델 설계 8.5, B-7, D-7 | |
+| T-NST-07 | tool | C-6 개인 기기(BYOD): 제한 강제 가능한 PEP면 조건부 허용(제한), 아니면·다른 작업이면 거부 | NIST SP 1800-35, 정책모델 설계 8.5, C-6 | |
+| T-NST-08 | tool | H-6 높은 등급 + 원격: 조회는 조건부 허용(내려받기 차단), 내려받기는 거부 | NIST SP 1800-35, 정책모델 설계 8.5, H-6 | |
+| T-NST-09 | tool | C-4 기기 미준수(C 등급): 거부(DENY_DEVICE), 제한 접근·추가 인증으로 풀리지 않음 | NIST SP 1800-35, 정책모델 설계 8.5, C-4 | |
 | T-PEP-01 | mgmt | F5 REST 등록: 등록 토큰 없으면 401 Problem | | |
 | T-PEP-02 | mgmt | 번들 경로: 인증 없으면 401 | | |
 | T-PEP-03 | mgmt | 명령 롱폴링: 다른 PEP의 pep_id로는 못 받음 | REST 바인딩 E5 | |

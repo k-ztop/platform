@@ -15,7 +15,8 @@ import (
 	"github.com/k-ztop/platform/testkit/kit"
 )
 
-// TestConformance runs the testkit Java-Go contract cases (T-CON) against this tool in process.
+// TestConformance runs the testkit Java-Go contract cases (T-CON) and the policy model rows of
+// the NIST SP 1800-35 table (T-NST-07~09) against this tool in process.
 func TestConformance(t *testing.T) {
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	s, err := policy.NewSigner(k)
@@ -28,9 +29,14 @@ func TestConformance(t *testing.T) {
 		err := policytool.Run(context.Background(), args, bytes.NewReader(stdin), &out, policytool.Options{Signer: s})
 		return out.Bytes(), err
 	}
-	for _, r := range kit.Run(env, cases.All(), kit.Filter{IDs: []string{"T-CON"}}) {
+	n := 0
+	for _, r := range kit.Run(env, cases.All(), kit.Filter{IDs: []string{"T-CON", "T-NST-07", "T-NST-08", "T-NST-09"}}) {
+		n++
 		if r.Status != kit.Pass {
 			t.Errorf("%s %s %s: %s", r.ID, r.Status, r.Title, strings.Join(r.Messages, "; "))
 		}
+	}
+	if n != 7 {
+		t.Errorf("%d cases ran, want 7 (T-CON-01~04, T-NST-07~09)", n)
 	}
 }
