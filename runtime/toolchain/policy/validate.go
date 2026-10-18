@@ -22,8 +22,17 @@ type Issue struct {
 // "/resources/0"; issue paths are below base + "/spec".
 func ValidatePolicy(spec modelv1.PolicySpec, base string) []Issue {
 	src := base + "/spec/source/inline"
-	if spec.Engine != modelv1.PolicyEngineOpa || spec.Language != "rego" {
-		return nil // other engines are checked by their engine plug-in (PE SPI)
+	switch {
+	case spec.Engine == modelv1.PolicyEngineExternal:
+		// External engines: the inline configuration names an AuthZEN PDP or an engine
+		// provider; the policy itself lives there.
+		if _, err := ParseExternal(spec); err != nil {
+			return []Issue{{src, "external_config", err.Error(), "error"}}
+		}
+		return nil
+	case spec.Engine != modelv1.PolicyEngineOpa || spec.Language != "rego":
+		return []Issue{{base + "/spec/engine", "engine_unavailable",
+			fmt.Sprintf("engine %s/%s is not available in 0.9: use opa/rego, or external (an AuthZEN PDP or an engine provider)", spec.Engine, spec.Language), "error"}}
 	}
 	if spec.Source.Inline == nil {
 		return nil // Git sources are fetched and checked when the bundle is built

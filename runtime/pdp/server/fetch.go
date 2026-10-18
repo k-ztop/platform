@@ -147,7 +147,7 @@ func (f *BundleFetcher) Once(ctx context.Context, srv *Server) error {
 		}
 		f.Log.Warn("bundle accepted with the stub signature (development only)", "revision", rev)
 	}
-	b, err := policy.Load(ctx, rev, content)
+	b, err := policy.LoadWith(ctx, rev, content, srv.Engines())
 	if err != nil {
 		return fmt.Errorf("bundle %s: %w", rev, err)
 	}

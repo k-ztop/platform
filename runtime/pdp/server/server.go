@@ -29,7 +29,9 @@ import (
 type Config struct {
 	// Forwarded reads the PEP certificate a trusted TLS-terminating proxy forwarded (IN-01:
 	// Traefik passTLSClientCert); a direct mTLS certificate wins. nil = direct mTLS only.
-	Forwarded  *mtls.Forwarded
+	Forwarded *mtls.Forwarded
+	// Engines are the external policy engines bundles may use; empty = OPA only.
+	Engines    policy.LoadOptions
 	Tenant     string // tenant ID (D2: default)
 	PublicBase string // tenant host URL, e.g. https://default.ztop.example.org
 	Instance   string // instance name in the event source, e.g. pdp-0
@@ -329,3 +331,6 @@ func (s *Server) Shutdown(ctx context.Context) {
 		s.cfg.Events.Close(ctx)
 	}
 }
+
+// Engines returns the external policy engines for loading bundles.
+func (s *Server) Engines() policy.LoadOptions { return s.cfg.Engines }

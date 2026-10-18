@@ -29,6 +29,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/k-ztop/platform/runtime/providerkit"
+
 	"github.com/k-ztop/platform/runtime/internal/buildinfo"
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/internal/db"
@@ -74,6 +76,7 @@ func run(args []string, stdout io.Writer) int {
 	trusted := fs.String("trusted-proxies", env("TRUSTED_PROXIES", ""), "comma-separated proxy addresses whose X-Forwarded-Tls-Client-Cert is read (IN-01, Traefik passTLSClientCert); the certificate must verify against -client-ca")
 	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls")
 	mtlsKey := fs.String("mtls-key", env("MTLS_KEY", ""), "its key (PEM)")
+	engines := fs.String("engines", env("ENGINES", ""), "external policy engines bundles may use: authzen (external AuthZEN PDP over HTTPS), provider (engine provider over the SPI, -mtls-* certificate); comma-separated, empty = OPA only")
 	mtlsCA := fs.String("mtls-ca", env("MTLS_CA", ""), "CA of the F2/F3 server certificates (PEM)")
 	metricsOn := fs.Bool("metrics", env("METRICS", "") == "true", "serve GET /metrics in the Prometheus text format (optional profile)")
 	insecure := fs.Bool("insecure", env("INSECURE", "") == "true", "development only: no client certificate, trust context.pep_id")
@@ -162,6 +165,19 @@ func run(args []string, stdout io.Writer) int {
 		roots := x509.NewCertPool()
 		roots.AppendCertsFromPEM(pem)
 		cfg.Forwarded = &mtls.Forwarded{Trusted: strings.Split(*trusted, ","), Roots: roots}
+	}
+	cfg.Engines = policy.LoadOptions{External: map[string]policy.EngineFactory{}}
+	for _, e := range strings.Split(*engines, ",") {
+		switch strings.TrimSpace(e) {
+		case "":
+		case "authzen":
+			cfg.Engines.External["authzen"] = policy.AuthZENFactory(&http.Client{Timeout: 5 * time.Second})
+		case "provider":
+			cfg.Engines.External["provider"] = server.SPIFactory(providerkit.TLS{CertFile: *mtlsCert, KeyFile: *mtlsKey, CAFile: *mtlsCA})
+		default:
+			log.Error("engines: authzen or provider", "got", e)
+			return 2
+		}
 	}
 	srv := server.New(cfg)
 	go srv.RunRevocations(ctx)
@@ -277,7 +293,7 @@ func loadBundle(ctx context.Context, srv *server.Server, file string) error {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
-	bundle, err := policy.Load(ctx, f.Revision, f.Content)
+	bundle, err := policy.LoadWith(ctx, f.Revision, f.Content, srv.Engines())
 	if err != nil {
 		return err
 	}

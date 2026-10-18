@@ -6,9 +6,12 @@ toolchain go1.27.2
 
 require (
 	github.com/k-ztop/platform/runtime/internal v0.0.0
+	github.com/k-ztop/platform/runtime/providerkit v0.0.0
 	github.com/k-ztop/platform/runtime/toolchain v0.0.0
 	github.com/k-ztop/platform/testkit v0.0.0
 	github.com/k-ztop/spec/gen/go v0.0.0
+	google.golang.org/grpc v1.84.0
+	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -45,10 +48,11 @@ require (
 	github.com/yashtewari/glob-intersection v0.2.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
+	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260819154853-08b0e4226688 // indirect
 )
 
 replace (
@@ -59,3 +63,5 @@ replace (
 
 // Generated spec models (B5, RT-01), copied by specgen/sync-go.sh (receiving plan V).
 replace github.com/k-ztop/spec/gen/go => ../../specgen/go
+
+replace github.com/k-ztop/platform/runtime/providerkit => ../providerkit

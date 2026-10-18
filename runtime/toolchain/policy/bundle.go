@@ -107,12 +107,48 @@ type policySet struct {
 }
 
 type compiled struct {
-	name  string
-	query rego.PreparedEvalQuery
+	name string
+	eng  Engine
 }
 
-// Load parses and compiles bundle content.
+// compile builds the engine of one policy: built-in OPA for rego, a plugged-in engine for
+// engine external; other engines are not available in 0.9.
+func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt LoadOptions) (compiled, error) {
+	switch {
+	case spec.Engine == modelv1.PolicyEngineOpa && spec.Language == "rego":
+		if spec.Source.Inline == nil {
+			return compiled{}, fmt.Errorf("policy %s: only inline sources are in a bundle", name)
+		}
+		q, err := prepare(ctx, name, *spec.Source.Inline)
+		if err != nil {
+			return compiled{}, fmt.Errorf("policy %s: %w", name, err)
+		}
+		return compiled{name: name, eng: regoEngine{c: compiledRego{q}}}, nil
+	case spec.Engine == modelv1.PolicyEngineExternal:
+		c, err := ParseExternal(spec)
+		if err != nil {
+			return compiled{}, fmt.Errorf("policy %s: %w", name, err)
+		}
+		f := opt.External[c.Type]
+		if f == nil {
+			return compiled{}, fmt.Errorf("policy %s: no %s engine is configured in this PDP", name, c.Type)
+		}
+		e, err := f(name, c)
+		if err != nil {
+			return compiled{}, fmt.Errorf("policy %s: %w", name, err)
+		}
+		return compiled{name: name, eng: e}, nil
+	}
+	return compiled{}, fmt.Errorf("policy %s: engine %s/%s is not available (OPA rego built in, external engines over the SPI)", name, spec.Engine, spec.Language)
+}
+
+// Load parses and compiles bundle content with the built-in engine only.
 func Load(ctx context.Context, revision string, content []byte) (*Bundle, error) {
+	return LoadWith(ctx, revision, content, LoadOptions{})
+}
+
+// LoadWith parses and compiles bundle content; opt adds external policy engines.
+func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOptions) (*Bundle, error) {
 	var c Content
 	dec := json.NewDecoder(strings.NewReader(string(content)))
 	if err := dec.Decode(&c); err != nil {
@@ -135,19 +171,13 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		if !ok {
 			return nil, fmt.Errorf("policy %s is listed but not in the bundle", name)
 		}
-		if p.Spec.Engine != modelv1.PolicyEngineOpa || p.Spec.Language != "rego" {
-			return nil, fmt.Errorf("policy %s: engine %s/%s is not built in (OPA rego only)", name, p.Spec.Engine, p.Spec.Language)
-		}
-		if p.Spec.Source.Inline == nil {
-			return nil, fmt.Errorf("policy %s: only inline sources are in a bundle", name)
-		}
-		q, err := prepare(ctx, name, *p.Spec.Source.Inline)
+		cp, err := compile(ctx, name, p.Spec, opt)
 		if err != nil {
-			return nil, fmt.Errorf("policy %s: %w", name, err)
+			return nil, err
 		}
-		b.policies = append(b.policies, compiled{name: name, query: q})
+		b.policies = append(b.policies, cp)
 	}
-	if err := b.loadSets(ctx, c); err != nil {
+	if err := b.loadSets(ctx, c, opt); err != nil {
 		return nil, err
 	}
 	if len(c.Models) > 0 {
@@ -180,7 +210,7 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 }
 
 // loadSets compiles the policy sets of a tenant bundle.
-func (b *Bundle) loadSets(ctx context.Context, c Content) error {
+func (b *Bundle) loadSets(ctx context.Context, c Content, opt LoadOptions) error {
 	b.sets = map[string]*policySet{}
 	done := map[string]compiled{}
 	for name, ps := range c.PolicySets {
@@ -200,14 +230,10 @@ func (b *Bundle) loadSets(ctx context.Context, c Content) error {
 				if !ok {
 					return fmt.Errorf("policy set %s: policy %s is not in the bundle", name, pn)
 				}
-				if p.Spec.Engine != modelv1.PolicyEngineOpa || p.Spec.Language != "rego" || p.Spec.Source.Inline == nil {
-					return fmt.Errorf("policy %s: only inline OPA rego is built in", pn)
+				var err error
+				if cp, err = compile(ctx, pn, p.Spec, opt); err != nil {
+					return err
 				}
-				q, err := prepare(ctx, pn, *p.Spec.Source.Inline)
-				if err != nil {
-					return fmt.Errorf("policy %s: %w", pn, err)
-				}
-				cp = compiled{name: pn, query: q}
 				done[pn] = cp
 			}
 			set.policies = append(set.policies, cp)

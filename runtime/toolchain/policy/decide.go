@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
-
-	"github.com/open-policy-agent/opa/v1/rego"
 )
 
 // Reason codes used by the fixed stages (data-model/catalog/reason_codes.yaml).
@@ -309,20 +307,20 @@ func rulesOf(ctx context.Context, policies []compiled, combining string, input m
 	var out ruleResult
 	var matched []string
 	for _, p := range policies {
-		rs, err := p.query.Eval(ctx, rego.EvalInput(input))
+		d, err := p.eng.Evaluate(ctx, input)
 		if err != nil {
 			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
 		}
-		if len(rs) == 0 || len(rs[0].Expressions) == 0 {
+		if !d.Applicable {
 			if combining == AllMustPermit {
 				// every policy must apply and permit: one that does not apply is no permission
 				return ruleResult{}, matched, nil
 			}
 			continue // not applicable
 		}
-		r, err := parseDecision(rs[0].Expressions[0].Value)
-		if err != nil {
-			return ruleResult{}, nil, fmt.Errorf("policy %s: %w", p.name, err)
+		r := ruleResult{applicable: true, allow: d.Allow, reasons: d.ReasonCodes, obligations: d.Obligations, ttl: d.TTL}
+		if !r.allow {
+			r.ttl = 0
 		}
 		matched = append(matched, p.name)
 		switch combining {
