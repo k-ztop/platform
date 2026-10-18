@@ -14,7 +14,7 @@ const (
 	DenyRisk     = "DENY_RISK"
 	DenyNoPolicy = "DENY_NO_POLICY"
 	// DenyNoModel: a C or S resource and a bundle without a policy model and without a grade rule
-	// for that grade - the PDP fails closed ( new decision, fail-closed bundles).
+	// for that grade - the PDP fails closed.
 	DenyNoModel    = "DENY_NO_MODEL"
 	StepUpRequired = "STEP_UP_REQUIRED"
 	// Evaluation errors are denials (policy model v0.2 4.2): an unknown or expired attribute and
