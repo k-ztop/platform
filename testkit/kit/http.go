@@ -65,7 +65,7 @@ func (t *T) DoURL(url, target string, r Req) *Resp {
 	switch b := r.Body.(type) {
 	case nil:
 	case []byte:
-		body = bytes.NewReader(b)
+		body = bytes.NewReader(t.env.withPepID(target, b))
 	case string:
 		body = strings.NewReader(b)
 	default:
@@ -73,7 +73,7 @@ func (t *T) DoURL(url, target string, r Req) *Resp {
 		if err != nil {
 			t.Fatalf("encode request: %v", err)
 		}
-		body = bytes.NewReader(enc)
+		body = bytes.NewReader(t.env.withPepID(target, enc))
 	}
 	if body != nil && ct == "" {
 		ct = "application/json"
@@ -192,4 +192,16 @@ func (t *T) ExpectProblem(r *Resp, status int, code string) {
 	if p.Status != status {
 		t.Errorf("problem status %d, want %d", p.Status, status)
 	}
+}
+
+// DefaultPEP is the PEP ID the cases use for the main client (fixtures.TrustedPEP).
+const DefaultPEP = "pep-testkit"
+
+// withPepID puts the certificate's PEP ID in place of DefaultPEP in a PDP request body (live
+// runs, Env.PepID set). JSON from encoding/json has no spaces, so the plain replacement is exact.
+func (e *Env) withPepID(target string, b []byte) []byte {
+	if e.PepID == "" || target != TargetPDP {
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte(`"pep_id":"`+DefaultPEP+`"`), []byte(`"pep_id":"`+e.PepID+`"`))
 }

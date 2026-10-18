@@ -88,7 +88,7 @@ func minimalRequest() map[string]any {
 // client certificate (TrustedPEP) and PEPs with their own client are possible.
 func canAsk(t *kit.T, pep string) bool {
 	e := t.Env()
-	return pep == "" || e.CertThumb == "" || pep == fixtures.TrustedPEP || e.PEPClients[pep] != nil
+	return pep == "" || e.CertThumb == "" || pep == fixtures.TrustedPEP || pep == e.PepID || e.PEPClients[pep] != nil
 }
 
 func hdrs(kv []string) http.Header {

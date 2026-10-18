@@ -109,6 +109,10 @@ type Env struct {
 	// requests whose context.pep_id names that PEP (mTLS runs). Without an entry the request
 	// goes out with HTTP; a PDP that checks certificates then answers 403.
 	PEPClients map[string]*http.Client
+	// PepID is the PEP ID of the main client certificate (URI SAN urn:ztop:pep:<id>) on a live
+	// installation: requests for the fixture's PEP (DefaultPEP) carry it as context.pep_id, since
+	// a PDP that checks certificates refuses a pep_id that is not the caller's.
+	PepID string
 	// ProviderManifests are provider.yaml files checked by T-PRV (Provider slot conformance).
 	ProviderManifests []string
 	Hooks             Hooks

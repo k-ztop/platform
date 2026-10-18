@@ -14,6 +14,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -108,6 +109,7 @@ func runCases(args []string, stdout, stderr io.Writer) int {
 	cert := fs.String("cert", "", "client certificate (PEM) presented to the targets")
 	key := fs.String("key", "", "client key (PEM)")
 	ca := fs.String("ca", "", "CA bundle (PEM) for the targets' server certificates")
+	pepID := fs.String("pep-id", "", "PEP ID sent as context.pep_id with the main client certificate (default: its URI SAN urn:ztop:pep:<id>, if any)")
 	providers := fs.String("provider", "", "comma-separated provider.yaml files for T-PRV")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -125,6 +127,10 @@ func runCases(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	env.HTTP, env.CertThumb = client, thumb
+	env.PepID = *pepID
+	if env.PepID == "" && *cert != "" {
+		env.PepID = certPepID(*cert)
+	}
 	if *tokenEnv != "" {
 		if v := os.Getenv(*tokenEnv); v != "" {
 			env.Headers[kit.TargetMgmt] = http.Header{"Authorization": {"Bearer " + v}}
@@ -207,6 +213,29 @@ func httpClient(certFile, keyFile, caFile string) (*http.Client, string, error) 
 	}
 	tr.TLSClientConfig = cfg
 	return &http.Client{Transport: tr, Timeout: 10 * time.Second}, thumb, nil
+}
+
+// certPepID reads the PEP ID from the URI SAN urn:ztop:pep:<id> of a certificate file ("" when
+// it has none: a component certificate).
+func certPepID(file string) string {
+	b, err := os.ReadFile(file) //nolint:gosec // path given by the operator
+	if err != nil {
+		return ""
+	}
+	blk, _ := pem.Decode(b)
+	if blk == nil {
+		return ""
+	}
+	c, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		return ""
+	}
+	for _, u := range c.URIs {
+		if id, ok := strings.CutPrefix(u.String(), "urn:ztop:pep:"); ok {
+			return id
+		}
+	}
+	return ""
 }
 
 // binaryAgent starts the PEP Agent binary as
