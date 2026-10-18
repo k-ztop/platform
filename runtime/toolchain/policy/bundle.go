@@ -7,7 +7,9 @@
 // Bundle content is the management server's policy set content (canonical JSON):
 //
 //	{"policy_set": PolicySet.spec, "policies": {name: {"version": n, "spec": Policy.spec}},
-//	 "profiles": {name: Profile.spec}}                      // profiles: draft
+//	 "profiles": {name: Profile.spec},                      // profiles: KR-2 (draft)
+//	 "loa_mappings": {name: LoaMapping.spec},               // KR-15 (draft)
+//	 "trust_exceptions": {name: TrustException.spec}}       // KR-16 (draft), Published only
 //
 // Rego decision contract (KR-1, draft): each module defines
 //
@@ -43,6 +45,8 @@ type Content struct {
 	// LoaMappings are the tenant's LoaMapping.spec by name (KR-15, draft): the PDP turns the
 	// IdP's acr/amr into loa1~loa3 before the policies see them.
 	LoaMappings map[string]LoaMapping `json:"loa_mappings"`
+	// TrustExceptions are the tenant's Published TrustException.spec by name (KR-16, draft).
+	TrustExceptions map[string]TrustException `json:"trust_exceptions"`
 }
 
 // LoaMapping is LoaMapping.spec.
@@ -95,11 +99,12 @@ const (
 
 // Bundle is a loaded, compiled bundle.
 type Bundle struct {
-	Revision  string
-	Combining string
-	policies  []compiled
-	profile   Profile   // merged profile chain
-	loaRules  []LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
+	Revision   string
+	Combining  string
+	policies   []compiled
+	profile    Profile   // merged profile chain
+	loaRules   []LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
+	exceptions []exception
 }
 
 type compiled struct {
@@ -153,6 +158,10 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 		if m := c.LoaMappings[n]; m.IdP == "" {
 			b.loaRules = append(b.loaRules, m.Rules...)
 		}
+	}
+	var err error
+	if b.exceptions, err = loadExceptions(c.TrustExceptions); err != nil {
+		return nil, err
 	}
 	return b, nil
 }

@@ -46,6 +46,9 @@ func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMe
 	if m.jti != "" {
 		data["decision_token_jti"] = m.jti
 	}
+	if len(res.Exceptions) > 0 {
+		data["trust_exceptions"] = res.Exceptions
+	}
 	p.Publish(p.Event("decision", data, map[string]string{
 		"subject": str(path(req, "resource", "id")), "requestid": m.requestID,
 		"sessionid": str(path(req, "context", "session_id")), "decisionid": m.id,

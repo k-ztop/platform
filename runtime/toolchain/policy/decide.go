@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/open-policy-agent/opa/v1/rego"
 )
@@ -33,6 +34,7 @@ type Result struct {
 	Grade       string // resource n2sf_grade (O when absent)
 	Acr         string // assurance level the decision used (loa1~loa3 after LoaMapping, contract applied)
 	Matched     []string
+	Exceptions  []string // trust exceptions that covered the request (names)
 }
 
 // Input of one decision.
@@ -43,6 +45,8 @@ type Input struct {
 	// (Pep.spec.attribute_contract names, e.g. "subject.properties.acr"). Properties outside it
 	// are removed before a C or S resource is decided.
 	Contract []string
+	// Now is the decision time for trust exception validity (zero: the current time).
+	Now time.Time
 }
 
 var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
@@ -65,13 +69,27 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 		input[k] = v
 	}
 	input["attributes"] = in.Attributes
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	excs, skip := b.exceptionsFor(req, now)
+	if len(excs) > 0 {
+		steps := make([]any, 0, len(skip))
+		for _, s := range []string{StepRiskThreshold, StepDevicePosture} {
+			if skip[s] {
+				steps = append(steps, s)
+			}
+		}
+		input["trust_exception"] = map[string]any{"skip_steps": steps}
+	}
 
 	// ① policy rules
 	rule, matched, err := b.rules(ctx, input)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr"))}
+	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr")), Exceptions: excs}
 
 	// ② N2SF grade and ③ risk: hard denies, step-up cannot fix them.
 	if r, ok := b.profile.GradeRules[grade]; ok && r.MinClearance != "" {
@@ -83,8 +101,11 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 			return deny(res, DenyGrade), nil
 		}
 	}
+	// A trust exception may waive the risk stage (risk_threshold), never the grade.
 	score, haveRisk := riskScore(in.Attributes[AttrRisk])
+	skipRisk := skip[StepRiskThreshold]
 	switch {
+	case skipRisk:
 	case haveRisk && score >= b.riskDeny():
 		return deny(res, DenyRisk), nil
 	case !haveRisk && (grade == "C" || grade == "S") && b.riskUnavailable() != "open":
@@ -115,7 +136,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	// Elevated risk below the deny threshold asks for one level above the grade minimum
 	// (P-2, only when the profile sets thresholds.risk_step_up). The target is fixed by the
 	// grade, so a session that re-authenticated to it is not asked again.
-	if su, ok := num(b.profile.Thresholds["risk_step_up"]); ok && haveRisk && score >= int(su) {
+	if su, ok := num(b.profile.Thresholds["risk_step_up"]); ok && !skipRisk && haveRisk && score >= int(su) {
 		base := "loa1"
 		if r, ok := b.profile.GradeRules[grade]; ok && r.MinAcr != "" {
 			base = r.MinAcr
@@ -128,6 +149,9 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	res.ReasonCodes = rule.reasons
 	if len(res.ReasonCodes) == 0 {
 		res.ReasonCodes = []string{AllowPolicy}
+	}
+	if len(excs) > 0 {
+		res.ReasonCodes = union(res.ReasonCodes, []string{TrustExceptionApplied})
 	}
 	res.Obligations = rule.obligations
 	res.TTL = rule.ttl
