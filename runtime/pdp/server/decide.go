@@ -66,6 +66,17 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 				Session: str(path(req, "context", "session_id")), Exp: time.Now().Add(time.Duration(res.TTL) * time.Second)})
 		}
 	}
+	if s.mDec != nil {
+		outcome, reason := "deny", ""
+		if res.Allow {
+			outcome = "allow"
+		}
+		if len(res.ReasonCodes) > 0 {
+			reason = res.ReasonCodes[0]
+		}
+		s.mDec.Inc("outcome", outcome, "reason", reason)
+		s.mLat.Observe(time.Since(start))
+	}
 	if s.cfg.Events != nil {
 		s.cfg.Events.Decision(req, res, decisionMeta{
 			id: id, rev: rev, pep: pep, requestID: requestID, jti: jti,

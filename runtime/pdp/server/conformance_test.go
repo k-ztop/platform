@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/internal/idtoken"
+	"github.com/k-ztop/platform/runtime/internal/metrics"
 	"github.com/k-ztop/platform/runtime/pdp/server"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 	"github.com/k-ztop/platform/testkit/cases"
@@ -359,5 +361,33 @@ func TestSubjectToken(t *testing.T) {
 	claims["aud"] = "someone-else"
 	if ok, r := ask(sign(k, claims)); ok || r[0] != policy.DenyTokenInvalid {
 		t.Errorf("wrong audience: %v %v", ok, r)
+	}
+}
+
+// RT-28: with the metrics profile on, decisions are counted by outcome and reason.
+func TestMetrics(t *testing.T) {
+	srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true,
+		PIP: newSeedPIP(), Metrics: metrics.New()})
+	content, _ := json.Marshal(fixtures.BundleContent())
+	b, _ := policy.Load(context.Background(), fixtures.Revision, content)
+	srv.SetBundle(b)
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	body, _ := json.Marshal(fixtures.Request("alice", "public", "read", true))
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/access/v1/evaluation", strings.NewReader(string(body)))
+	if res, err := ts.Client().Do(req); err == nil {
+		_ = res.Body.Close()
+	}
+	mreq, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+"/metrics", nil)
+	res, err := ts.Client().Do(mreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out strings.Builder
+	_, _ = io.Copy(&out, res.Body)
+	if !strings.Contains(out.String(), `ztop_pdp_decisions_total{outcome="allow",reason="ALLOW_POLICY"} 1`) ||
+		!strings.Contains(out.String(), "ztop_pdp_decision_seconds_count 1") {
+		t.Errorf("metrics:\n%s", out.String())
 	}
 }

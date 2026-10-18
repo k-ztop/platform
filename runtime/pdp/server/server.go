@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/k-ztop/platform/runtime/internal/idtoken"
+	"github.com/k-ztop/platform/runtime/internal/metrics"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
@@ -41,7 +42,9 @@ type Config struct {
 	// IDTokens verifies subject tokens (subject.properties.id_token) of the trusted issuers;
 	// nil = tokens are not accepted (the property is dropped).
 	IDTokens *idtoken.Verifier
-	Log      *slog.Logger
+	// Metrics turns on GET /metrics (RT-28, optional profile); nil = off.
+	Metrics *metrics.Registry
+	Log     *slog.Logger
 	// PIPTimeout bounds the F2 call inside a decision.
 	PIPTimeout time.Duration
 }
@@ -52,6 +55,8 @@ type Server struct {
 	bundle atomic.Pointer[policy.Bundle]
 	mux    *http.ServeMux
 	rev    *revocations
+	mDec   *metrics.Counter
+	mLat   *metrics.Histogram
 }
 
 // New builds the server. Load a bundle with SetBundle before serving decisions.
@@ -71,6 +76,11 @@ func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, mux: http.NewServeMux()}
 	if cfg.Revocations != nil {
 		s.rev = newRevocations(cfg.Revocations)
+	}
+	if cfg.Metrics != nil {
+		s.mDec = cfg.Metrics.Counter("ztop_pdp_decisions_total", "PDP decisions by outcome and first reason code.")
+		s.mLat = cfg.Metrics.Histogram("ztop_pdp_decision_seconds", "Time to decide one request.", nil)
+		s.mux.Handle("GET /metrics", cfg.Metrics.Handler())
 	}
 	s.mux.HandleFunc("POST /access/v1/evaluation", s.evaluation)
 	s.mux.HandleFunc("POST /access/v1/evaluations", s.evaluations)

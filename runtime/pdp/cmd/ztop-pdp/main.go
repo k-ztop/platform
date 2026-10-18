@@ -33,6 +33,7 @@ import (
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/internal/db"
 	"github.com/k-ztop/platform/runtime/internal/idtoken"
+	"github.com/k-ztop/platform/runtime/internal/metrics"
 	"github.com/k-ztop/platform/runtime/internal/mtls"
 	"github.com/k-ztop/platform/runtime/internal/oauth"
 	"github.com/k-ztop/platform/runtime/internal/shell"
@@ -73,6 +74,7 @@ func run(args []string, stdout io.Writer) int {
 	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls")
 	mtlsKey := fs.String("mtls-key", env("MTLS_KEY", ""), "its key (PEM)")
 	mtlsCA := fs.String("mtls-ca", env("MTLS_CA", ""), "CA of the F2/F3 server certificates (PEM)")
+	metricsOn := fs.Bool("metrics", env("METRICS", "") == "true", "serve GET /metrics in the Prometheus text format (optional profile)")
 	insecure := fs.Bool("insecure", env("INSECURE", "") == "true", "development only: no client certificate, trust context.pep_id")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -142,6 +144,9 @@ func run(args []string, stdout io.Writer) int {
 		}
 		defer d.Close()
 		cfg.Revocations = &server.SQLRevocations{DB: d}
+	}
+	if *metricsOn {
+		cfg.Metrics = metrics.New()
 	}
 	srv := server.New(cfg)
 	go srv.RunRevocations(ctx)
