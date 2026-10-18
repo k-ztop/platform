@@ -143,7 +143,7 @@ func TestIntakeFormats(t *testing.T) {
 	defer s.Close()
 	// I2 REST: records + one bad
 	body := `[{"incident":"login_failure","user":"u-1"},{"incident":"nope","user":"u-1"},{"incident":"av_off"}]`
-	if _, m := post(t, s.URL+"/pip/v1/sources/siem-a/events", "application/json", []byte(body), nil); m["accepted"] != 1.0 || m["dropped"] != 2.0 {
+	if _, m := post(t, s.URL+"/pip/v1/sources/siem-a/events", "application/json", []byte(body), nil); m["stored"] != 1.0 || m["dropped"] != 2.0 {
 		t.Fatalf("REST events: %v", m)
 	}
 	// I3 bulk gzip, idempotent resend
@@ -158,11 +158,11 @@ func TestIntakeFormats(t *testing.T) {
 	_ = zw.Close()
 	h := map[string]string{"Content-Encoding": "gzip", "Idempotency-Key": "batch-1"}
 	_, m := post(t, s.URL+"/pip/v1/sources/siem-a/bulk", "application/x-ndjson", gz.Bytes(), h)
-	if m["accepted"] != 1000.0 || m["dropped"] != 1.0 {
-		t.Fatalf("bulk: %v", m["accepted"])
+	if c := m["counts"].(map[string]any); c["stored"] != 1000.0 || c["invalid"] != 1.0 {
+		t.Fatalf("bulk: %v", c)
 	}
 	before := len(p.Events())
-	if _, m2 := post(t, s.URL+"/pip/v1/sources/siem-a/bulk", "application/x-ndjson", gz.Bytes(), h); m2["accepted"] != 1000.0 || len(p.Events()) != before {
+	if res2, m2 := post(t, s.URL+"/pip/v1/sources/siem-a/bulk", "application/x-ndjson", gz.Bytes(), h); res2.Header.Get("Idempotent-Replayed") != "true" || m2["counts"].(map[string]any)["stored"] != 1000.0 || len(p.Events()) != before {
 		t.Fatal("resend of the same batch must not add events")
 	}
 	// syslog: CEF and JSON (with BOM), octet counting and newline framing

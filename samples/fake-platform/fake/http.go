@@ -238,19 +238,21 @@ func (p *Platform) sourceEvents(w http.ResponseWriter, r *http.Request) {
 	if json.Unmarshal(raw, &items) != nil {
 		items = []json.RawMessage{raw}
 	}
-	acc, drop := 0, map[string]int{}
+	stored, dup := 0, 0
 	for _, it := range items {
 		e, err := ParseBody(src, it)
 		if err == nil {
 			err = p.Accept(e)
 		}
-		if err != nil {
-			drop[Reason(err)]++
-			continue
+		switch {
+		case err == nil:
+			stored++
+		case Reason(err) == "duplicate":
+			dup++
 		}
-		acc++
 	}
-	writeJSON(w, 202, map[string]any{"accepted": acc, "dropped": len(items) - acc, "reasons": drop})
+	// same answer shape as the PIP (I2): accepted = taken in, stored = changed attributes
+	writeJSON(w, 202, map[string]any{"accepted": len(items), "stored": stored, "duplicate": dup, "dropped": len(items) - stored - dup})
 }
 
 var (
@@ -267,6 +269,7 @@ func (p *Platform) bulk(w http.ResponseWriter, r *http.Request) {
 		prev := batches[src+"|"+id]
 		batchesMu.Unlock()
 		if prev != nil {
+			w.Header().Set("Idempotent-Replayed", "true")
 			writeJSON(w, 200, prev)
 			return
 		}
@@ -283,7 +286,8 @@ func (p *Platform) bulk(w http.ResponseWriter, r *http.Request) {
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	var results []map[string]any
-	acc, n := 0, 0
+	counts := map[string]int{"stored": 0, "dropped": 0, "duplicate": 0, "invalid": 0}
+	n := 0
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -299,18 +303,29 @@ func (p *Platform) bulk(w http.ResponseWriter, r *http.Request) {
 			e.ID = fmt.Sprintf("%s:%d", firstNonEmpty(id, e.ID), n) // batch id + line number dedupes resends
 			err = p.Accept(e)
 		}
-		if err != nil {
-			results = append(results, map[string]any{"line": n, "status": "dropped", "reason": Reason(err)})
-			continue
+		status := "stored"
+		switch r := Reason(err); {
+		case err == nil:
+		case r == "duplicate":
+			status = "duplicate"
+		case strings.HasPrefix(r, "bad_"):
+			status = "invalid"
+		default:
+			status = "dropped"
 		}
-		acc++
-		results = append(results, map[string]any{"line": n, "status": "accepted"})
+		counts[status]++
+		lr := map[string]any{"line": n, "status": status}
+		if err != nil {
+			lr["reason"] = Reason(err)
+		}
+		results = append(results, lr)
 	}
 	if err := sc.Err(); err != nil {
 		problem(w, 413, "too_large", err.Error())
 		return
 	}
-	res := map[string]any{"batch_id": id, "lines": n, "accepted": acc, "dropped": n - acc, "results": results}
+	// same answer shape as the PIP (I3)
+	res := map[string]any{"batch_id": id, "lines": n, "counts": counts, "results": results}
 	if id != "" {
 		batchesMu.Lock()
 		batches[src+"|"+id] = res
