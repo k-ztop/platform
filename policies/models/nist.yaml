@@ -1,6 +1,7 @@
 # NIST형 기본 정책 모델 (절). 플랫폼 기본·읽기 전용.
 # 등급 축은 800-63-4 위험 평가의 영향도(High·Moderate·Low)를 빌렸고, 영향도 -> 초기 인증 수준은
-# 800-63-4의 출발점이다(맞춤 조정 가능). 기기·네트워크는 기업 선택이라 약하게 둔다.
+# 800-63-4의 출발점이다(맞춤 조정 가능). 기기·네트워크는 기업 선택이라 약하게 두되, C 등급에 대응하는
+# high는 K-ZTOP 메타정책(완화 불가: C 등급 기기 준수)에 따라 준수 단말이다.
 apiVersion: kr.ztop/v1
 kind: PolicyModel
 metadata:
@@ -33,7 +34,7 @@ spec:
       high:
         min_loa: loa3
         phishing_resistant: true
-        device: {trust: managed}
+        device: {trust: compliant} # K-ZTOP meta-policy: the level for grade C needs a compliant device (v0.2 6.2)
         session: {max: 43200, idle: 900}
         reauth: {period: 43200}
         risk: {step_up: 40, deny: 70}
@@ -47,7 +48,7 @@ spec:
     external:
       low: {min_loa: loa2}
       moderate: {min_loa: loa2, device: {trust: registered}, risk: {step_up: 40, deny: 70}, failsafe: deny}
-      high: {min_loa: loa3, phishing_resistant: true, device: {trust: managed}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny, decision_ttl_max: 300}
+      high: {min_loa: loa3, phishing_resistant: true, device: {trust: compliant}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny, decision_ttl_max: 300}
     workload:
       low: {workload: {identity: [mtls]}}
       moderate: {workload: {identity: [mtls, workload_token], token_ttl_max: 900}, failsafe: deny}

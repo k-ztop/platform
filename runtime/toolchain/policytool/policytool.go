@@ -6,6 +6,8 @@
 //	simulate  {revision, content, requests,    -> {decisions: [Decision]}  (no decision tokens)
 //	           attributes?, peps?}
 //	build     {revision, engine, content}      -> {bundle: Bundle, content: canonical JSON}
+//	model-check {kind: PolicyModel|Site, resource, base?, model?} -> {issues: [ValidationIssue]}
+//	          (meta-policy of policy models and sites, D127: invalid, hierarchy, relaxed, not_relaxable)
 //	version                                    -> {version, engine}
 //
 // Exit code 0 also when validation finds issues; 2 usage or bad input; 1 internal error.
@@ -42,7 +44,7 @@ var ErrUsage = errors.New("usage")
 // Run executes one command.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, opt Options) error {
 	if len(args) != 1 {
-		return fmt.Errorf("%w: ztop-policytool digest|validate|simulate|build|version", ErrUsage)
+		return fmt.Errorf("%w: ztop-policytool digest|validate|simulate|build|model-check|version", ErrUsage)
 	}
 	if opt.Now == nil {
 		opt.Now = time.Now
@@ -82,6 +84,21 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, 
 			} else {
 				issues = append(issues, policy.ValidatePolicy(spec, req.Base)...)
 			}
+		}
+		return emit(stdout, map[string]any{"issues": issues})
+	case "model-check":
+		var req struct {
+			Kind     string          `json:"kind"`
+			Resource json.RawMessage `json:"resource"`
+			Base     json.RawMessage `json:"base"`
+			Model    json.RawMessage `json:"model"`
+		}
+		if err := json.Unmarshal(in, &req); err != nil {
+			return fmt.Errorf("%w: %w", ErrUsage, err)
+		}
+		issues, err := policy.CheckModelResource(req.Kind, req.Resource, req.Base, req.Model)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrUsage, err)
 		}
 		return emit(stdout, map[string]any{"issues": issues})
 	case "simulate":
