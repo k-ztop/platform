@@ -16,6 +16,7 @@ Default policy models, allow policies and response rules
 | `response/detection_rules.yaml` | 0.9 탐지 규칙 RR-4·RR-6a·RR-6b(신호 이벤트 `event_claims`로 일치) |
 | `response/response_rules.yaml` | 0.9 대응 규칙 RR-3·RR-4(가장 높은 등급·두 번째 등급)·RR-6a·RR-6b |
 | `response/playbooks.yaml` | 표준 플레이북 PB-1~PB-9(+ 세션 재평가). PB-6·PB-8·PB-9는 승인 실행·기본 꺼짐 |
+| `response/risk_rules.yaml` | 기본 위험 규칙: 로그인한 사용자·상태가 알려진 기기에 기준 점수 0(위험 점수 없음 = 거부를 막음), 기기 비준수 +60, 상태 모름 +20 |
 
 - 값은 모두 [선택] K-ZTOP 초기 설정값이고, 각 값의 근거 성격(required·recommended·choice)은 모델의 `mapping`(표준 대응표)에 있습니다.
 - 대응 규칙의 `scope.levels`에는 세 모델의 등급 이름을 함께 적습니다(가장 높은 등급 `C`·`high`, 두 번째 `S`·`moderate`·`medium`).

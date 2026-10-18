@@ -4,9 +4,11 @@
 package mtls
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -108,6 +110,28 @@ func Client(certFile, keyFile, caFile string, timeout time.Duration) (*http.Clie
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = c
 	return &http.Client{Timeout: timeout, Transport: tr}, nil
+}
+
+// DialVia returns a copy of hc that opens every connection to addr (host:port) while TLS
+// server name and Host stay those of the request URL: a component on the server reaches the
+// tenant host through the local reverse proxy (e.g. 127.0.0.1:443) when the tenant name does
+// not resolve there. Empty addr returns hc.
+func DialVia(hc *http.Client, addr string) *http.Client {
+	if addr == "" {
+		return hc
+	}
+	base, ok := hc.Transport.(*http.Transport)
+	if !ok {
+		base = http.DefaultTransport.(*http.Transport)
+	}
+	tr := base.Clone()
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return d.DialContext(ctx, network, addr)
+	}
+	c := *hc
+	c.Transport = tr
+	return &c
 }
 
 func pool(file string) (*x509.CertPool, error) {
