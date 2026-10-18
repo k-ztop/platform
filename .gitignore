@@ -5,3 +5,4 @@
 _local/
 *.auth.json
 .DS_Store
+__pycache__/
