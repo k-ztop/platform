@@ -164,5 +164,20 @@ func f5Cases() []kit.Case {
 			t.Check(ok, "Status never reported last_command_seq >= 1")
 			t.Check(!strings.Contains(strings.Join(r.f5.Problems(), " "), "pep_status"), "status bodies off spec: %v", r.f5.Problems())
 		}},
+		{ID: "T-CNX-09", Title: "명령 revoke_session(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가", Target: ag, Refs: refs("KF-PIP-13", "KR-17"), Run: func(t *kit.T) {
+			r := startF5(t)
+			defer r.stop()
+			r.askAs(t, "u-sig", "s-sig-1")
+			r.askAs(t, "u-sig", "s-sig-2")
+			r.askAs(t, "u-other", "s-other")
+			before := r.pdp.Calls.Load()
+			id := r.f5.Command("revoke_session", "user", "u-sig", time.Minute)
+			waitAck(t, r.f5, id, 1)
+			r.askAs(t, "u-sig", "s-sig-1")
+			r.askAs(t, "u-sig", "s-sig-2")
+			t.Check(r.pdp.Calls.Load() == before+2, "PDP calls %d, want 2: every session of the user re-evaluated", r.pdp.Calls.Load()-before)
+			r.askAs(t, "u-other", "s-other")
+			t.Check(r.pdp.Calls.Load() == before+2, "another user's cached decision was dropped")
+		}},
 	}
 }

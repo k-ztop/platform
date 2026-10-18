@@ -135,5 +135,52 @@ func ssfCases() []kit.Case {
 				c := e.set(func(c map[string]any) { c["aud"] = strings.Replace(e.aud, "://", "://other-", 1) })
 				expectRejected(t, push(t, e.signer.Sign(c, map[string]any{"typ": "secevent+jwt"})), "invalid_audience")
 			}},
+		{ID: "T-SSF-08", Title: "risk-level-change 수신 → F2 risk.score 갱신 (HIGH = 90, ttl 포함)", Target: pip,
+			Refs: []string{"KF-PIP-13", "KR-17", "CAEP 1.0 risk-level-change"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				c := e.set(func(c map[string]any) {
+					c["sub_id"] = map[string]any{"format": "opaque", "id": "u-ssf-risk"}
+					c["events"] = map[string]any{"https://schemas.openid.net/secevent/caep/event-type/risk-level-change": map[string]any{
+						"event_timestamp": time.Now().Unix(), "principal": "USER", "current_level": "HIGH", "previous_level": "LOW"}}
+				})
+				t.ExpectStatus(push(t, e.signer.Sign(c, map[string]any{"typ": "secevent+jwt"})), 202)
+				v := attribute(t, "user", "u-ssf-risk", "risk.score")
+				m, _ := v.(map[string]any)
+				t.Check(m["score"] == 90.0, "risk.score %v, want score 90", v)
+				t.Check(m["ttl"] != nil, "risk.score has no ttl: %v", v)
+			}},
+		{ID: "T-SSF-09", Title: "device-compliance-change 수신 → F2 device.posture.compliance 갱신", Target: pip,
+			Refs: []string{"KF-PIP-13", "CAEP 1.0 device-compliance-change"}, Run: func(t *kit.T) {
+				e := ssfSetup(t, true)
+				c := e.set(func(c map[string]any) {
+					c["sub_id"] = map[string]any{"format": "complex", "device": map[string]any{"format": "opaque", "id": "d-ssf-1"}}
+					c["events"] = map[string]any{"https://schemas.openid.net/secevent/caep/event-type/device-compliance-change": map[string]any{
+						"event_timestamp": time.Now().Unix(), "current_status": "not-compliant", "previous_status": "compliant"}}
+				})
+				t.ExpectStatus(push(t, e.signer.Sign(c, map[string]any{"typ": "secevent+jwt"})), 202)
+				v := attribute(t, "device", "d-ssf-1", "device.posture")
+				m, _ := v.(map[string]any)
+				t.Check(m["compliance"] == "noncompliant", "device.posture %v, want compliance noncompliant", v)
+				if b, err := json.Marshal(v); err == nil {
+					t.ValidateJSON("data-model/device_posture.v1.schema.json", b)
+				}
+			}},
 	}
+}
+
+// attribute reads one F2 value ("" when missing).
+func attribute(t *kit.T, typ, id, name string) any {
+	r := t.Post(kit.TargetPIP, "/pip/v1/attributes", map[string]any{
+		"entities": []any{map[string]any{"type": typ, "id": id}}, "names": []any{name}})
+	t.ExpectStatus(r, 200)
+	var out struct {
+		Values []struct {
+			Value any `json:"value"`
+		} `json:"values"`
+	}
+	r.JSON(t, &out)
+	if len(out.Values) == 0 {
+		t.Fatalf("F2 has no %s for %s/%s", name, typ, id)
+	}
+	return out.Values[0].Value
 }

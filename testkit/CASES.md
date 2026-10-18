@@ -26,6 +26,7 @@
 | T-CNX-06 | pepagent | 만료된 명령은 실행하지 않고 expired 응답 | | |
 | T-CNX-07 | pepagent | 같은 command_id 재전달은 duplicate 응답(다시 실행 안 함) | | |
 | T-CNX-08 | pepagent | 상태 보고에 마지막 명령 순번(last_command_seq)이 올라감 | 재동기화 | |
+| T-CNX-09 | pepagent | 명령 revoke_session(대상 user): 그 사용자의 모든 세션 캐시를 지워 다음 요청에서 재평가 | | |
 | T-CON-01 | tool | 정규 JSON·다이제스트가 관리 서버(Java)와 바이트 단위로 같음 | B2, 아키 v0.3 13.4 | |
 | T-CON-02 | tool | 정책 검증(M5): 고정 정책 통과, package 없음·문법 오류·decision 규칙 없음은 오류 | | |
 | T-CON-03 | tool | 시뮬레이션(M6): 고정 정책 판단 표와 같은 결과 | | |
@@ -76,6 +77,12 @@
 | T-MGT-01 | mgmt | 관리 API: 인증 없으면 401 Problem (unauthenticated) | | |
 | T-MGT-02 | mgmt | 관리 API: 없는 리소스 → 404 not_found | | |
 | T-MGT-03 | mgmt | AuthZEN 메타데이터·관리 API 경로 버전이 /v1/ | 버전 | |
+| T-NST-01 | pdp | B-1·D-1 인증 성공 + 허용 정책 → 허가 (C·S 자원, 기기 조건은 P-6 뒤) | NIST SP 1800-35, 정책모델 설계 8.5, B-1, D-1 | 예 |
+| T-NST-02 | pdp | B-8·D-8 세션 중 민감 자원 요청 → 추가 인증 요청 | NIST SP 1800-35, 정책모델 설계 8.5, B-8, D-8, N2SF SN-8 | 예 |
+| T-NST-03 | pdp | F-1~F-4 진행 중 위험 상승(CAEP risk-level-change HIGH) → 다음 판단 거부 | NIST SP 1800-35, 정책모델 설계 8.5, F-1, F-4 | 예 |
+| T-NST-04 | pdp | F-5 위험 회복(risk-level-change LOW) 후 재요청 → 허가 | NIST SP 1800-35, 정책모델 설계 8.5, F-5 | 예 |
+| T-NST-05 | pepagent | F-14~F-17 의심 기기 격리(quarantine_device) → 캐시된 허가도 이후 거부 | NIST SP 1800-35, 정책모델 설계 8.5, F-14, F-17, PB-6 | |
+| T-NST-06 | pepagent | B-7·D-7 업무 단계 동안만: 짧은 ttl 허가는 만료 뒤 PDP가 다시 판단 | NIST SP 1800-35, 정책모델 설계 8.5, B-7, D-7 | |
 | T-PEP-01 | mgmt | F5 REST 등록: 등록 토큰 없으면 401 Problem | | |
 | T-PEP-02 | mgmt | 번들 경로: 인증 없으면 401 | | |
 | T-PEP-03 | mgmt | 명령 롱폴링: 다른 PEP의 pep_id로는 못 받음 | REST 바인딩 E5 | |
@@ -97,6 +104,8 @@
 | T-SSF-05 | pip | 같은 jti 재전송 거부 | F4 SET 검증 | |
 | T-SSF-06 | pip | 오래된 iat SET 거부 | F4 SET 검증 | |
 | T-SSF-07 | pip | aud 불일치 SET 거부 (invalid_audience) | F4 SET 검증 | |
+| T-SSF-08 | pip | risk-level-change 수신 → F2 risk.score 갱신 (HIGH = 90, ttl 포함) | CAEP 1.0 risk-level-change | |
+| T-SSF-09 | pip | device-compliance-change 수신 → F2 device.posture.compliance 갱신 | CAEP 1.0 device-compliance-change | |
 | T-TOK-01 | pdp | 허용 결정에만 결정 토큰을 붙임 | | 예 |
 | T-TOK-02 | pdp | 테넌트 JWKS: 비대칭 키만, 허용 알고리즘만 | | |
 | T-TOK-03 | pdp | 결정 토큰 서명·클레임·만료(exp-iat=ttl)·decision_id 일치 | | 예 |
