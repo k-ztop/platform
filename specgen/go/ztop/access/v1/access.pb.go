@@ -394,7 +394,9 @@ type DecisionContext struct {
 	// Decision token (JWT, D21). Present on permit.
 	DecisionToken string `protobuf:"bytes,6,opt,name=decision_token,json=decisionToken,proto3" json:"decision_token,omitempty"`
 	// Other context members not defined by K-ZTOP.
-	Extra         *structpb.Struct `protobuf:"bytes,7,opt,name=extra,proto3" json:"extra,omitempty"`
+	Extra *structpb.Struct `protobuf:"bytes,7,opt,name=extra,proto3" json:"extra,omitempty"`
+	// Four-state outcome: permit, permit_conditional, pending, deny, error. [draft]
+	Result        string `protobuf:"bytes,8,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -476,6 +478,13 @@ func (x *DecisionContext) GetExtra() *structpb.Struct {
 		return x.Extra
 	}
 	return nil
+}
+
+func (x *DecisionContext) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
 }
 
 // EvaluateResponse is the AuthZEN Decision.
@@ -760,7 +769,7 @@ const file_ztop_access_v1_access_proto_rawDesc = "" +
 	"\n" +
 	"Obligation\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12/\n" +
-	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\"\xa4\x02\n" +
+	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\"\xbc\x02\n" +
 	"\x0fDecisionContext\x12\x1f\n" +
 	"\vdecision_id\x18\x01 \x01(\tR\n" +
 	"decisionId\x12!\n" +
@@ -769,7 +778,8 @@ const file_ztop_access_v1_access_proto_rawDesc = "" +
 	"\x0fpolicy_revision\x18\x04 \x01(\tR\x0epolicyRevision\x12\x10\n" +
 	"\x03ttl\x18\x05 \x01(\x05R\x03ttl\x12%\n" +
 	"\x0edecision_token\x18\x06 \x01(\tR\rdecisionToken\x12-\n" +
-	"\x05extra\x18\a \x01(\v2\x17.google.protobuf.StructR\x05extra\"i\n" +
+	"\x05extra\x18\a \x01(\v2\x17.google.protobuf.StructR\x05extra\x12\x16\n" +
+	"\x06result\x18\b \x01(\tR\x06result\"i\n" +
 	"\x10EvaluateResponse\x12\x1a\n" +
 	"\bdecision\x18\x01 \x01(\bR\bdecision\x129\n" +
 	"\acontext\x18\x02 \x01(\v2\x1f.ztop.access.v1.DecisionContextR\acontext\"\xdc\x01\n" +

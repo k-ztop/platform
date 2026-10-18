@@ -71,6 +71,7 @@ func run(args []string, stdout io.Writer) int {
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
 	clientCA := fs.String("client-ca", env("CLIENT_CA", ""), "CA for PEP client certificates (mTLS)")
+	trusted := fs.String("trusted-proxies", env("TRUSTED_PROXIES", ""), "comma-separated proxy addresses whose X-Forwarded-Tls-Client-Cert is read (IN-01, Traefik passTLSClientCert); the certificate must verify against -client-ca")
 	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls")
 	mtlsKey := fs.String("mtls-key", env("MTLS_KEY", ""), "its key (PEM)")
 	mtlsCA := fs.String("mtls-ca", env("MTLS_CA", ""), "CA of the F2/F3 server certificates (PEM)")
@@ -147,6 +148,20 @@ func run(args []string, stdout io.Writer) int {
 	}
 	if *metricsOn {
 		cfg.Metrics = metrics.New()
+	}
+	if *trusted != "" {
+		if *clientCA == "" {
+			log.Error("trusted-proxies needs -client-ca (forwarded certificates are verified against it)")
+			return 2
+		}
+		pem, err := os.ReadFile(*clientCA)
+		if err != nil {
+			log.Error("client CA", "err", err)
+			return 1
+		}
+		roots := x509.NewCertPool()
+		roots.AppendCertsFromPEM(pem)
+		cfg.Forwarded = &mtls.Forwarded{Trusted: strings.Split(*trusted, ","), Roots: roots}
 	}
 	srv := server.New(cfg)
 	go srv.RunRevocations(ctx)

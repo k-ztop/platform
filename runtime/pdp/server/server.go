@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/k-ztop/platform/runtime/internal/mtls"
+
 	"github.com/k-ztop/platform/runtime/internal/idtoken"
 	"github.com/k-ztop/platform/runtime/internal/metrics"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
@@ -25,6 +27,9 @@ import (
 
 // Config of one tenant PDP.
 type Config struct {
+	// Forwarded reads the PEP certificate a trusted TLS-terminating proxy forwarded (IN-01:
+	// Traefik passTLSClientCert); a direct mTLS certificate wins. nil = direct mTLS only.
+	Forwarded  *mtls.Forwarded
 	Tenant     string // tenant ID (D2: default)
 	PublicBase string // tenant host URL, e.g. https://default.ztop.example.org
 	Instance   string // instance name in the event source, e.g. pdp-0
@@ -143,8 +148,7 @@ type caller struct {
 // authenticate derives the PEP from the client certificate (mTLS, E5). Without a certificate
 // only Insecure mode accepts the request and takes context.pep_id as given.
 func (s *Server) authenticate(r *http.Request, claimed string) (caller, int, string) {
-	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
-		cert := r.TLS.PeerCertificates[0]
+	if cert := s.cfg.Forwarded.Cert(r); cert != nil {
 		id := certIdentity(cert)
 		if claimed != "" && claimed != id {
 			return caller{}, http.StatusForbidden, "context.pep_id does not match the client certificate"
@@ -233,7 +237,7 @@ func (s *Server) evaluations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, q := range reqs[1:] {
-		if p := str(path(q, "context", "pep_id")); p != "" && p != c.pepID && r.TLS != nil {
+		if p := str(path(q, "context", "pep_id")); p != "" && p != c.pepID && c.x5t != "" {
 			authzenError(w, http.StatusForbidden, "context.pep_id does not match the client certificate")
 			return
 		}

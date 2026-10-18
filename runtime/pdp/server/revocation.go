@@ -163,8 +163,8 @@ func (s *Server) revokeTokens(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusServiceUnavailable, "unavailable", "token revocation is not configured")
 		return
 	}
-	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
-		for _, u := range r.TLS.PeerCertificates[0].URIs {
+	if cert := s.cfg.Forwarded.Cert(r); cert != nil {
+		for _, u := range cert.URIs {
 			if strings.HasPrefix(u.String(), "urn:ztop:pep:") {
 				problem.Write(w, r, http.StatusForbidden, "forbidden", "a PEP cannot revoke decision tokens")
 				return
