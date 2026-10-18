@@ -75,9 +75,15 @@ func TestDemoPolicyAndIncidents(t *testing.T) {
 	}
 }
 
-func post(t *testing.T, url, ctype string, body []byte, hdr map[string]string) (*http.Response, map[string]any) {
+// reply is what post keeps of a response after it closed the body.
+type reply struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func post(t *testing.T, url, ctype string, body []byte, hdr map[string]string) (reply, map[string]any) {
 	t.Helper()
-	r, _ := http.NewRequest("POST", url, bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), "POST", url, bytes.NewReader(body))
 	r.Header.Set("Content-Type", ctype)
 	for k, v := range hdr {
 		r.Header.Set(k, v)
@@ -86,10 +92,10 @@ func post(t *testing.T, url, ctype string, body []byte, hdr map[string]string) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var m map[string]any
 	_ = json.NewDecoder(res.Body).Decode(&m)
-	return res, m
+	return reply{StatusCode: res.StatusCode, Header: res.Header}, m
 }
 
 func TestHTTPWindows(t *testing.T) {
@@ -117,8 +123,8 @@ func TestHTTPWindows(t *testing.T) {
 		t.Fatalf("OPA without input: %d", res.StatusCode)
 	}
 	// auth_request
-	ar := func(uri, acr string) *http.Response {
-		r, _ := http.NewRequest("GET", s.URL+"/auth_request", nil)
+	ar := func(uri, acr string) reply {
+		r, _ := http.NewRequestWithContext(t.Context(), "GET", s.URL+"/auth_request", nil)
 		r.Header.Set("X-Original-URI", uri)
 		r.Header.Set("X-Original-Method", "GET")
 		r.Header.Set("Authorization", "Bearer "+Token("u-1", acr))
@@ -126,8 +132,8 @@ func TestHTTPWindows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res.Body.Close()
-		return res
+		_ = res.Body.Close()
+		return reply{StatusCode: res.StatusCode, Header: res.Header}
 	}
 	if res := ar("/pages/S?x=1", "loa2"); res.StatusCode != 204 || res.Header.Get("x-ztop-obligations") != "mask" {
 		t.Fatalf("auth_request S: %d %v", res.StatusCode, res.Header)
@@ -166,9 +172,9 @@ func TestIntakeFormats(t *testing.T) {
 		t.Fatal("resend of the same batch must not add events")
 	}
 	// syslog: CEF and JSON (with BOM), octet counting and newline framing
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	l, _ := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	go func() { _ = p.ServeSyslog(l, "syslog") }()
-	c, err := net.Dial("tcp", l.Addr().String())
+	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", l.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +182,7 @@ func TestIntakeFormats(t *testing.T) {
 	js := "<134>1 2026-10-18T10:00:00Z siem sample - - [x@32473 a=\"b\"] \ufeff{\"incident\":\"av_off\",\"user\":\"u-8\"}"
 	fmt.Fprintf(c, "%d %s", len(cef), cef)
 	fmt.Fprintf(c, "%s\n", js)
-	c.Close()
+	_ = c.Close()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && (outcome(p.Decide(req("u-9", "loa2", "O"))) != "DENY_BLOCKED" || outcome(p.Decide(req("u-8", "loa3", "S"))) != "DENY_DEVICE") {
 		time.Sleep(20 * time.Millisecond)
@@ -188,7 +194,7 @@ func TestIntakeFormats(t *testing.T) {
 
 func TestGRPC(t *testing.T) {
 	p := New()
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	l, _ := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	go func() { _ = p.ServeGRPC(l) }()
 	cc, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {

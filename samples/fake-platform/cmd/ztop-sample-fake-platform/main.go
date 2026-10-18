@@ -54,14 +54,14 @@ func run(args []string) error {
 	srv := &http.Server{Addr: *listen, Handler: p.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() { errc <- srv.ListenAndServe() }()
 	if *grpcListen != "" {
-		l, err := net.Listen("tcp", *grpcListen)
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *grpcListen)
 		if err != nil {
 			return err
 		}
 		go func() { errc <- p.ServeGRPC(l) }()
 	}
 	if *syslogListen != "" {
-		l, err := net.Listen("tcp", *syslogListen)
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *syslogListen)
 		if err != nil {
 			return err
 		}

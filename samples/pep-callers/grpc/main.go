@@ -63,7 +63,11 @@ func show(label string, d *accessv1.EvaluateResponse) {
 }
 
 func fakeToken(base, sub, acr string) string {
-	res, err := http.Get(base + "/fake/token?sub=" + sub + "&acr=" + acr)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/fake/token?sub="+sub+"&acr="+acr, nil)
+	if err != nil {
+		return ""
+	}
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return ""
 	}

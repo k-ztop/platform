@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func (p *Platform) ServeSyslog(l net.Listener, source string) error {
 		go func() {
 			defer c.Close()
 			if tc, ok := c.(*tls.Conn); ok {
-				if err := tc.Handshake(); err != nil {
+				if err := tc.HandshakeContext(context.Background()); err != nil {
 					return
 				}
 			}
@@ -89,7 +90,7 @@ func (g GRPC) Evaluate(_ context.Context, in *accessv1.EvaluateRequest) (*access
 	d := g.P.Decide(req)
 	out := &accessv1.EvaluateResponse{Decision: d.Decision, Context: &accessv1.DecisionContext{
 		DecisionId: d.Context.DecisionID, ReasonCodes: d.Context.ReasonCodes, PolicyRevision: d.Context.PolicyRevision,
-		Ttl: int32(d.Context.TTL), Result: d.Context.Result}}
+		Ttl: ttl32(d.Context.TTL), Result: d.Context.Result}}
 	for _, o := range d.Context.Obligations {
 		b, _ := json.Marshal(o.Params)
 		var m map[string]any
@@ -134,4 +135,15 @@ func (p *Platform) ConsumeKafka(ctx context.Context, brokers []string, topic, gr
 			slog.Warn("kafka commit", "err", err)
 		}
 	}
+}
+
+// ttl32 clamps a TTL in seconds to the int32 range of the gRPC field.
+func ttl32(ttl int) int32 {
+	switch {
+	case ttl > math.MaxInt32:
+		return math.MaxInt32
+	case ttl < math.MinInt32:
+		return math.MinInt32
+	}
+	return int32(ttl)
 }

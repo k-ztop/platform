@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -58,7 +59,12 @@ func evaluate(token, grade string) (decision, error) {
 		"resource": map[string]any{"type": "web_page", "id": env("ZTOP_RESOURCE_PREFIX", "/demo/pages/") + grade, "properties": map[string]any{"n2sf_grade": grade}},
 		"action":   map[string]any{"name": "read"},
 	})
-	res, err := http.Post(pep+"/access/v1/evaluation", "application/json", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, pep+"/access/v1/evaluation", bytes.NewReader(body))
+	if err != nil {
+		return decision{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return decision{}, err
 	}
@@ -93,7 +99,11 @@ func show(label string, d decision) {
 }
 
 func fakeToken(sub, acr string) string {
-	res, err := http.Get(pep + "/fake/token?sub=" + sub + "&acr=" + acr)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, pep+"/fake/token?sub="+sub+"&acr="+acr, nil)
+	if err != nil {
+		return ""
+	}
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return ""
 	}

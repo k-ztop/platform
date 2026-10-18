@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,14 +29,14 @@ func TestMain(m *testing.M) {
 	dir, _ := os.MkdirTemp("", "pep-callers")
 	for name, pkg := range map[string]string{"rest-go": "./rest/go", "sdk-go": "./sdk-go", "grpc": "./grpc"} {
 		out := filepath.Join(dir, name)
-		if b, err := exec.Command("go", "build", "-o", out, pkg).CombinedOutput(); err != nil {
-			os.Stderr.Write(b)
+		if b, err := exec.CommandContext(context.Background(), "go", "build", "-o", out, pkg).CombinedOutput(); err != nil { //nolint:gosec // test builds its own sample packages
+			_, _ = os.Stderr.Write(b)
 			os.Exit(1)
 		}
 		bins[name] = out
 	}
 	code := m.Run()
-	os.RemoveAll(dir)
+	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }
 
@@ -49,17 +50,35 @@ func start(t *testing.T) target {
 	p := fake.New()
 	s := httptest.NewServer(p.Handler())
 	t.Cleanup(s.Close)
-	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	l, _ := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	go func() { _ = p.ServeGRPC(l) }()
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	return target{url: s.URL, grpc: l.Addr().String(), p: p}
+}
+
+// syncBuffer is a bytes.Buffer safe for the child process writing and the test reading at once.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // run starts a sample, sends risky_ip once step ③ has begun, and checks the whole story.
 func run(t *testing.T, tg target, cmd *exec.Cmd) {
 	t.Helper()
 	cmd.Env = append(os.Environ(), "ZTOP_PEP_URL="+tg.url, "ZTOP_GRPC_ADDR="+tg.grpc, "ZTOP_FAKE=1", "ZTOP_WAIT=20")
-	var out bytes.Buffer
+	var out syncBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -92,11 +111,16 @@ func run(t *testing.T, tg target, cmd *exec.Cmd) {
 			t.Fatalf("timeout\n%s", out.String())
 		case <-time.After(100 * time.Millisecond):
 			if !sent && strings.Contains(out.String(), "③") {
-				res, err := http.Post(tg.url+"/pip/v1/sources/siem/events", "application/json", strings.NewReader(`{"incident":"risky_ip","user":"u-1024"}`))
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tg.url+"/pip/v1/sources/siem/events", strings.NewReader(`{"incident":"risky_ip","user":"u-1024"}`))
 				if err != nil {
 					t.Fatal(err)
 				}
-				res.Body.Close()
+				req.Header.Set("Content-Type", "application/json")
+				res, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = res.Body.Close()
 				sent = true
 			}
 		}
@@ -111,32 +135,38 @@ func need(t *testing.T, tools ...string) {
 	}
 }
 
-func TestP1RestGo(t *testing.T) { run(t, start(t), exec.Command(bins["rest-go"])) }
-func TestP2SDK(t *testing.T)    { run(t, start(t), exec.Command(bins["sdk-go"])) }
-func TestP7GRPC(t *testing.T)   { run(t, start(t), exec.Command(bins["grpc"])) }
+func TestP1RestGo(t *testing.T) {
+	run(t, start(t), exec.CommandContext(t.Context(), bins["rest-go"])) //nolint:gosec // binary built by TestMain
+}
+func TestP2SDK(t *testing.T) {
+	run(t, start(t), exec.CommandContext(t.Context(), bins["sdk-go"])) //nolint:gosec // binary built by TestMain
+}
+func TestP7GRPC(t *testing.T) {
+	run(t, start(t), exec.CommandContext(t.Context(), bins["grpc"])) //nolint:gosec // binary built by TestMain
+}
 func TestP1RestCurl(t *testing.T) {
 	need(t, "curl", "jq")
-	run(t, start(t), exec.Command("bash", "rest/curl/flow.sh"))
+	run(t, start(t), exec.CommandContext(t.Context(), "bash", "rest/curl/flow.sh"))
 }
 func TestP3OPACompat(t *testing.T) {
 	need(t, "curl", "jq")
-	run(t, start(t), exec.Command("bash", "opa-compat/flow.sh"))
+	run(t, start(t), exec.CommandContext(t.Context(), "bash", "opa-compat/flow.sh"))
 }
 func TestP6Nginx(t *testing.T) {
 	need(t, "curl", "jq")
-	run(t, start(t), exec.Command("bash", "nginx/flow.sh"))
+	run(t, start(t), exec.CommandContext(t.Context(), "bash", "nginx/flow.sh"))
 }
 func TestP1RestPython(t *testing.T) {
 	need(t, "python3")
-	run(t, start(t), exec.Command("python3", "rest/python/flow.py"))
+	run(t, start(t), exec.CommandContext(t.Context(), "python3", "rest/python/flow.py"))
 }
 func TestP1RestTS(t *testing.T) {
 	need(t, "node")
-	run(t, start(t), exec.Command("node", "--disable-warning=ExperimentalWarning", "rest/ts/flow.ts"))
+	run(t, start(t), exec.CommandContext(t.Context(), "node", "--disable-warning=ExperimentalWarning", "rest/ts/flow.ts"))
 }
 func TestP1RestJava(t *testing.T) {
 	need(t, "java")
-	run(t, start(t), exec.Command("java", "rest/java/Flow.java"))
+	run(t, start(t), exec.CommandContext(t.Context(), "java", "rest/java/Flow.java"))
 }
 
 // P4: 기관 OPA 정책이 http.send로 K-ZTOP에 묻고, 기관 규칙과 K-ZTOP 판단이 모두 허용해야 허용.
