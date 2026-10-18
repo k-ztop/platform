@@ -32,6 +32,7 @@ import (
 	"github.com/k-ztop/platform/runtime/internal/buildinfo"
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/internal/db"
+	"github.com/k-ztop/platform/runtime/internal/mtls"
 	"github.com/k-ztop/platform/runtime/internal/oauth"
 	"github.com/k-ztop/platform/runtime/internal/shell"
 	"github.com/k-ztop/platform/runtime/pdp/server"
@@ -67,6 +68,9 @@ func run(args []string, stdout io.Writer) int {
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
 	clientCA := fs.String("client-ca", env("CLIENT_CA", ""), "CA for PEP client certificates (mTLS)")
+	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls")
+	mtlsKey := fs.String("mtls-key", env("MTLS_KEY", ""), "its key (PEM)")
+	mtlsCA := fs.String("mtls-ca", env("MTLS_CA", ""), "CA of the F2/F3 server certificates (PEM)")
 	insecure := fs.Bool("insecure", env("INSECURE", "") == "true", "development only: no client certificate, trust context.pep_id")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -91,11 +95,18 @@ func run(args []string, stdout io.Writer) int {
 	}
 	cfg := server.Config{Tenant: *tenant, PublicBase: *base, Instance: *instance, Insecure: *insecure,
 		Signer: signer, Peps: server.NewPepRegistry(), Log: log}
+	// F2/F3 with this PDP's client certificate.
+	pipHTTP, err := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 2*time.Second)
+	if err != nil {
+		log.Error("client certificate", "err", err)
+		return 1
+	}
 	if *pipURL != "" {
-		cfg.PIP = &server.PIPClient{URL: *pipURL, HTTP: &http.Client{Timeout: 2 * time.Second}}
+		cfg.PIP = &server.PIPClient{URL: *pipURL, HTTP: pipHTTP}
 	}
 	if *eventsURL != "" {
-		cfg.Events = &server.Publisher{Publisher: cloudevents.New(*eventsURL, *tenant, "pdp", *instance, nil, log)}
+		evHTTP, _ := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 5*time.Second)
+		cfg.Events = &server.Publisher{Publisher: cloudevents.New(*eventsURL, *tenant, "pdp", *instance, evHTTP, log)}
 	}
 	if *pepsFile != "" {
 		if err := cfg.Peps.LoadFile(*pepsFile); err != nil {

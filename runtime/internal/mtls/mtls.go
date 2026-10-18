@@ -1,0 +1,117 @@
+// Package mtls is the mutual TLS between K-ZTOP components (RT-27, KR-18 draft): servers that
+// only K-ZTOP components may call (F2 PIP, F3 events, ztop-crypto) ask for a client certificate
+// issued by the installer's CA, and components call them with their own certificate.
+package mtls
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/k-ztop/platform/runtime/internal/problem"
+)
+
+// PEPPrefix starts the URI SAN of a PEP certificate (F5 enrollment, KR-12).
+const PEPPrefix = "urn:ztop:pep:"
+
+// ServerTLS returns the server side: TLS 1.3 asking for a client certificate from caFile
+// (VerifyClientCertIfGiven, so /healthz stays open for probes; Require enforces the rest).
+func ServerTLS(caFile string) (*tls.Config, error) {
+	c := &tls.Config{MinVersion: tls.VersionTLS13}
+	if caFile == "" {
+		return c, nil
+	}
+	pool, err := pool(caFile)
+	if err != nil {
+		return nil, err
+	}
+	c.ClientCAs, c.ClientAuth = pool, tls.VerifyClientCertIfGiven
+	return c, nil
+}
+
+// Policy says which requests need a verified client certificate.
+type Policy struct {
+	AllowPEP bool     // PEP certificates (urn:ztop:pep:) too, e.g. F3 for PEP Agent events
+	Paths    []string // path prefixes that need a certificate; empty = every path but GET /healthz
+}
+
+// Require answers 401 (RFC 9457) to a request without a verified client certificate and 403
+// to a PEP certificate when the policy does not take one.
+func Require(next http.Handler, p Policy) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !p.protects(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+			problem.Write(w, r, http.StatusUnauthorized, "unauthenticated", "client certificate required")
+			return
+		}
+		if !p.AllowPEP && IsPEP(r.TLS.PeerCertificates[0]) {
+			problem.Write(w, r, http.StatusForbidden, "forbidden", "PEP certificates may not call this service")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (p Policy) protects(r *http.Request) bool {
+	if len(p.Paths) == 0 {
+		return r.Method != http.MethodGet || r.URL.Path != "/healthz"
+	}
+	for _, pre := range p.Paths {
+		if strings.HasPrefix(r.URL.Path, pre) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsPEP reports a PEP certificate.
+func IsPEP(c *x509.Certificate) bool {
+	for _, u := range c.URIs {
+		if strings.HasPrefix(u.String(), PEPPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Client returns an HTTP client presenting certFile/keyFile and trusting caFile (empty: system
+// roots). With no certificate it is a plain TLS client.
+func Client(certFile, keyFile, caFile string, timeout time.Duration) (*http.Client, error) {
+	c := &tls.Config{MinVersion: tls.VersionTLS13}
+	if certFile != "" {
+		kp, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, err
+		}
+		c.Certificates = []tls.Certificate{kp}
+	}
+	if caFile != "" {
+		p, err := pool(caFile)
+		if err != nil {
+			return nil, err
+		}
+		c.RootCAs = p
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = c
+	return &http.Client{Timeout: timeout, Transport: tr}, nil
+}
+
+func pool(file string) (*x509.CertPool, error) {
+	b, err := os.ReadFile(file) //nolint:gosec // operator's configuration
+	if err != nil {
+		return nil, err
+	}
+	p := x509.NewCertPool()
+	if !p.AppendCertsFromPEM(b) {
+		return nil, errors.New(file + " has no certificate")
+	}
+	return p, nil
+}
