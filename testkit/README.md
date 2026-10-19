@@ -56,6 +56,20 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 - 관리 API 토큰은 값을 넘기지 않고 **환경 변수 이름**만 넘깁니다(`-mgmt-token-env`). 출력에 쓰지 않습니다.
 - `-strict`: NOTIMPL도 실패로 셈(릴리스 시험용).
 
+### 가짜 외부 인증 제품 (KC-04)
+
+Keycloak 인증 단계 `ztop-external-auth`(rest 어댑터, 참조 규약 v0)를 시험할 때 기관 MFA·푸시 제품 대신 띄웁니다. rest 어댑터는 http를 루프백에서만 받으므로 **Keycloak과 같은 호스트**에서 돌리고, 단계 설정 `endpoint`를 이 주소로 둡니다.
+
+```bash
+ztop-testkit fake-mfa -listen 127.0.0.1:18480 -answer approved -amr hwk \
+   -user bob=denied,carol=expired -after 1 -for 30m [-secret-file F]
+```
+
+- `-answer`·`-amr`: 기본 답(approved·denied·expired·pending)과 승인 때 보고하는 amr. `-user`로 사용자별 답(`이름=상태[:amr1+amr2]`).
+- `-after`: 답하기 전 pending 응답 횟수(사용자가 늦게 누르는 경우). `-for`: 이 시간이 지나면 스스로 멈춤(시험 뒤 남지 않게).
+- 거래마다 사용자·방식·acr·클라이언트만 찍고 비밀값은 찍지 않습니다. 멈출 때 규약 위반(빠진 필드, 틀린 Bearer)을 보여 줍니다.
+- 단계의 amr·인증 수준은 이 제품이 보고한 amr이 아니라 실행 설정 `default.reference.value`와 LoaMapping으로 정해집니다. 제품의 amr은 `required_amr` 검사에만 씁니다.
+
 ## 구현 순서 (2026-10-18)
 
 뼈대 런타임(포트 없음)에 처음 돌린 결과: **PASS 3 · NOTIMPL 66 · SKIP 5**. 그 목록 순서(pdp → pip → events → tool → adapter → pepagent → mgmt)대로 구현했고, 지금은 각 구성요소 `go test`에서:

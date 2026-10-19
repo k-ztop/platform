@@ -3,6 +3,7 @@
 //	ztop-testkit run  -pdp URL -pip URL -events URL -adapter URL -mgmt URL [-fixture] [-only T-AZN,T-TOK] …
 //	ztop-testkit list [-md]
 //	ztop-testkit fixture bundle|attributes|peps|ldap|rego
+//	ztop-testkit fake-mfa -listen 127.0.0.1:18480 [-answer approved -amr hwk -user name=status:amr] (KC-04)
 //
 // Exit code: 0 no failures, 1 failures (or NOTIMPL with -strict), 2 usage.
 package main
@@ -37,7 +38,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ztop-testkit run|list|fixture …")
+		fmt.Fprintln(stderr, "usage: ztop-testkit run|list|fixture|fake-mfa …")
 		return 2
 	}
 	switch args[0] {
@@ -83,6 +84,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "run":
 		return runCases(args[1:], stdout, stderr)
+	case "fake-mfa":
+		return fakeMFA(args[1:], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, "unknown command", args[0])
 	return 2

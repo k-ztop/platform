@@ -127,6 +127,7 @@ func TestProfile(t *testing.T) {
 	// The PDP restarted with a new instance key: an unknown kid refreshes the JWKS once.
 	s2 := newSigner("k2")
 	cur.Store(&s2)
+	time.Sleep(20 * time.Millisecond) // MinRefresh 1 ns: on Windows the monotonic clock moves in ticks of up to ~16 ms
 	before := fetches.Load()
 	if _, err := Verify(ctx, s2.sign(Type, claims()), keys, expect()); err != nil {
 		t.Errorf("rotated key: %v", err)
