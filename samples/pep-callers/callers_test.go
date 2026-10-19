@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,9 @@ func TestMain(m *testing.M) {
 	dir, _ := os.MkdirTemp("", "pep-callers")
 	for name, pkg := range map[string]string{"rest-go": "./rest/go", "sdk-go": "./sdk-go", "grpc": "./grpc"} {
 		out := filepath.Join(dir, name)
+		if runtime.GOOS == "windows" {
+			out += ".exe" // exec looks up a path without an extension only through PATHEXT
+		}
 		if b, err := exec.CommandContext(context.Background(), "go", "build", "-o", out, pkg).CombinedOutput(); err != nil { //nolint:gosec // test builds its own sample packages
 			_, _ = os.Stderr.Write(b)
 			os.Exit(1)
@@ -77,7 +81,8 @@ func (b *syncBuffer) String() string {
 // run starts a sample, sends risky_ip once step ③ has begun, and checks the whole story.
 func run(t *testing.T, tg target, cmd *exec.Cmd) {
 	t.Helper()
-	cmd.Env = append(os.Environ(), "ZTOP_PEP_URL="+tg.url, "ZTOP_GRPC_ADDR="+tg.grpc, "ZTOP_FAKE=1", "ZTOP_WAIT=20")
+	cmd.Env = append(os.Environ(), "ZTOP_PEP_URL="+tg.url, "ZTOP_GRPC_ADDR="+tg.grpc, "ZTOP_FAKE=1", "ZTOP_WAIT=20",
+		"PYTHONIOENCODING=utf-8") // the test reads UTF-8 (Windows would print the code page)
 	var out syncBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -166,7 +171,7 @@ func TestP1RestTS(t *testing.T) {
 }
 func TestP1RestJava(t *testing.T) {
 	need(t, "java")
-	run(t, start(t), exec.CommandContext(t.Context(), "java", "rest/java/Flow.java"))
+	run(t, start(t), exec.CommandContext(t.Context(), "java", "-Dstdout.encoding=UTF-8", "rest/java/Flow.java"))
 }
 
 // P4: 기관 OPA 정책이 http.send로 K-ZTOP에 묻고, 기관 규칙과 K-ZTOP 판단이 모두 허용해야 허용.
