@@ -1,3 +1,10 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Envoy and Kong OPA plugin configuration examples that point to the PEP Agent OPA-compatible endpoint.
+
 # Envoy가 OPA 플러그인(opa-envoy-plugin)에 묻도록 이미 만들어 둔 곳: OPA 대신 PEP Agent의 OPA 호환 창구로 보낸다.
 # OPA 플러그인의 HTTP 모드와 같은 모양(POST /v1/data/<경로>, 입력 attributes.request.http)을 받는다.
 # Envoy ext_authz HTTP 서비스로 쓸 때는 PEP Agent의 /ext_authz 창구(P5, samples/envoy)가 더 맞는다 - 이 예는 OPA를 부르던 앱 코드용.

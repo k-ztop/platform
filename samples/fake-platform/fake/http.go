@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: HTTP handlers of the fake platform: PEP Agent windows and PIP intake endpoints.
+
 package fake
 
 import (

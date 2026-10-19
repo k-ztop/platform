@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Read-only reader of Keycloak organization members through the admin API.
+
 // Package kcdir reads the members of a tenant's Keycloak organization through the admin
 // API with a read-only service account (view-users, query-groups; client_credentials): the
 // source of ztop-scim and ztop-ldap. It never writes to Keycloak.

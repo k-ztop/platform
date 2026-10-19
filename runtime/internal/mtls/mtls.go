@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Mutual TLS helpers for server and client between K-ZTOP components.
+
 // Package mtls is the mutual TLS between K-ZTOP components (RT-27, KR-18 draft): servers that
 // only K-ZTOP components may call (F2 PIP, F3 events, ztop-crypto) ask for a client certificate
 // issued by the installer's CA, and components call them with their own certificate.

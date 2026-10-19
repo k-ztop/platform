@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Tests that run every PEP caller sample against the fake platform through the three-feature flow.
+
 package callers_test
 
 // 모든 호출 샘플(P1 Go·curl·Python·TypeScript·Java, P2 SDK, P3 OPA 호환, P4 OPA 위임, P6 NGINX, P7 gRPC)을

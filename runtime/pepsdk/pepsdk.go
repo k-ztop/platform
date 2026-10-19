@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Go PEP SDK client with PDP calls, decision cache and failsafe handling.
+
 // Package pepsdk is the PEP SDK for Go (RT-29, 0.9 part): what an application or gateway needs
 // to be a K-ZTOP PEP without running the PEP Agent.
 //

@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: PEP caller sample script that calls the PEP Agent through the OPA Data API compatible endpoint.
+
 # P3 OPA 호환 호출 - 이미 OPA에 묻도록 만든 앱·게이트웨이를 그대로 PEP Agent에 붙인다.
 # OPA Data API 모양: POST /v1/data/<경로> {"input": …} → {"result": …}. 입력은 AuthZEN 또는 HTTP 요청(Envoy OPA 플러그인·request.http).
 # 세 기능을 한 흐름으로: ① 인증(Authorization: Bearer <ID 토큰>을 입력 헤더에 - PDP가 검증) ② 권한 확인 ③ 차단.

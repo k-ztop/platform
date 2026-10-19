@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-19
+// Purpose: Java PEP SDK client that asks the PDP, caches decisions and applies failsafe.
+
 package kr.ztop.pepsdk;
 
 import java.io.IOException;

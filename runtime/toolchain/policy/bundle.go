@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Policy bundle content and loading, with the OPA engine shared by the PDP and the policy tool.
+
 // Package policy is the decision core shared by the PDP (F1) and the policy tool (M5
 // validation, M6 simulation and replay, M7 bundle build): the bundle content, the OPA engine
 // and the fixed Trust Algorithm frame (architecture v0.3 3: ① policy rules ② N2SF grade

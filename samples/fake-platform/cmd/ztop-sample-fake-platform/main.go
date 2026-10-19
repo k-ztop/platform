@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Entry point of the fake platform test tool that stands in for a K-ZTOP install.
+
 // ztop-sample-fake-platform stands in for a K-ZTOP install while the DS-9 caller and feed samples
 // are developed and tested: PEP Agent windows + PIP intake with the demo policy, all in memory.
 // TEST TOOL ONLY - it does not verify tokens. Listens on loopback by default.

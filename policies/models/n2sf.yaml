@@ -1,3 +1,10 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Default N2SF type policy model.
+
 # N2SF형 기본 정책 모델. 플랫폼 기본·읽기 전용.
 # 값은 모두 [선택] K-ZTOP 초기 설정값이며, 근거 성격은 mapping의 strength에 적는다.
 apiVersion: kr.ztop/v1

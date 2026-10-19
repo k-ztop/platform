@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: PEP caller sample in Java that sends AuthZEN evaluation requests to the PEP Agent.
+
 // P1 REST 직접 호출 (Java 21, 표준 라이브러리만: java.net.http) - AuthZEN 1.0 POST /access/v1/evaluation 을 PEP Agent에 보낸다.
 // 세 기능을 한 흐름으로: ① 인증(ID 토큰을 넘김, 부족하면 추가 인증) ② 권한 확인(공개·민감·기밀) ③ 차단(위험 신호 뒤 같은 요청이 막힘).
 //

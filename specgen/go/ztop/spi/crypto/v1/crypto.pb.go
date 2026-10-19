@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-17
+// Purpose: Protobuf service definition of the crypto and key extension slot for sign, verify, wrap and unwrap.
+
 // K-ZTOP extension SPI — crypto and key slot (crypto.*). [draft]
 // Key material never leaves the provider; callers name keys by kid.
 

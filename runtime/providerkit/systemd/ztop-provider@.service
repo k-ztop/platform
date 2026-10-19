@@ -1,3 +1,10 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: systemd template unit that runs one provider as its own service in host mode.
+
 # Host mode of a provider (RT-20, basic design 3.4): one provider = one service, instance name
 # = provider name. Files: /etc/k-ztop/providers/%i/{provider.yaml,config.schema.json,env},
 # certificates in /etc/k-ztop/pki/providers/%i/. The installer fills these (IN, after RT-20).

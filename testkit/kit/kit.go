@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Conformance test runner core: case definitions, targets, environment and result statuses.
+
 // Package kit is the K-ZTOP conformance test runner (architecture v0.3 6 `testkit/`).
 //
 // A Case is one test with a stable ID T-<area>-<nn> (decision D76). Cases talk to the

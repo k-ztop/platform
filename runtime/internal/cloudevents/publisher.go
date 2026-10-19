@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Builds CloudEvents and publishes them in batches to ztop-events.
+
 // Package cloudevents builds K-ZTOP CloudEvents and publishes them to
 // ztop-events over F3 (POST /events/v1, application/cloudevents-batch+json) in batches.
 //

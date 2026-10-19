@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-17
+// Purpose: Shell entry point that answers -version and -healthcheck for components without a service yet.
+
 // Package shell is the common entry point of a runtime component before its
 // real service exists (the "shell image" of the install design 4.2). It
 // answers -version and -healthcheck and otherwise waits for SIGTERM, so the

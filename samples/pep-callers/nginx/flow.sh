@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: PEP caller sample script that exercises the NGINX auth_request flow through the gateway or the PEP Agent.
+
 # P6 NGINX auth_request - 세 기능 흐름. ZTOP_GATEWAY_URL(nginx.conf로 띄운 NGINX)이 있으면 NGINX를 거쳐 묻고,
 # 없으면 NGINX가 하는 것과 같은 하위 요청(GET /auth_request + X-Original-*)을 PEP Agent에 직접 보낸다.
 #

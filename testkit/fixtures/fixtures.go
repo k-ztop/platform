@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Conformance fixture with policies, seed attributes and expected decisions for the testkit.
+
 // Package fixtures is the conformance fixture: one policy set, seed attributes for the PIP and
 // PEP attribute contracts. A target that loads it (ztop-pdp -bundle-file, ztop-pip -seed-file,
 // ztop-pdp -peps-file) must give exactly the decisions in Expected.

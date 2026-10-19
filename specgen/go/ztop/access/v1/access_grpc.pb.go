@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-17
+// Purpose: Protobuf and gRPC profile of the access evaluation service served by the PDP.
+
 // K-ZTOP F1 Evaluate — gRPC profile of OpenID AuthZEN Authorization API 1.0. [draft]
 //
 // The REST binding (POST /access/v1/evaluation, /access/v1/evaluations) is normative and is

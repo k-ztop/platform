@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: PEP caller sample that asks the PEP Agent gRPC AccessService for authentication, authorization and blocking.
+
 // P7 gRPC (F1 gRPC 프로파일 ztop.access.v1.AccessService) - 내부 서비스 사이 호출용. PEP Agent의 gRPC 창구에 묻는다.
 // 세 기능을 한 흐름으로: ① 인증(ID 토큰을 subject.properties.id_token에) ② 권한 확인 ③ 차단.
 //

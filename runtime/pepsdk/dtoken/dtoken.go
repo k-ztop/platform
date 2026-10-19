@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Decision token receiver-side verification profile for the Go PEP SDK.
+
 // Package dtoken is the receiver side of decision tokens: the verification profile
 // of basic design 3.1 / TTA-2 5.3.5. A PEP or protected resource may skip the F1 call only when
 // every check passes; a valid signature alone is never enough. Any failure means "ask the PDP

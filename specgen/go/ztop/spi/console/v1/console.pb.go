@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-17
+// Purpose: Protobuf service definition of the console plug-in extension slot that returns mount information.
+
 // K-ZTOP extension SPI — console plug-in slot (console.*). [draft]
 // Console plug-ins are micro front-ends and may only call management API M1~M9.
 

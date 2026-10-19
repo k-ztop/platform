@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: PEP caller sample in Go that uses the pepsdk library to ask, enforce obligations, step up and cache.
+
 // P2 PEP SDK (Go) - 앱 안에 PEP를 넣는 경우. runtime/pepsdk 로 판단을 묻고, 의무를 직접 집행하고(Enforcer),
 // 추가 인증(StepUp)과 캐시(ttl 동안 다시 묻지 않음)·failsafe를 SDK에 맡긴다.
 // 세 기능을 한 흐름으로: ① 인증 ② 권한 확인(의무 집행) ③ 차단(위험 신호 뒤 같은 요청이 막힘, 캐시는 Invalidate로 비움).

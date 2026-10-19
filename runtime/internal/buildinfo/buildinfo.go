@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-17
+// Purpose: Build version information stamped in at link time for runtime components.
+
 // Package buildinfo carries the version that release builds stamp in with
 // -ldflags (A-INT-01: major.minor.patch + build number, same on every component).
 package buildinfo

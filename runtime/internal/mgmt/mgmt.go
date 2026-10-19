@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-19
+// Purpose: Client that reads and watches tenant resources from the management API for runtime components.
+
 // Package mgmt reads the tenant's declarative resources from the management API for runtime
 // components (M2 GET /mgmt/v1/{kind}, runtime role, KR-4): RADIUS clients, token issuers,
 // SIEM and provisioning targets, information sources, response rules. A Watch rereads the

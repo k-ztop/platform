@@ -1,3 +1,10 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-17
+# Purpose: Component metadata for the provider framework library (ztop-providerkit).
+
 # 구성요소 메타데이터 (프로젝트운영구조 v0.3 4절). 형식: docs/development/metadata.md
 name: ztop-providerkit
 title: Provider 프레임워크 (gRPC·mTLS, Describe·Configure·Health)

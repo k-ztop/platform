@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Policy tool commands (digest, validate, simulate, build, model-check, version) over JSON documents.
+
 // Package policytool is the Go policy tool the management server runs as a process (MS-6,
 // KR-7 draft): one JSON document on stdin, one on stdout.
 //

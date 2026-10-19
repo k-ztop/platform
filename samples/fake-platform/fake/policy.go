@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Package doc and demo policy of the fake platform, a test-only stand-in for the K-ZTOP platform.
+
 // Package fake is a stand-in K-ZTOP platform for testing the DS-9 caller and feed samples without
 // a real install: it answers the PEP Agent windows (AuthZEN REST, OPA Data API, NGINX auth_request,
 // gRPC AccessService) and the PIP intake (ingest, REST events, NDJSON bulk, syslog, Kafka) with the

@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Script that copies the generated Go code of a committed spec revision into specgen/go.
+
 # Copy the generated Go code (gen/go) of a committed k-ztop/spec revision into specgen/go
 # (receiving plan V, specgen/README.md): module github.com/k-ztop/spec/gen/go, used by the
 # runtime modules through `replace github.com/k-ztop/spec/gen/go => ../../specgen/go`.

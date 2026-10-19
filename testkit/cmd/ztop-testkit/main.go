@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Main entry of the ztop-testkit command that runs, lists and generates conformance cases and fixtures.
+
 // Command ztop-testkit runs the K-ZTOP conformance cases against running components.
 //
 //	ztop-testkit run  -pdp URL -pip URL -events URL -adapter URL -mgmt URL [-fixture] [-only T-AZN,T-TOK] …

@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-19
+// Purpose: TypeScript PEP SDK client with PDP calls, decision cache, failsafe and obligation enforcer.
+
 // PEP SDK for TypeScript (RT-29, 0.9 part): the same contract as the Go SDK (runtime/pepsdk).
 //
 //  - Client asks the tenant PDP (or a local PEP Agent, same endpoint, KR-6) over AuthZEN 1.0

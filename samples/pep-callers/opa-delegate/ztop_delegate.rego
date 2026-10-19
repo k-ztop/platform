@@ -1,3 +1,10 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Rego policy that combines an organization rule with a K-ZTOP decision obtained from the PEP Agent.
+
 # P4 OPA 위임 - 기관이 이미 쓰는 OPA 정책 안에서 K-ZTOP에 판단을 물어 함께 쓴다(OPA는 기관 것).
 # 기관 규칙(여기서는 부서)과 K-ZTOP 판단(제로트러스트: 신원·기기·위험·등급)이 모두 허용해야 허용한다.
 #

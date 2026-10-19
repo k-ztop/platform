@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-18
+// Purpose: Verifies OIDC tokens from several issuers and maps claims to subject properties.
+
 // Package idtoken verifies OIDC ID or access tokens from several issuers: the tenant's
 // IdP and the IdentityProviders it trusts. A verified token gives subject properties: issuer,
 // acr, amr, auth_time, sid and the claims named by the issuer's ClaimMapping rules. Only a

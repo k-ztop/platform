@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-19
+// Purpose: Policy model fixture for the NIST scenario conformance cases.
+
 package fixtures
 
 // Policy model fixture (policy model v0.2 8.5, NIST SP 1800-35): a small tenant bundle with a

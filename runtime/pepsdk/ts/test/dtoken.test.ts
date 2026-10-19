@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-19
+// Purpose: Tests for decision token verification in the TypeScript PEP SDK.
+
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign, createHash, constants, type KeyObject } from "node:crypto";
