@@ -14,8 +14,9 @@ func TestLoaMapping(t *testing.T) {
 	c["loa_mappings"] = map[string]any{"builtin": map[string]any{"rules": []any{
 		map[string]any{"amr_any": []any{"hwk"}, "loa": "loa3"},
 		map[string]any{"amr_all": []any{"pwd", "otp"}, "loa": "loa2"},
+		map[string]any{"amr_all": []any{"pwd", "swk"}, "loa": "loa2"},
 		map[string]any{"amr_any": []any{"pwd"}, "loa": "loa1"},
-	}}}
+	}}} // spec examples/mgmt/resources/loa_mapping.yaml (builtin), the default seed of the C path
 	raw, _ := json.Marshal(c)
 	b, err := policy.Load(context.Background(), fixtures.Revision, raw)
 	if err != nil {
@@ -43,6 +44,17 @@ func TestLoaMapping(t *testing.T) {
 	}
 	if r := decide("2", "pwd", "otp"); r.Allow || r.ReasonCodes[0] != policy.StepUpRequired {
 		t.Errorf("pwd+otp = loa2 should need step-up: %v %v", r.Allow, r.ReasonCodes)
+	}
+	// a browser login without an LoA sub-flow gives acr "1";
+	// the amr of the steps (default.reference.value) decides the level.
+	if r := decide("1", "pwd", "hwk"); !r.Allow {
+		t.Errorf("KC-04 relay step with reference hwk should map to loa3: %v", r.ReasonCodes)
+	}
+	if r := decide("1", "pwd", "swk"); r.Allow {
+		t.Errorf("KC-03 software-key certificate is loa2, not enough for loa3: %v", r.ReasonCodes)
+	}
+	if r := decide("1"); r.Allow {
+		t.Errorf("acr 1 without amr (steps without reference values) must not satisfy loa3: %v", r.ReasonCodes)
 	}
 	if r := decide("weird"); r.Allow {
 		t.Errorf("unmapped acr must not satisfy loa3: %v", r.ReasonCodes)
