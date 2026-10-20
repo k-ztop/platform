@@ -28,6 +28,9 @@ type F2Result struct {
 	Values  map[string]any
 	Until   map[string]time.Time
 	Missing map[string]string
+	// Meta keeps where each value came from (source, observed_at, stale); the F2 answer has
+	// them and they used to be dropped.
+	Meta map[string]AttributeMeta
 }
 
 // DetailedSource also reports validity and missing reasons. The PDP caps the decision ttl at
@@ -37,10 +40,20 @@ type DetailedSource interface {
 	Lookup(ctx context.Context, entityType, entityID string, names []string) (F2Result, error)
 }
 
+// AttributeMeta is the evidence of one value.
+type AttributeMeta struct {
+	Source     string
+	ObservedAt time.Time
+	Stale      bool
+}
+
 // PIPClient calls F2 POST /pip/v1/attributes.
 type PIPClient struct {
 	URL  string
 	HTTP *http.Client
+	// StaleAsMissing turns a value F2 marks stale (older than its catalog max_age) into a
+	// missing one with reason STALE instead of using it as current.
+	StaleAsMissing bool
 }
 
 // Attributes implements AttributeSource. Missing values are left out.
@@ -68,9 +81,12 @@ func (c *PIPClient) Lookup(ctx context.Context, et, id string, names []string) (
 	}
 	var out struct {
 		Values []struct {
-			Name      string     `json:"name"`
-			Value     any        `json:"value"`
-			ExpiresAt *time.Time `json:"expires_at"`
+			Name       string     `json:"name"`
+			Value      any        `json:"value"`
+			ExpiresAt  *time.Time `json:"expires_at"`
+			Source     string     `json:"source"`
+			ObservedAt time.Time  `json:"observed_at"`
+			Stale      bool       `json:"stale"`
 		} `json:"values"`
 		Missing []struct {
 			Name   string `json:"name"`
@@ -80,9 +96,14 @@ func (c *PIPClient) Lookup(ctx context.Context, et, id string, names []string) (
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return F2Result{}, err
 	}
-	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}}
+	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}, Meta: map[string]AttributeMeta{}}
 	for _, v := range out.Values {
+		if v.Stale && c.StaleAsMissing {
+			r.Missing[v.Name] = "STALE"
+			continue
+		}
 		r.Values[v.Name] = v.Value
+		r.Meta[v.Name] = AttributeMeta{Source: v.Source, ObservedAt: v.ObservedAt, Stale: v.Stale}
 		if v.ExpiresAt != nil {
 			r.Until[v.Name] = *v.ExpiresAt
 		}

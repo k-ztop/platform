@@ -44,10 +44,11 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			s.cfg.Log.Info("subject token refused", "err", tokErr)
 			res = policy.Result{ReasonCodes: []string{policy.DenyTokenInvalid}, Grade: "O"}
 		} else {
-			attrs, until, missing := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
+			a := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
 			var err error
-			res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: attrs, Contract: s.cfg.Peps.Contract(pep),
-				AttributesUntil: until, Missing: missing, Verified: verified, Capabilities: s.cfg.Peps.Capabilities(pep)})
+			res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Contract: s.cfg.Peps.Contract(pep),
+				AttributesUntil: a.until, Missing: a.missing, RiskIncomplete: a.riskIncomplete, Verified: verified,
+				Capabilities: s.cfg.Peps.Capabilities(pep)})
 			if err != nil {
 				return nil, err
 			}
@@ -94,14 +95,27 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	return res.Decision(id, rev, token), nil
 }
 
+// attrSet is what a decision reads from the PCH: values by name (subject and its device
+// combined as before), the earliest end of validity, the reasons of the missing ones, and why
+// the subject's own risk score is unavailable (kept even when the device has a score).
+type attrSet struct {
+	values         map[string]any
+	until          time.Time
+	missing        map[string]string
+	riskIncomplete string
+}
+
 // attributes reads the subject's F2 values the fixed stages and the policies use, the earliest
-// end of validity among them (zero: none given) and the reasons of the missing ones.
-func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) (map[string]any, time.Time, map[string]string) {
+// end of validity among them (zero: none given) and the reasons of the missing ones. A missing
+// reason of the device never hides a value of the subject, and the device's risk score never
+// stands in for a missing risk score of the subject.
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) attrSet {
 	var until time.Time
 	missing := map[string]string{}
 	if s.cfg.PIP == nil {
-		return map[string]any{}, until, missing
+		return attrSet{values: map[string]any{}, missing: missing, riskIncomplete: "NO_SOURCE"}
 	}
+	target := missing
 	read := func(et, id string, names []string) (map[string]any, error) {
 		ds, ok := s.cfg.PIP.(DetailedSource)
 		if !ok {
@@ -114,7 +128,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 			}
 		}
 		for n, why := range r.Missing {
-			missing[n] = why
+			target[n] = why
 		}
 		return r.Values, err
 	}
@@ -129,6 +143,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	if vals == nil {
 		vals = map[string]any{}
 	}
+	riskIncomplete := ""
+	if _, ok := vals[policy.AttrRisk]; !ok {
+		riskIncomplete = missing[policy.AttrRisk]
+		if riskIncomplete == "" {
+			riskIncomplete = "NO_SOURCE"
+		}
+	}
 	// Device posture of the device the subject uses (or of a device subject).
 	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
 	// untrusted PEP cannot borrow another device's posture.
@@ -140,7 +161,14 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		dev = sid
 	}
 	if dev != "" {
+		devMissing := map[string]string{}
+		target = devMissing
 		dv, err := read("device", dev, append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...))
+		for n, why := range devMissing {
+			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil {
+				missing[n] = why
+			}
+		}
 		if err == nil {
 			for k, v := range dv {
 				if old, ok := vals[k]; ok && k != policy.AttrPosture {
@@ -151,7 +179,12 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 			}
 		}
 	}
-	return vals, until, missing
+	for n := range vals {
+		if n != policy.AttrRisk {
+			delete(missing, n) // a value of the subject or its device is there
+		}
+	}
+	return attrSet{values: vals, until: until, missing: missing, riskIncomplete: riskIncomplete}
 }
 
 // subjectToken verifies subject.properties.id_token (RT-25, KR-25 draft). The token is always

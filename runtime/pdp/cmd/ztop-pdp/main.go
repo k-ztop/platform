@@ -78,6 +78,8 @@ func run(args []string, stdout io.Writer) int {
 	bundleKeys := fs.String("bundle-keys", env("BUNDLE_KEYS", ""), "PEM public keys trusted for bundle signatures")
 	allowStub := fs.Bool("bundle-allow-stub", env("BUNDLE_ALLOW_STUB", "") == "true", "development only: accept the management server's stub-hs256 signature")
 	pipURL := fs.String("pip-url", env("PIP_URL", ""), "ztop-pip base URL (F2)")
+	contextAPI := fs.Bool("pip-context-api", env("PIP_CONTEXT_API", "") == "true", "read attributes with the PCH policy context query (/context/v1/query, RFC 0001) instead of F2: quality and validity are kept")
+	staleMissing := fs.Bool("stale-as-missing", env("STALE_AS_MISSING", "true") != "false", "F2 values marked stale count as missing (STALE), not as current (D140)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
 	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
@@ -120,7 +122,11 @@ func run(args []string, stdout io.Writer) int {
 		return 1
 	}
 	if *pipURL != "" {
-		cfg.PIP = &server.PIPClient{URL: *pipURL, HTTP: pipHTTP}
+		if *contextAPI {
+			cfg.PIP = &server.ContextClient{URL: *pipURL, Tenant: *tenant, HTTP: pipHTTP}
+		} else {
+			cfg.PIP = &server.PIPClient{URL: *pipURL, HTTP: pipHTTP, StaleAsMissing: *staleMissing}
+		}
 	}
 	if *eventsURL != "" {
 		evHTTP, _ := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 5*time.Second)

@@ -39,3 +39,11 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 - 주체 토큰: `-idp-file`(`[{name, issuer, jwks_uri, audiences, claim_mappings:[{from, to}]}]`)의 발급자가 낸 토큰을 PEP가 `subject.properties.id_token`으로 보내면 서명(JWKS, 모르는 kid면 다시 받음)·`iss`·`aud`·`exp`/`nbf`/`iat`(허용 오차 60초)·`sub`(=`subject.id`)를 확인하고 issuer·acr·amr·auth_time·sid·매핑 클레임(점 경로)을 주체 속성으로 씀 - PEP 속성 계약 필터 뒤에 넣으므로 계약 없는 PEP에서도 C·S 판단에 쓰임. 토큰 자체는 요청에서 지움. 확인 실패는 `DENY_TOKEN_INVALID`이고, 발급자 목록이 없는데 토큰이 오면 그것도 `DENY_TOKEN_INVALID`(검증 안 된 주체로 판단하지 않음). `-idp-file`이 없고 `-bundle-url`이 있으면 발급자 목록은 관리 API의 IdentityProvider(oidc, `issuer`·`trust.jwks_uri`가 있는 것)와 그것을 가리키는 ClaimMapping 규칙이고, `-mgmt-interval`(기본 30초)마다 다시 읽습니다(jwks_uri가 같은 발급자는 받은 키 유지). 리소스에 aud가 없어 `-idp-audiences`로 정합니다(비우면 확인 안 함).
 - 남은 것: 결정 캐시·F4 무효화, PEP 계약을 관리 API에서 읽기, 마스킹.
 - 정책 엔진 SPI: 허용 정책은 엔진 뒤에서 평가합니다. OPA(rego)는 내장이고, `engine: external` 정책은 `-engines`(`ZTOP_PDP_ENGINES`)로 켠 어댑터가 평가합니다. 어댑터는 `authzen`(외부 AuthZEN 1.0 PDP, `source.inline` = `{"type":"authzen","url":"https://…"}`)과 `provider`(엔진 Provider, `ztop.spi.engine.v1.PolicyEngineService`, mTLS는 `-mtls-*`, `{"type":"provider","provider":…,"endpoint":"host:port","server_name":…}`)입니다. 외부 엔진에는 AuthZEN 요청(subject·resource·action·context)만 갑니다. 답하지 못하면 평가 오류로 거부합니다(EVAL_POLICY_ERROR). 엔진이 켜지지 않은 PDP는 그 번들을 받지 않습니다. cedar·xacml은 0.9에 엔진이 없어 게시 검증(정책 도구 validate `engine_unavailable`)에서 거부합니다.
+
+## PCH 정책 컨텍스트 반영 (M3, 2026-10-20)
+
+- 주체(사용자)의 위험 점수가 없으면 그 기기의 위험 점수로 메우지 않는다. 기기 점수는 지금처럼 더 위험한 쪽으로 함께 보되(`DENY_RISK`), 주체 자신의 점수가 없다는 사실은 정책 입력 `RiskIncomplete`로 따로 넘어가 `risk_unavailable: deny` 칸(N2SF S·C 등)은 `EVAL_ATTRIBUTE_MISSING`으로 닫힌다. 고치기 전에는 기기의 기준 규칙 0점 때문에 사용자 위험이 없어도 S가 허용됐다(시험 서버 실측 2026-10-20). **현행 동작 변경**: 위험 점수가 없는 사용자는 이제 S·C에서 막힌다.
+- 기기 쪽 "없음" 이유가 주체의 값을 가리지 않는다(대상별로 모은 뒤 합침).
+- F2 응답의 `source`·`observed_at`·`stale`을 버리지 않는다. `stale: true` 값은 기본으로 없음(`STALE`)으로 본다(`-stale-as-missing`, 기본 켜짐, `false`로 예전 동작).
+- `-pip-context-api`(기본 꺼짐): F2 대신 PCH의 `POST /context/v1/query`로 읽는다. 값의 유효 기한은 `usable_until`(만료와 최대 나이), 품질이 `unknown`인 값은 `QUALITY_INSUFFICIENT`로 없음.
+- 아직 안 한 것(M3 다음 단계): 정책 묶음의 `required_context` 목록, 결정 context의 `context_snapshot_id`·`context_revisions`와 늦게 온 permit 거절(T22).

@@ -160,8 +160,8 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		switch {
 		case haveRisk && cell.Risk != nil && cell.Risk.Deny != nil && score >= *cell.Risk.Deny:
 			return stop(StageRisk, DenyRisk)
-		case !haveRisk && cell.RiskUnavailable == "deny":
-			return stop(StageAttributes, unknown(in.Missing[AttrRisk]))
+		case (!haveRisk || in.RiskIncomplete != "") && cell.RiskUnavailable == "deny":
+			return stop(StageAttributes, unknown(riskMissing(in)))
 		}
 	}
 	res.Stages = append(res.Stages, Stage{Name: StageRisk, Passed: true})

@@ -98,6 +98,11 @@ type Input struct {
 	// Capabilities are the obligation types the calling PEP can carry out (Pep.spec.capabilities);
 	// nil = unknown, not checked. With a policy model, a permit carrying another type is a deny.
 	Capabilities []string
+	// RiskIncomplete is the reason the subject's own risk score is unavailable (NO_SOURCE,
+	// EXPIRED, STALE ...), even when Attributes carries its device's score. risk_unavailable
+	// applies then: a device's score never stands in for the subject's missing one (D140,
+	// RFC 0001 3.11). Empty = the subject's risk is known.
+	RiskIncomplete string
 	// Verified are subject properties from a token the PDP verified itself (RT-25: issuer, acr,
 	// amr, auth_time, ClaimMapping results). They are set after the attribute contract filter:
 	// the PEP did not assert them.
@@ -194,10 +199,10 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	case skipRisk:
 	case haveRisk && score >= b.riskDeny():
 		return deny(res, DenyRisk), nil
-	case !haveRisk && (grade == "C" || grade == "S") && b.riskUnavailable() != "open":
-		// No risk score (PIP down, no source or expired): C and S resources close (P-4, draft
-		// default) as an evaluation error.
-		return deny(res, unknown(in.Missing[AttrRisk])), nil
+	case (!haveRisk || in.RiskIncomplete != "") && (grade == "C" || grade == "S") && b.riskUnavailable() != "open":
+		// No risk score of the subject (PIP down, no source or expired): C and S resources close
+		// (P-4, draft default) as an evaluation error.
+		return deny(res, unknown(riskMissing(in))), nil
 	}
 
 	// rule outcome
@@ -572,6 +577,14 @@ func num(v any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// riskMissing is the reason the subject's risk is not usable.
+func riskMissing(in Input) string {
+	if in.RiskIncomplete != "" {
+		return in.RiskIncomplete
+	}
+	return in.Missing[AttrRisk]
 }
 
 func riskScore(v any) (int, bool) {
