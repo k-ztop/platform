@@ -110,3 +110,58 @@ func TestDeviceRiskNeverStandsInForSubject(t *testing.T) {
 		}
 	}
 }
+
+// T19: a policy that reads a newly registered attribute works without engine changes: the bundle
+// lists what its policies read (required_context) and the PDP asks the PCH for it.
+func TestRequiredContextFromPolicy(t *testing.T) {
+	rego := "package p\nimport rego.v1\ndefault decision := {\"allow\": false, \"reason_codes\": [\"DENY_NO_POLICY\"]}\n" +
+		"decision := {\"allow\": true, \"ttl\": 60} if input.attributes[\"hr.contract_active\"] == true\n"
+	model := map[string]any{
+		"framework": "custom", "model_version": 1,
+		"levels":          []any{map[string]any{"name": "lo", "n2sf_grades": []any{"O"}}},
+		"subject_classes": []any{map[string]any{"name": "user", "kind": "human"}},
+		"matrix":          map[string]any{"user": map[string]any{"lo": map[string]any{"min_loa": "loa1", "risk_unavailable": "open"}}},
+		"allow":           map[string]any{"policy_set": "base"},
+	}
+	content, _ := json.Marshal(map[string]any{
+		"policy_sets": map[string]any{"base": map[string]any{"policies": []any{"p"}, "combining": "deny-overrides"}},
+		"policies":    map[string]any{"p": map[string]any{"spec": map[string]any{"engine": "opa", "language": "rego", "source": map[string]any{"inline": rego}}}},
+		"models":      map[string]any{"m": model},
+		"sites":       map[string]any{"all": map[string]any{"default": true, "resources": map[string]any{}, "model_ref": map[string]any{"name": "m"}}},
+	})
+	b, err := policy.Load(context.Background(), "default:tenant@1", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.RequiredContext(); len(got) != 1 || got[0] != "hr.contract_active" {
+		t.Fatalf("required context %v", got)
+	}
+	for _, c := range []struct {
+		val  any
+		want string
+	}{{true, "permit"}, {false, "deny"}, {nil, "deny"}} {
+		user := map[string]any{}
+		if c.val != nil {
+			user["hr.contract_active"] = c.val
+		}
+		srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true, PIP: mapPIP{"user/u-1": user}, Peps: server.NewPepRegistry()})
+		srv.SetBundle(b)
+		ts := httptest.NewServer(srv)
+		body, _ := json.Marshal(map[string]any{
+			"subject":  map[string]any{"type": "user", "id": "u-1", "properties": map[string]any{"acr": "loa1"}},
+			"resource": map[string]any{"type": "web_page", "id": "/x", "properties": map[string]any{"n2sf_grade": "O"}},
+			"action":   map[string]any{"name": "read"}, "context": map[string]any{"pep_id": "pep-a"}})
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/access/v1/evaluation", strings.NewReader(string(body)))
+		res, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		res.Body.Close()
+		ts.Close()
+		if ctx, _ := d["context"].(map[string]any); ctx["result"] != c.want {
+			t.Errorf("hr.contract_active=%v: %v, want %s", c.val, ctx, c.want)
+		}
+	}
+}

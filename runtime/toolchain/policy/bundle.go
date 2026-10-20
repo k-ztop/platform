@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -115,6 +116,49 @@ type policySet struct {
 type compiled struct {
 	name string
 	eng  Engine
+	// attrs are the attribute names the policy reads (input.attributes["name"]), its
+	// required_context: the PDP reads them besides the fixed stages' names.
+	attrs []string
+}
+
+// regoAttribute finds input.attributes["area.name"] in a Rego source. Attribute names carry
+// dots, so Rego reads them with brackets; a computed name (input.attributes[x]) is not
+// collected: a policy can only depend on names known when the bundle is built.
+var regoAttribute = regexp.MustCompile(`input\.attributes\[\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s*\]`)
+
+func regoAttributes(src string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range regoAttribute.FindAllStringSubmatch(src, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			out = append(out, m[1])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RequiredContext lists the attribute names the bundle's policies read (sorted, no duplicates).
+func (b *Bundle) RequiredContext() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(l []compiled) {
+		for _, c := range l {
+			for _, a := range c.attrs {
+				if !seen[a] {
+					seen[a] = true
+					out = append(out, a)
+				}
+			}
+		}
+	}
+	add(b.policies)
+	for _, set := range b.sets {
+		add(set.policies)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // compile builds the engine of one policy: built-in OPA for rego, a plugged-in engine for
@@ -129,7 +173,7 @@ func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt Load
 		if err != nil {
 			return compiled{}, fmt.Errorf("policy %s: %w", name, err)
 		}
-		return compiled{name: name, eng: regoEngine{c: compiledRego{q}}}, nil
+		return compiled{name: name, eng: regoEngine{c: compiledRego{q}}, attrs: regoAttributes(*spec.Source.Inline)}, nil
 	case spec.Engine == modelv1.PolicyEngineExternal:
 		c, err := ParseExternal(spec)
 		if err != nil {

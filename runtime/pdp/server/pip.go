@@ -31,6 +31,10 @@ type F2Result struct {
 	// Meta keeps where each value came from (source, observed_at, stale); the F2 answer has
 	// them and they used to be dropped.
 	Meta map[string]AttributeMeta
+	// SnapshotID and Revision come from the policy context query (ContextClient): the
+	// snapshot read and the entity's context revision. Empty and -1 with F2.
+	SnapshotID string
+	Revision   int64
 }
 
 // DetailedSource also reports validity and missing reasons. The PDP caps the decision ttl at
@@ -96,7 +100,7 @@ func (c *PIPClient) Lookup(ctx context.Context, et, id string, names []string) (
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return F2Result{}, err
 	}
-	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}, Meta: map[string]AttributeMeta{}}
+	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}, Meta: map[string]AttributeMeta{}, Revision: -1}
 	for _, v := range out.Values {
 		if v.Stale && c.StaleAsMissing {
 			r.Missing[v.Name] = "STALE"

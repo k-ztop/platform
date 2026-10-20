@@ -403,9 +403,12 @@ type DecisionContext struct {
 	// Other context members not defined by K-ZTOP.
 	Extra *structpb.Struct `protobuf:"bytes,7,opt,name=extra,proto3" json:"extra,omitempty"`
 	// Four-state outcome: permit, permit_conditional, pending, deny, error. [draft]
-	Result        string `protobuf:"bytes,8,opt,name=result,proto3" json:"result,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Result string `protobuf:"bytes,8,opt,name=result,proto3" json:"result,omitempty"`
+	// PCH snapshot and context revisions the decision read. [draft]
+	ContextSnapshotId string             `protobuf:"bytes,9,opt,name=context_snapshot_id,json=contextSnapshotId,proto3" json:"context_snapshot_id,omitempty"`
+	ContextRevisions  []*ContextRevision `protobuf:"bytes,10,rep,name=context_revisions,json=contextRevisions,proto3" json:"context_revisions,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *DecisionContext) Reset() {
@@ -494,6 +497,81 @@ func (x *DecisionContext) GetResult() string {
 	return ""
 }
 
+func (x *DecisionContext) GetContextSnapshotId() string {
+	if x != nil {
+		return x.ContextSnapshotId
+	}
+	return ""
+}
+
+func (x *DecisionContext) GetContextRevisions() []*ContextRevision {
+	if x != nil {
+		return x.ContextRevisions
+	}
+	return nil
+}
+
+// ContextRevision is an entity and its context revision (decision.v1 ContextRevision).
+type ContextRevision struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EntityType    string                 `protobuf:"bytes,1,opt,name=entity_type,json=entityType,proto3" json:"entity_type,omitempty"`
+	EntityId      string                 `protobuf:"bytes,2,opt,name=entity_id,json=entityId,proto3" json:"entity_id,omitempty"`
+	Revision      int64                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContextRevision) Reset() {
+	*x = ContextRevision{}
+	mi := &file_ztop_access_v1_access_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContextRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContextRevision) ProtoMessage() {}
+
+func (x *ContextRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_ztop_access_v1_access_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContextRevision.ProtoReflect.Descriptor instead.
+func (*ContextRevision) Descriptor() ([]byte, []int) {
+	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ContextRevision) GetEntityType() string {
+	if x != nil {
+		return x.EntityType
+	}
+	return ""
+}
+
+func (x *ContextRevision) GetEntityId() string {
+	if x != nil {
+		return x.EntityId
+	}
+	return ""
+}
+
+func (x *ContextRevision) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
 // EvaluateResponse is the AuthZEN Decision.
 type EvaluateResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -505,7 +583,7 @@ type EvaluateResponse struct {
 
 func (x *EvaluateResponse) Reset() {
 	*x = EvaluateResponse{}
-	mi := &file_ztop_access_v1_access_proto_msgTypes[6]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -517,7 +595,7 @@ func (x *EvaluateResponse) String() string {
 func (*EvaluateResponse) ProtoMessage() {}
 
 func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ztop_access_v1_access_proto_msgTypes[6]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -530,7 +608,7 @@ func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateResponse) Descriptor() ([]byte, []int) {
-	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{6}
+	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *EvaluateResponse) GetDecision() bool {
@@ -560,7 +638,7 @@ type EvaluationItem struct {
 
 func (x *EvaluationItem) Reset() {
 	*x = EvaluationItem{}
-	mi := &file_ztop_access_v1_access_proto_msgTypes[7]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +650,7 @@ func (x *EvaluationItem) String() string {
 func (*EvaluationItem) ProtoMessage() {}
 
 func (x *EvaluationItem) ProtoReflect() protoreflect.Message {
-	mi := &file_ztop_access_v1_access_proto_msgTypes[7]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +663,7 @@ func (x *EvaluationItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluationItem.ProtoReflect.Descriptor instead.
 func (*EvaluationItem) Descriptor() ([]byte, []int) {
-	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{7}
+	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *EvaluationItem) GetSubject() *Subject {
@@ -631,7 +709,7 @@ type EvaluationsRequest struct {
 
 func (x *EvaluationsRequest) Reset() {
 	*x = EvaluationsRequest{}
-	mi := &file_ztop_access_v1_access_proto_msgTypes[8]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +721,7 @@ func (x *EvaluationsRequest) String() string {
 func (*EvaluationsRequest) ProtoMessage() {}
 
 func (x *EvaluationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ztop_access_v1_access_proto_msgTypes[8]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +734,7 @@ func (x *EvaluationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluationsRequest.ProtoReflect.Descriptor instead.
 func (*EvaluationsRequest) Descriptor() ([]byte, []int) {
-	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{8}
+	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EvaluationsRequest) GetSubject() *Subject {
@@ -711,7 +789,7 @@ type EvaluationsResponse struct {
 
 func (x *EvaluationsResponse) Reset() {
 	*x = EvaluationsResponse{}
-	mi := &file_ztop_access_v1_access_proto_msgTypes[9]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -723,7 +801,7 @@ func (x *EvaluationsResponse) String() string {
 func (*EvaluationsResponse) ProtoMessage() {}
 
 func (x *EvaluationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ztop_access_v1_access_proto_msgTypes[9]
+	mi := &file_ztop_access_v1_access_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -736,7 +814,7 @@ func (x *EvaluationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluationsResponse.ProtoReflect.Descriptor instead.
 func (*EvaluationsResponse) Descriptor() ([]byte, []int) {
-	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{9}
+	return file_ztop_access_v1_access_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EvaluationsResponse) GetEvaluations() []*EvaluateResponse {
@@ -776,7 +854,7 @@ const file_ztop_access_v1_access_proto_rawDesc = "" +
 	"\n" +
 	"Obligation\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12/\n" +
-	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\"\xbc\x02\n" +
+	"\x06params\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06params\"\xba\x03\n" +
 	"\x0fDecisionContext\x12\x1f\n" +
 	"\vdecision_id\x18\x01 \x01(\tR\n" +
 	"decisionId\x12!\n" +
@@ -786,7 +864,15 @@ const file_ztop_access_v1_access_proto_rawDesc = "" +
 	"\x03ttl\x18\x05 \x01(\x05R\x03ttl\x12%\n" +
 	"\x0edecision_token\x18\x06 \x01(\tR\rdecisionToken\x12-\n" +
 	"\x05extra\x18\a \x01(\v2\x17.google.protobuf.StructR\x05extra\x12\x16\n" +
-	"\x06result\x18\b \x01(\tR\x06result\"i\n" +
+	"\x06result\x18\b \x01(\tR\x06result\x12.\n" +
+	"\x13context_snapshot_id\x18\t \x01(\tR\x11contextSnapshotId\x12L\n" +
+	"\x11context_revisions\x18\n" +
+	" \x03(\v2\x1f.ztop.access.v1.ContextRevisionR\x10contextRevisions\"k\n" +
+	"\x0fContextRevision\x12\x1f\n" +
+	"\ventity_type\x18\x01 \x01(\tR\n" +
+	"entityType\x12\x1b\n" +
+	"\tentity_id\x18\x02 \x01(\tR\bentityId\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x03R\brevision\"i\n" +
 	"\x10EvaluateResponse\x12\x1a\n" +
 	"\bdecision\x18\x01 \x01(\bR\bdecision\x129\n" +
 	"\acontext\x18\x02 \x01(\v2\x1f.ztop.access.v1.DecisionContextR\acontext\"\xdc\x01\n" +
@@ -827,7 +913,7 @@ func file_ztop_access_v1_access_proto_rawDescGZIP() []byte {
 }
 
 var file_ztop_access_v1_access_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ztop_access_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_ztop_access_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_ztop_access_v1_access_proto_goTypes = []any{
 	(EvaluationsSemantic)(0),    // 0: ztop.access.v1.EvaluationsSemantic
 	(*Subject)(nil),             // 1: ztop.access.v1.Subject
@@ -836,44 +922,46 @@ var file_ztop_access_v1_access_proto_goTypes = []any{
 	(*EvaluateRequest)(nil),     // 4: ztop.access.v1.EvaluateRequest
 	(*Obligation)(nil),          // 5: ztop.access.v1.Obligation
 	(*DecisionContext)(nil),     // 6: ztop.access.v1.DecisionContext
-	(*EvaluateResponse)(nil),    // 7: ztop.access.v1.EvaluateResponse
-	(*EvaluationItem)(nil),      // 8: ztop.access.v1.EvaluationItem
-	(*EvaluationsRequest)(nil),  // 9: ztop.access.v1.EvaluationsRequest
-	(*EvaluationsResponse)(nil), // 10: ztop.access.v1.EvaluationsResponse
-	(*structpb.Struct)(nil),     // 11: google.protobuf.Struct
+	(*ContextRevision)(nil),     // 7: ztop.access.v1.ContextRevision
+	(*EvaluateResponse)(nil),    // 8: ztop.access.v1.EvaluateResponse
+	(*EvaluationItem)(nil),      // 9: ztop.access.v1.EvaluationItem
+	(*EvaluationsRequest)(nil),  // 10: ztop.access.v1.EvaluationsRequest
+	(*EvaluationsResponse)(nil), // 11: ztop.access.v1.EvaluationsResponse
+	(*structpb.Struct)(nil),     // 12: google.protobuf.Struct
 }
 var file_ztop_access_v1_access_proto_depIdxs = []int32{
-	11, // 0: ztop.access.v1.Subject.properties:type_name -> google.protobuf.Struct
-	11, // 1: ztop.access.v1.Resource.properties:type_name -> google.protobuf.Struct
-	11, // 2: ztop.access.v1.Action.properties:type_name -> google.protobuf.Struct
+	12, // 0: ztop.access.v1.Subject.properties:type_name -> google.protobuf.Struct
+	12, // 1: ztop.access.v1.Resource.properties:type_name -> google.protobuf.Struct
+	12, // 2: ztop.access.v1.Action.properties:type_name -> google.protobuf.Struct
 	1,  // 3: ztop.access.v1.EvaluateRequest.subject:type_name -> ztop.access.v1.Subject
 	2,  // 4: ztop.access.v1.EvaluateRequest.resource:type_name -> ztop.access.v1.Resource
 	3,  // 5: ztop.access.v1.EvaluateRequest.action:type_name -> ztop.access.v1.Action
-	11, // 6: ztop.access.v1.EvaluateRequest.context:type_name -> google.protobuf.Struct
-	11, // 7: ztop.access.v1.Obligation.params:type_name -> google.protobuf.Struct
+	12, // 6: ztop.access.v1.EvaluateRequest.context:type_name -> google.protobuf.Struct
+	12, // 7: ztop.access.v1.Obligation.params:type_name -> google.protobuf.Struct
 	5,  // 8: ztop.access.v1.DecisionContext.obligations:type_name -> ztop.access.v1.Obligation
-	11, // 9: ztop.access.v1.DecisionContext.extra:type_name -> google.protobuf.Struct
-	6,  // 10: ztop.access.v1.EvaluateResponse.context:type_name -> ztop.access.v1.DecisionContext
-	1,  // 11: ztop.access.v1.EvaluationItem.subject:type_name -> ztop.access.v1.Subject
-	2,  // 12: ztop.access.v1.EvaluationItem.resource:type_name -> ztop.access.v1.Resource
-	3,  // 13: ztop.access.v1.EvaluationItem.action:type_name -> ztop.access.v1.Action
-	11, // 14: ztop.access.v1.EvaluationItem.context:type_name -> google.protobuf.Struct
-	1,  // 15: ztop.access.v1.EvaluationsRequest.subject:type_name -> ztop.access.v1.Subject
-	2,  // 16: ztop.access.v1.EvaluationsRequest.resource:type_name -> ztop.access.v1.Resource
-	3,  // 17: ztop.access.v1.EvaluationsRequest.action:type_name -> ztop.access.v1.Action
-	11, // 18: ztop.access.v1.EvaluationsRequest.context:type_name -> google.protobuf.Struct
-	8,  // 19: ztop.access.v1.EvaluationsRequest.evaluations:type_name -> ztop.access.v1.EvaluationItem
-	0,  // 20: ztop.access.v1.EvaluationsRequest.evaluations_semantic:type_name -> ztop.access.v1.EvaluationsSemantic
-	7,  // 21: ztop.access.v1.EvaluationsResponse.evaluations:type_name -> ztop.access.v1.EvaluateResponse
-	4,  // 22: ztop.access.v1.AccessService.Evaluate:input_type -> ztop.access.v1.EvaluateRequest
-	9,  // 23: ztop.access.v1.AccessService.Evaluations:input_type -> ztop.access.v1.EvaluationsRequest
-	7,  // 24: ztop.access.v1.AccessService.Evaluate:output_type -> ztop.access.v1.EvaluateResponse
-	10, // 25: ztop.access.v1.AccessService.Evaluations:output_type -> ztop.access.v1.EvaluationsResponse
-	24, // [24:26] is the sub-list for method output_type
-	22, // [22:24] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	12, // 9: ztop.access.v1.DecisionContext.extra:type_name -> google.protobuf.Struct
+	7,  // 10: ztop.access.v1.DecisionContext.context_revisions:type_name -> ztop.access.v1.ContextRevision
+	6,  // 11: ztop.access.v1.EvaluateResponse.context:type_name -> ztop.access.v1.DecisionContext
+	1,  // 12: ztop.access.v1.EvaluationItem.subject:type_name -> ztop.access.v1.Subject
+	2,  // 13: ztop.access.v1.EvaluationItem.resource:type_name -> ztop.access.v1.Resource
+	3,  // 14: ztop.access.v1.EvaluationItem.action:type_name -> ztop.access.v1.Action
+	12, // 15: ztop.access.v1.EvaluationItem.context:type_name -> google.protobuf.Struct
+	1,  // 16: ztop.access.v1.EvaluationsRequest.subject:type_name -> ztop.access.v1.Subject
+	2,  // 17: ztop.access.v1.EvaluationsRequest.resource:type_name -> ztop.access.v1.Resource
+	3,  // 18: ztop.access.v1.EvaluationsRequest.action:type_name -> ztop.access.v1.Action
+	12, // 19: ztop.access.v1.EvaluationsRequest.context:type_name -> google.protobuf.Struct
+	9,  // 20: ztop.access.v1.EvaluationsRequest.evaluations:type_name -> ztop.access.v1.EvaluationItem
+	0,  // 21: ztop.access.v1.EvaluationsRequest.evaluations_semantic:type_name -> ztop.access.v1.EvaluationsSemantic
+	8,  // 22: ztop.access.v1.EvaluationsResponse.evaluations:type_name -> ztop.access.v1.EvaluateResponse
+	4,  // 23: ztop.access.v1.AccessService.Evaluate:input_type -> ztop.access.v1.EvaluateRequest
+	10, // 24: ztop.access.v1.AccessService.Evaluations:input_type -> ztop.access.v1.EvaluationsRequest
+	8,  // 25: ztop.access.v1.AccessService.Evaluate:output_type -> ztop.access.v1.EvaluateResponse
+	11, // 26: ztop.access.v1.AccessService.Evaluations:output_type -> ztop.access.v1.EvaluationsResponse
+	25, // [25:27] is the sub-list for method output_type
+	23, // [23:25] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_ztop_access_v1_access_proto_init() }
@@ -887,7 +975,7 @@ func file_ztop_access_v1_access_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ztop_access_v1_access_proto_rawDesc), len(file_ztop_access_v1_access_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

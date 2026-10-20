@@ -33,6 +33,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		}
 	}
 	var res policy.Result
+	var a attrSet
 	if b == nil {
 		res = policy.Result{ReasonCodes: []string{policy.DenyNoPolicy}, Grade: "O"}
 	} else {
@@ -44,13 +45,24 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			s.cfg.Log.Info("subject token refused", "err", tokErr)
 			res = policy.Result{ReasonCodes: []string{policy.DenyTokenInvalid}, Grade: "O"}
 		} else {
-			a := s.attributes(ctx, req, s.cfg.Peps.Contract(pep))
-			var err error
-			res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Contract: s.cfg.Peps.Contract(pep),
-				AttributesUntil: a.until, Missing: a.missing, RiskIncomplete: a.riskIncomplete, Verified: verified,
-				Capabilities: s.cfg.Peps.Capabilities(pep)})
-			if err != nil {
-				return nil, err
+			// A permit made on context that changed while deciding is thrown away and the request
+			// decided once more on the new context; changed again = deny.
+			for attempt := 0; ; attempt++ {
+				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContext())
+				var err error
+				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Contract: s.cfg.Peps.Contract(pep),
+					AttributesUntil: a.until, Missing: a.missing, RiskIncomplete: a.riskIncomplete, Verified: verified,
+					Capabilities: s.cfg.Peps.Capabilities(pep)})
+				if err != nil {
+					return nil, err
+				}
+				if !res.Allow || !s.revisionsChanged(ctx, a) {
+					break
+				}
+				if attempt == 1 {
+					res = policy.Result{ReasonCodes: []string{"POLICY_CONTEXT_INCOMPLETE"}, Grade: res.Grade}
+					break
+				}
 			}
 			if res.EvalError != "" {
 				s.cfg.Log.Warn("policy not evaluated, denied", "code", policy.EvalPolicyError, "err", res.EvalError, "revision", b.Revision)
@@ -92,7 +104,13 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			latency: time.Since(start),
 		})
 	}
-	return res.Decision(id, rev, token), nil
+	out := res.Decision(id, rev, token)
+	if a.snapshot != "" {
+		c, _ := out["context"].(map[string]any)
+		c["context_snapshot_id"] = a.snapshot
+		c["context_revisions"] = a.revisions
+	}
+	return out, nil
 }
 
 // attrSet is what a decision reads from the PCH: values by name (subject and its device
@@ -103,25 +121,43 @@ type attrSet struct {
 	until          time.Time
 	missing        map[string]string
 	riskIncomplete string
+	// snapshot and revisions of the entities read (policy context query only).
+	snapshot  string
+	revisions []entityRevision
+}
+
+// entityRevision is one decision context_revisions item.
+type entityRevision struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+	Revision   int64  `json:"revision"`
 }
 
 // attributes reads the subject's F2 values the fixed stages and the policies use, the earliest
 // end of validity among them (zero: none given) and the reasons of the missing ones. A missing
 // reason of the device never hides a value of the subject, and the device's risk score never
 // stands in for a missing risk score of the subject.
-func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string) attrSet {
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract, required []string) attrSet {
 	var until time.Time
 	missing := map[string]string{}
 	if s.cfg.PIP == nil {
 		return attrSet{values: map[string]any{}, missing: missing, riskIncomplete: "NO_SOURCE"}
 	}
 	target := missing
+	snapshot := ""
+	var revisions []entityRevision
 	read := func(et, id string, names []string) (map[string]any, error) {
 		ds, ok := s.cfg.PIP.(DetailedSource)
 		if !ok {
 			return s.cfg.PIP.Attributes(ctx, et, id, names)
 		}
 		r, err := ds.Lookup(ctx, et, id, names)
+		if err == nil && r.Revision >= 0 {
+			if snapshot == "" {
+				snapshot = r.SnapshotID
+			}
+			revisions = append(revisions, entityRevision{EntityType: et, EntityID: id, Revision: r.Revision})
+		}
 		for _, t := range r.Until {
 			if until.IsZero() || t.Before(until) {
 				until = t
@@ -135,7 +171,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
 	defer cancel()
-	vals, err := read(st, sid, append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...))
+	names := append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...)
+	for _, n := range required { // the bundle's required_context: attributes its policies read
+		if !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	vals, err := read(st, sid, names)
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
 		vals = map[string]any{}
@@ -184,7 +226,25 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 			delete(missing, n) // a value of the subject or its device is there
 		}
 	}
-	return attrSet{values: vals, until: until, missing: missing, riskIncomplete: riskIncomplete}
+	return attrSet{values: vals, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
+}
+
+// revisionsChanged reports whether any entity's context revision moved since a was read (a
+// newer observation was committed while deciding, RFC 0001 3.14, PCH-T22).
+func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
+	ds, ok := s.cfg.PIP.(DetailedSource)
+	if !ok || len(a.revisions) == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
+	defer cancel()
+	for _, r := range a.revisions {
+		now, err := ds.Lookup(ctx, r.EntityType, r.EntityID, []string{policy.AttrRisk})
+		if err != nil || now.Revision != r.Revision {
+			return true
+		}
+	}
+	return false
 }
 
 // subjectToken verifies subject.properties.id_token (RT-25, KR-25 draft). The token is always

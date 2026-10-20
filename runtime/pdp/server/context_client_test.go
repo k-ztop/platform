@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,5 +80,58 @@ func TestF2StaleAsMissing(t *testing.T) {
 	r, _ = old.Lookup(context.Background(), "user", "u-1", []string{"risk.score"})
 	if _, ok := r.Values["risk.score"]; !ok || !r.Meta["risk.score"].Stale {
 		t.Fatalf("without the flag the stale value is used as before: %+v", r)
+	}
+}
+
+// T22: a permit decided on context that changed meanwhile is decided again; context that keeps
+// changing ends in a deny. The decision names the snapshot and revisions it used.
+func TestLatePermitRedecided(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		revisions []int64 // revision answered by each query, in order
+		want      string
+		wantRev   float64
+	}{
+		{"stable", []int64{4, 4}, "permit", 4},
+		{"changed once", []int64{4, 5, 5, 5}, "permit", 5},
+		{"keeps changing", []int64{4, 5, 6, 7}, "deny", 0},
+	} {
+		n := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			rev := c.revisions[min(n, len(c.revisions)-1)]
+			n++
+			_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": "snap-" + string(rune('a'+n)), "entity_revisions": []any{map[string]any{"revision": rev}},
+				"values": []any{map[string]any{"attribute": "risk.score", "value": map[string]any{"score": 10}, "observed_at": time.Now(),
+					"usable_until": time.Now().Add(time.Minute), "quality": map[string]any{"status": "complete"}, "selected_sources": []string{"s"}}},
+				"missing": []any{}})
+		}))
+		pip := &server.ContextClient{URL: ts.URL, Tenant: "default", HTTP: ts.Client()}
+		srv := server.New(server.Config{Tenant: "default", PublicBase: "https://default.test", Insecure: true, PIP: pip, Peps: server.NewPepRegistry()})
+		srv.SetBundle(riskBundle(t))
+		api := httptest.NewServer(srv)
+		body := `{"subject":{"type":"user","id":"u-1","properties":{"acr":"loa2"}},"resource":{"type":"web_page","id":"/x","properties":{"n2sf_grade":"O"}},"action":{"name":"read"}}`
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, api.URL+"/access/v1/evaluation", strings.NewReader(body))
+		res, err := api.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		res.Body.Close()
+		api.Close()
+		ts.Close()
+		ctx, _ := d["context"].(map[string]any)
+		if ctx["result"] != c.want {
+			t.Errorf("%s: %v", c.name, ctx)
+			continue
+		}
+		if c.want == "permit" {
+			revs, _ := ctx["context_revisions"].([]any)
+			if len(revs) != 1 || revs[0].(map[string]any)["revision"] != c.wantRev || ctx["context_snapshot_id"] == "" {
+				t.Errorf("%s: revisions %v", c.name, ctx)
+			}
+		} else if codes, _ := ctx["reason_codes"].([]any); len(codes) == 0 || codes[0] != "POLICY_CONTEXT_INCOMPLETE" {
+			t.Errorf("%s: reason %v", c.name, ctx)
+		}
 	}
 }

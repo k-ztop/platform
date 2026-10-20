@@ -63,8 +63,11 @@ func (c *ContextClient) Lookup(ctx context.Context, et, id string, names []strin
 		return F2Result{}, fmt.Errorf("context query status %d", res.StatusCode)
 	}
 	var snap struct {
-		SnapshotID string `json:"snapshot_id"`
-		Values     []struct {
+		SnapshotID      string `json:"snapshot_id"`
+		EntityRevisions []struct {
+			Revision int64 `json:"revision"`
+		} `json:"entity_revisions"`
+		Values []struct {
 			Attribute       string    `json:"attribute"`
 			Value           any       `json:"value"`
 			ObservedAt      time.Time `json:"observed_at"`
@@ -82,7 +85,11 @@ func (c *ContextClient) Lookup(ctx context.Context, et, id string, names []strin
 	if err := json.NewDecoder(res.Body).Decode(&snap); err != nil {
 		return F2Result{}, err
 	}
-	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}, Meta: map[string]AttributeMeta{}}
+	r := F2Result{Values: map[string]any{}, Until: map[string]time.Time{}, Missing: map[string]string{}, Meta: map[string]AttributeMeta{},
+		SnapshotID: snap.SnapshotID, Revision: -1}
+	if len(snap.EntityRevisions) > 0 {
+		r.Revision = snap.EntityRevisions[0].Revision
+	}
 	for _, v := range snap.Values {
 		if v.Quality.Status == "unknown" {
 			r.Missing[v.Attribute] = "QUALITY_INSUFFICIENT"
