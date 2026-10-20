@@ -57,6 +57,9 @@ type Env struct {
 	SourceAllowed func(source string) bool
 	// SourceMaxTTL is the source's ttl cap (0: none).
 	SourceMaxTTL func(source string) time.Duration
+	// SourceRights are the write rights of a Source (allowed_attributes, allowed_entity_types,
+	// D132). Nil: no Source-level limit (the caller checks elsewhere).
+	SourceRights func(source string) Rights
 	// Catalog returns the entry of an attribute; ok false = not in the catalog. Nil: catalog not
 	// loaded yet, every observation is refused (503 catalog_not_ready, RFC 0001 3.5).
 	Catalog func(name string) (Attribute, bool)
@@ -65,6 +68,25 @@ type Env struct {
 	// RequiredExtensions the policy bundle needs and this server knows (D140: an unknown required one is unsupported_extension).
 	KnownExtensions    map[string]bool
 	RequiredExtensions []string
+}
+
+// Rights is what a Source may write through /context/v1 (source.v1 allowed_attributes and
+// allowed_entity_types).
+type Rights struct {
+	// Attributes are catalog names or namespaces ending in .* (risk.*); empty = none.
+	Attributes []string
+	// EntityTypes the Source may write about; empty = any the catalog allows.
+	EntityTypes []string
+}
+
+// AllowsAttribute reports whether name is one of the Source's attributes or in one of its namespaces.
+func (r Rights) AllowsAttribute(name string) bool {
+	for _, a := range r.Attributes {
+		if a == name || (strings.HasSuffix(a, ".*") && strings.HasPrefix(name, strings.TrimSuffix(a, "*"))) {
+			return true
+		}
+	}
+	return false
 }
 
 // FieldError is one problem.v1 errors[] item.
@@ -163,6 +185,15 @@ func ValidateObservation(body []byte, env Env) (*Valid, *Problem) {
 	}
 	if len(attr.AllowedSources) > 0 && !contains(attr.AllowedSources, o.SourceID) {
 		return nil, reject(403, "forbidden", "/source_id", "source_not_authorized", "the source may not write "+o.Attribute)
+	}
+	if env.SourceRights != nil {
+		r := env.SourceRights(o.SourceID)
+		if !r.AllowsAttribute(o.Attribute) {
+			return nil, reject(403, "forbidden", "/attribute", "source_not_authorized", "the source's allowed_attributes do not include "+o.Attribute)
+		}
+		if len(r.EntityTypes) > 0 && !contains(r.EntityTypes, o.Entity.Type) {
+			return nil, semantic("/entity/type", "entity_type_not_allowed", "the source may not write about "+o.Entity.Type+" entities")
+		}
 	}
 	if attr.Calculated && (o.Provenance.ModelVersion == "" || len(o.Provenance.EvidenceRefs) == 0) {
 		return nil, envelope("/provenance", "a calculated attribute needs model_version and evidence_refs")

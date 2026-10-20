@@ -115,3 +115,34 @@ func TestValidateLimits(t *testing.T) {
 		t.Fatalf("reserved source name accepted: %v", p)
 	}
 }
+
+// D132: a Source writes only its allowed_attributes (namespaces with .*) about its allowed entity types.
+func TestValidateSourceRights(t *testing.T) {
+	now := time.Date(2026, 10, 20, 3, 0, 0, 0, time.UTC)
+	_, bodies := loadObservations(t, now)
+	body := bodies["valid risk score"]
+	for _, c := range []struct {
+		name   string
+		rights Rights
+		status int
+		code   string
+	}{
+		{"namespace", Rights{Attributes: []string{"risk.*"}}, 0, ""},
+		{"exact name, user allowed", Rights{Attributes: []string{"device.posture", "risk.score"}, EntityTypes: []string{"user"}}, 0, ""},
+		{"no allowed_attributes = none", Rights{}, 403, "source_not_authorized"},
+		{"other namespace", Rights{Attributes: []string{"device.*"}}, 403, "source_not_authorized"},
+		{"prefix is not a namespace", Rights{Attributes: []string{"risk"}}, 403, "source_not_authorized"},
+		{"entity type not allowed", Rights{Attributes: []string{"risk.*"}, EntityTypes: []string{"device"}}, 422, "entity_type_not_allowed"},
+	} {
+		env := vectorEnv(now)
+		r := c.rights
+		env.SourceRights = func(string) Rights { return r }
+		_, p := ValidateObservation(body, env)
+		switch {
+		case c.status == 0 && p != nil:
+			t.Errorf("%s: refused %v", c.name, p)
+		case c.status != 0 && (p == nil || p.Status != c.status || p.Errors[0].Code != c.code):
+			t.Errorf("%s: want %d %s, got %v", c.name, c.status, c.code, p)
+		}
+	}
+}
