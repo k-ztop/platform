@@ -78,6 +78,8 @@ func run(args []string, stdout io.Writer) int {
 	bundleKeys := fs.String("bundle-keys", env("BUNDLE_KEYS", ""), "PEM public keys trusted for bundle signatures")
 	allowStub := fs.Bool("bundle-allow-stub", env("BUNDLE_ALLOW_STUB", "") == "true", "development only: accept the management server's stub-hs256 signature")
 	pipURL := fs.String("pip-url", env("PIP_URL", ""), "ztop-pip base URL (F2)")
+	actionCallers := fs.String("action-callers", env("ACTION_CALLERS", ""), "comma-separated certificate names that may ask POST /context/v1/action-decisions (the management server); empty = any K-ZTOP component, never a PEP")
+	maxLease := fs.Duration("action-max-lease", envDur("ACTION_MAX_LEASE", 24*time.Hour), "longest block or restriction approved without an operator (RFC 0001 3.8)")
 	contextAPI := fs.Bool("pip-context-api", env("PIP_CONTEXT_API", "") == "true", "read attributes with the PCH policy context query (/context/v1/query, RFC 0001) instead of F2: quality and validity are kept")
 	staleMissing := fs.Bool("stale-as-missing", env("STALE_AS_MISSING", "true") != "false", "F2 values marked stale count as missing (STALE), not as current (D140)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
@@ -115,6 +117,12 @@ func run(args []string, stdout io.Writer) int {
 	}
 	cfg := server.Config{Tenant: *tenant, PublicBase: *base, Instance: *instance, Insecure: *insecure,
 		Signer: signer, Peps: server.NewPepRegistry(), Log: log}
+	cfg.ActionPolicy = server.ActionPolicy{MaxLease: *maxLease}
+	for _, c := range strings.Split(*actionCallers, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			cfg.ActionCallers = append(cfg.ActionCallers, c)
+		}
+	}
 	// F2/F3 with this PDP's client certificate.
 	pipHTTP, err := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 2*time.Second)
 	if err != nil {

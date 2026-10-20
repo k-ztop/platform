@@ -61,6 +61,11 @@ type Config struct {
 	Log     *slog.Logger
 	// PIPTimeout bounds the F2 call inside a decision.
 	PIPTimeout time.Duration
+	// ActionCallers are the component certificate names that may ask for action decisions
+	// (the management server's client certificate); empty = any K-ZTOP component, never a PEP.
+	ActionCallers []string
+	// ActionPolicy is the response policy for action requests.
+	ActionPolicy ActionPolicy
 }
 
 // Server is the HTTP handler.
@@ -101,6 +106,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /.well-known/authzen-configuration", s.metadata)
 	s.mux.HandleFunc("GET /.well-known/jwks.json", s.jwks)
 	s.mux.HandleFunc("POST /access/v1/token-revocations", s.revokeTokens)
+	s.mux.HandleFunc("POST /context/v1/action-decisions", s.actionDecisions)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return s
 }
