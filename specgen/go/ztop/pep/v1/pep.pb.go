@@ -169,6 +169,7 @@ const (
 	CommandType_COMMAND_TYPE_QUARANTINE_DEVICE CommandType = 3
 	CommandType_COMMAND_TYPE_RESTRICT          CommandType = 4
 	CommandType_COMMAND_TYPE_REEVALUATE        CommandType = 5
+	CommandType_COMMAND_TYPE_RELEASE_CONTROL   CommandType = 6
 )
 
 // Enum value maps for CommandType.
@@ -180,6 +181,7 @@ var (
 		3: "COMMAND_TYPE_QUARANTINE_DEVICE",
 		4: "COMMAND_TYPE_RESTRICT",
 		5: "COMMAND_TYPE_REEVALUATE",
+		6: "COMMAND_TYPE_RELEASE_CONTROL",
 	}
 	CommandType_value = map[string]int32{
 		"COMMAND_TYPE_UNSPECIFIED":       0,
@@ -188,6 +190,7 @@ var (
 		"COMMAND_TYPE_QUARANTINE_DEVICE": 3,
 		"COMMAND_TYPE_RESTRICT":          4,
 		"COMMAND_TYPE_REEVALUATE":        5,
+		"COMMAND_TYPE_RELEASE_CONTROL":   6,
 	}
 )
 
@@ -216,6 +219,59 @@ func (x CommandType) Number() protoreflect.EnumNumber {
 // Deprecated: Use CommandType.Descriptor instead.
 func (CommandType) EnumDescriptor() ([]byte, []int) {
 	return file_ztop_pep_v1_pep_proto_rawDescGZIP(), []int{2}
+}
+
+// EffectKind mirrors data-model ActionEffectKind.
+type EffectKind int32
+
+const (
+	EffectKind_EFFECT_KIND_UNSPECIFIED EffectKind = 0
+	EffectKind_EFFECT_KIND_ONCE        EffectKind = 1
+	EffectKind_EFFECT_KIND_LEASE       EffectKind = 2
+	EffectKind_EFFECT_KIND_RELEASE     EffectKind = 3
+)
+
+// Enum value maps for EffectKind.
+var (
+	EffectKind_name = map[int32]string{
+		0: "EFFECT_KIND_UNSPECIFIED",
+		1: "EFFECT_KIND_ONCE",
+		2: "EFFECT_KIND_LEASE",
+		3: "EFFECT_KIND_RELEASE",
+	}
+	EffectKind_value = map[string]int32{
+		"EFFECT_KIND_UNSPECIFIED": 0,
+		"EFFECT_KIND_ONCE":        1,
+		"EFFECT_KIND_LEASE":       2,
+		"EFFECT_KIND_RELEASE":     3,
+	}
+)
+
+func (x EffectKind) Enum() *EffectKind {
+	p := new(EffectKind)
+	*p = x
+	return p
+}
+
+func (x EffectKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EffectKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_ztop_pep_v1_pep_proto_enumTypes[3].Descriptor()
+}
+
+func (EffectKind) Type() protoreflect.EnumType {
+	return &file_ztop_pep_v1_pep_proto_enumTypes[3]
+}
+
+func (x EffectKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EffectKind.Descriptor instead.
+func (EffectKind) EnumDescriptor() ([]byte, []int) {
+	return file_ztop_pep_v1_pep_proto_rawDescGZIP(), []int{3}
 }
 
 // AckResult is the outcome of a command or bundle.
@@ -258,11 +314,11 @@ func (x AckResult) String() string {
 }
 
 func (AckResult) Descriptor() protoreflect.EnumDescriptor {
-	return file_ztop_pep_v1_pep_proto_enumTypes[3].Descriptor()
+	return file_ztop_pep_v1_pep_proto_enumTypes[4].Descriptor()
 }
 
 func (AckResult) Type() protoreflect.EnumType {
-	return &file_ztop_pep_v1_pep_proto_enumTypes[3]
+	return &file_ztop_pep_v1_pep_proto_enumTypes[4]
 }
 
 func (x AckResult) Number() protoreflect.EnumNumber {
@@ -271,7 +327,69 @@ func (x AckResult) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AckResult.Descriptor instead.
 func (AckResult) EnumDescriptor() ([]byte, []int) {
-	return file_ztop_pep_v1_pep_proto_rawDescGZIP(), []int{3}
+	return file_ztop_pep_v1_pep_proto_rawDescGZIP(), []int{4}
+}
+
+// AckErrorCode mirrors pep_ack AckErrorCode.
+type AckErrorCode int32
+
+const (
+	AckErrorCode_ACK_ERROR_CODE_UNSPECIFIED            AckErrorCode = 0
+	AckErrorCode_ACK_ERROR_CODE_UNSUPPORTED_CAPABILITY AckErrorCode = 1
+	AckErrorCode_ACK_ERROR_CODE_UNKNOWN_SESSION        AckErrorCode = 2
+	AckErrorCode_ACK_ERROR_CODE_TARGET_TYPE_INVALID    AckErrorCode = 3
+	AckErrorCode_ACK_ERROR_CODE_NAS_REFUSED            AckErrorCode = 4
+	AckErrorCode_ACK_ERROR_CODE_NAS_TIMEOUT            AckErrorCode = 5
+	AckErrorCode_ACK_ERROR_CODE_APP_UNREACHABLE        AckErrorCode = 6
+)
+
+// Enum value maps for AckErrorCode.
+var (
+	AckErrorCode_name = map[int32]string{
+		0: "ACK_ERROR_CODE_UNSPECIFIED",
+		1: "ACK_ERROR_CODE_UNSUPPORTED_CAPABILITY",
+		2: "ACK_ERROR_CODE_UNKNOWN_SESSION",
+		3: "ACK_ERROR_CODE_TARGET_TYPE_INVALID",
+		4: "ACK_ERROR_CODE_NAS_REFUSED",
+		5: "ACK_ERROR_CODE_NAS_TIMEOUT",
+		6: "ACK_ERROR_CODE_APP_UNREACHABLE",
+	}
+	AckErrorCode_value = map[string]int32{
+		"ACK_ERROR_CODE_UNSPECIFIED":            0,
+		"ACK_ERROR_CODE_UNSUPPORTED_CAPABILITY": 1,
+		"ACK_ERROR_CODE_UNKNOWN_SESSION":        2,
+		"ACK_ERROR_CODE_TARGET_TYPE_INVALID":    3,
+		"ACK_ERROR_CODE_NAS_REFUSED":            4,
+		"ACK_ERROR_CODE_NAS_TIMEOUT":            5,
+		"ACK_ERROR_CODE_APP_UNREACHABLE":        6,
+	}
+)
+
+func (x AckErrorCode) Enum() *AckErrorCode {
+	p := new(AckErrorCode)
+	*p = x
+	return p
+}
+
+func (x AckErrorCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AckErrorCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_ztop_pep_v1_pep_proto_enumTypes[5].Descriptor()
+}
+
+func (AckErrorCode) Type() protoreflect.EnumType {
+	return &file_ztop_pep_v1_pep_proto_enumTypes[5]
+}
+
+func (x AckErrorCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AckErrorCode.Descriptor instead.
+func (AckErrorCode) EnumDescriptor() ([]byte, []int) {
+	return file_ztop_pep_v1_pep_proto_rawDescGZIP(), []int{5}
 }
 
 // ConnectRequest is a message from the PEP.
@@ -1056,16 +1174,26 @@ func (x *EntityRef) GetId() string {
 // Command is an enforcement command: idempotent by command_id, ordered by
 // command_seq per PEP, not run after expires_at.
 type Command struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
-	CommandSeq    int64                  `protobuf:"varint,2,opt,name=command_seq,json=commandSeq,proto3" json:"command_seq,omitempty"`
-	Type          CommandType            `protobuf:"varint,3,opt,name=type,proto3,enum=ztop.pep.v1.CommandType" json:"type,omitempty"`
-	Target        *EntityRef             `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
-	IssuedAt      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	Params        *structpb.Struct       `protobuf:"bytes,7,opt,name=params,proto3" json:"params,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CommandId  string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	CommandSeq int64                  `protobuf:"varint,2,opt,name=command_seq,json=commandSeq,proto3" json:"command_seq,omitempty"`
+	Type       CommandType            `protobuf:"varint,3,opt,name=type,proto3,enum=ztop.pep.v1.CommandType" json:"type,omitempty"`
+	Target     *EntityRef             `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	IssuedAt   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`
+	ExpiresAt  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	Params     *structpb.Struct       `protobuf:"bytes,7,opt,name=params,proto3" json:"params,omitempty"`
+	// Optional fields of the policy context profile. Older PEPs ignore them.
+	ActionRequestId string `protobuf:"bytes,8,opt,name=action_request_id,json=actionRequestId,proto3" json:"action_request_id,omitempty"`
+	DecisionId      string `protobuf:"bytes,9,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`
+	PolicyRevision  string `protobuf:"bytes,10,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
+	// Absent: command_id is the control_id.
+	ControlId            string                 `protobuf:"bytes,11,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	ControlRevision      int64                  `protobuf:"varint,12,opt,name=control_revision,json=controlRevision,proto3" json:"control_revision,omitempty"`
+	EffectKind           EffectKind             `protobuf:"varint,13,opt,name=effect_kind,json=effectKind,proto3,enum=ztop.pep.v1.EffectKind" json:"effect_kind,omitempty"`
+	EffectExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=effect_expires_at,json=effectExpiresAt,proto3" json:"effect_expires_at,omitempty"`
+	RequiredCapabilities []string               `protobuf:"bytes,15,rep,name=required_capabilities,json=requiredCapabilities,proto3" json:"required_capabilities,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Command) Reset() {
@@ -1147,6 +1275,62 @@ func (x *Command) GetParams() *structpb.Struct {
 	return nil
 }
 
+func (x *Command) GetActionRequestId() string {
+	if x != nil {
+		return x.ActionRequestId
+	}
+	return ""
+}
+
+func (x *Command) GetDecisionId() string {
+	if x != nil {
+		return x.DecisionId
+	}
+	return ""
+}
+
+func (x *Command) GetPolicyRevision() string {
+	if x != nil {
+		return x.PolicyRevision
+	}
+	return ""
+}
+
+func (x *Command) GetControlId() string {
+	if x != nil {
+		return x.ControlId
+	}
+	return ""
+}
+
+func (x *Command) GetControlRevision() int64 {
+	if x != nil {
+		return x.ControlRevision
+	}
+	return 0
+}
+
+func (x *Command) GetEffectKind() EffectKind {
+	if x != nil {
+		return x.EffectKind
+	}
+	return EffectKind_EFFECT_KIND_UNSPECIFIED
+}
+
+func (x *Command) GetEffectExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EffectExpiresAt
+	}
+	return nil
+}
+
+func (x *Command) GetRequiredCapabilities() []string {
+	if x != nil {
+		return x.RequiredCapabilities
+	}
+	return nil
+}
+
 // RevocationUpdate carries decision token revocations (jti) by generation.
 type RevocationUpdate struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -1217,8 +1401,12 @@ type Ack struct {
 	Result         AckResult              `protobuf:"varint,3,opt,name=result,proto3,enum=ztop.pep.v1.AckResult" json:"result,omitempty"`
 	Detail         string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	AckedAt        *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=acked_at,json=ackedAt,proto3" json:"acked_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional.
+	PepId           string       `protobuf:"bytes,6,opt,name=pep_id,json=pepId,proto3" json:"pep_id,omitempty"`
+	AppliedRevision int64        `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
+	ErrorCode       AckErrorCode `protobuf:"varint,8,opt,name=error_code,json=errorCode,proto3,enum=ztop.pep.v1.AckErrorCode" json:"error_code,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Ack) Reset() {
@@ -1286,6 +1474,27 @@ func (x *Ack) GetAckedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Ack) GetPepId() string {
+	if x != nil {
+		return x.PepId
+	}
+	return ""
+}
+
+func (x *Ack) GetAppliedRevision() int64 {
+	if x != nil {
+		return x.AppliedRevision
+	}
+	return 0
+}
+
+func (x *Ack) GetErrorCode() AckErrorCode {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return AckErrorCode_ACK_ERROR_CODE_UNSPECIFIED
+}
+
 var File_ztop_pep_v1_pep_proto protoreflect.FileDescriptor
 
 const file_ztop_pep_v1_pep_proto_rawDesc = "" +
@@ -1342,7 +1551,7 @@ const file_ztop_pep_v1_pep_proto_rawDesc = "" +
 	"\x06bundle\x18\x01 \x01(\v2\x16.ztop.pep.v1.BundleRefR\x06bundle\"/\n" +
 	"\tEntityRef\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\xcc\x02\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xc3\x05\n" +
 	"\aCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1f\n" +
@@ -1353,18 +1562,34 @@ const file_ztop_pep_v1_pep_proto_rawDesc = "" +
 	"\tissued_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bissuedAt\x129\n" +
 	"\n" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12/\n" +
-	"\x06params\x18\a \x01(\v2\x17.google.protobuf.StructR\x06params\"S\n" +
+	"\x06params\x18\a \x01(\v2\x17.google.protobuf.StructR\x06params\x12*\n" +
+	"\x11action_request_id\x18\b \x01(\tR\x0factionRequestId\x12\x1f\n" +
+	"\vdecision_id\x18\t \x01(\tR\n" +
+	"decisionId\x12'\n" +
+	"\x0fpolicy_revision\x18\n" +
+	" \x01(\tR\x0epolicyRevision\x12\x1d\n" +
+	"\n" +
+	"control_id\x18\v \x01(\tR\tcontrolId\x12)\n" +
+	"\x10control_revision\x18\f \x01(\x03R\x0fcontrolRevision\x128\n" +
+	"\veffect_kind\x18\r \x01(\x0e2\x17.ztop.pep.v1.EffectKindR\n" +
+	"effectKind\x12F\n" +
+	"\x11effect_expires_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x0feffectExpiresAt\x123\n" +
+	"\x15required_capabilities\x18\x0f \x03(\tR\x14requiredCapabilities\"S\n" +
 	"\x10RevocationUpdate\x12\x17\n" +
 	"\arev_gen\x18\x01 \x01(\x03R\x06revGen\x12\x12\n" +
 	"\x04full\x18\x02 \x01(\bR\x04full\x12\x12\n" +
-	"\x04jtis\x18\x03 \x03(\tR\x04jtis\"\xcc\x01\n" +
+	"\x04jtis\x18\x03 \x03(\tR\x04jtis\"\xc8\x02\n" +
 	"\x03Ack\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12'\n" +
 	"\x0fbundle_revision\x18\x02 \x01(\tR\x0ebundleRevision\x12.\n" +
 	"\x06result\x18\x03 \x01(\x0e2\x16.ztop.pep.v1.AckResultR\x06result\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x125\n" +
-	"\backed_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aackedAt*\x98\x01\n" +
+	"\backed_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aackedAt\x12\x15\n" +
+	"\x06pep_id\x18\x06 \x01(\tR\x05pepId\x12)\n" +
+	"\x10applied_revision\x18\a \x01(\x03R\x0fappliedRevision\x128\n" +
+	"\n" +
+	"error_code\x18\b \x01(\x0e2\x19.ztop.pep.v1.AckErrorCodeR\terrorCode*\x98\x01\n" +
 	"\aPepType\x12\x18\n" +
 	"\x14PEP_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10PEP_TYPE_GATEWAY\x10\x01\x12\x10\n" +
@@ -1377,20 +1602,35 @@ const file_ztop_pep_v1_pep_proto_rawDesc = "" +
 	"\x19FAILSAFE_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12FAILSAFE_MODE_DENY\x10\x01\x12\x17\n" +
 	"\x13FAILSAFE_MODE_ALLOW\x10\x02\x12\x17\n" +
-	"\x13FAILSAFE_MODE_CACHE\x10\x03*\xc8\x01\n" +
+	"\x13FAILSAFE_MODE_CACHE\x10\x03*\xea\x01\n" +
 	"\vCommandType\x12\x1c\n" +
 	"\x18COMMAND_TYPE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bCOMMAND_TYPE_REVOKE_SESSION\x10\x01\x12\x1e\n" +
 	"\x1aCOMMAND_TYPE_BLOCK_SUBJECT\x10\x02\x12\"\n" +
 	"\x1eCOMMAND_TYPE_QUARANTINE_DEVICE\x10\x03\x12\x19\n" +
 	"\x15COMMAND_TYPE_RESTRICT\x10\x04\x12\x1b\n" +
-	"\x17COMMAND_TYPE_REEVALUATE\x10\x05*\x88\x01\n" +
+	"\x17COMMAND_TYPE_REEVALUATE\x10\x05\x12 \n" +
+	"\x1cCOMMAND_TYPE_RELEASE_CONTROL\x10\x06*o\n" +
+	"\n" +
+	"EffectKind\x12\x1b\n" +
+	"\x17EFFECT_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10EFFECT_KIND_ONCE\x10\x01\x12\x15\n" +
+	"\x11EFFECT_KIND_LEASE\x10\x02\x12\x17\n" +
+	"\x13EFFECT_KIND_RELEASE\x10\x03*\x88\x01\n" +
 	"\tAckResult\x12\x1a\n" +
 	"\x16ACK_RESULT_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ACK_RESULT_APPLIED\x10\x01\x12\x15\n" +
 	"\x11ACK_RESULT_FAILED\x10\x02\x12\x16\n" +
 	"\x12ACK_RESULT_EXPIRED\x10\x03\x12\x18\n" +
-	"\x14ACK_RESULT_DUPLICATE\x10\x042V\n" +
+	"\x14ACK_RESULT_DUPLICATE\x10\x04*\x89\x02\n" +
+	"\fAckErrorCode\x12\x1e\n" +
+	"\x1aACK_ERROR_CODE_UNSPECIFIED\x10\x00\x12)\n" +
+	"%ACK_ERROR_CODE_UNSUPPORTED_CAPABILITY\x10\x01\x12\"\n" +
+	"\x1eACK_ERROR_CODE_UNKNOWN_SESSION\x10\x02\x12&\n" +
+	"\"ACK_ERROR_CODE_TARGET_TYPE_INVALID\x10\x03\x12\x1e\n" +
+	"\x1aACK_ERROR_CODE_NAS_REFUSED\x10\x04\x12\x1e\n" +
+	"\x1aACK_ERROR_CODE_NAS_TIMEOUT\x10\x05\x12\"\n" +
+	"\x1eACK_ERROR_CODE_APP_UNREACHABLE\x10\x062V\n" +
 	"\n" +
 	"PepService\x12H\n" +
 	"\aConnect\x12\x1b.ztop.pep.v1.ConnectRequest\x1a\x1c.ztop.pep.v1.ConnectResponse(\x010\x01BR\n" +
@@ -1408,61 +1648,66 @@ func file_ztop_pep_v1_pep_proto_rawDescGZIP() []byte {
 	return file_ztop_pep_v1_pep_proto_rawDescData
 }
 
-var file_ztop_pep_v1_pep_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_ztop_pep_v1_pep_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_ztop_pep_v1_pep_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_ztop_pep_v1_pep_proto_goTypes = []any{
 	(PepType)(0),                  // 0: ztop.pep.v1.PepType
 	(FailsafeMode)(0),             // 1: ztop.pep.v1.FailsafeMode
 	(CommandType)(0),              // 2: ztop.pep.v1.CommandType
-	(AckResult)(0),                // 3: ztop.pep.v1.AckResult
-	(*ConnectRequest)(nil),        // 4: ztop.pep.v1.ConnectRequest
-	(*ConnectResponse)(nil),       // 5: ztop.pep.v1.ConnectResponse
-	(*Hello)(nil),                 // 6: ztop.pep.v1.Hello
-	(*BundleRef)(nil),             // 7: ztop.pep.v1.BundleRef
-	(*PepConfig)(nil),             // 8: ztop.pep.v1.PepConfig
-	(*Welcome)(nil),               // 9: ztop.pep.v1.Welcome
-	(*Status)(nil),                // 10: ztop.pep.v1.Status
-	(*ConfigUpdate)(nil),          // 11: ztop.pep.v1.ConfigUpdate
-	(*BundleAvailable)(nil),       // 12: ztop.pep.v1.BundleAvailable
-	(*EntityRef)(nil),             // 13: ztop.pep.v1.EntityRef
-	(*Command)(nil),               // 14: ztop.pep.v1.Command
-	(*RevocationUpdate)(nil),      // 15: ztop.pep.v1.RevocationUpdate
-	(*Ack)(nil),                   // 16: ztop.pep.v1.Ack
-	(*structpb.Struct)(nil),       // 17: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
+	(EffectKind)(0),               // 3: ztop.pep.v1.EffectKind
+	(AckResult)(0),                // 4: ztop.pep.v1.AckResult
+	(AckErrorCode)(0),             // 5: ztop.pep.v1.AckErrorCode
+	(*ConnectRequest)(nil),        // 6: ztop.pep.v1.ConnectRequest
+	(*ConnectResponse)(nil),       // 7: ztop.pep.v1.ConnectResponse
+	(*Hello)(nil),                 // 8: ztop.pep.v1.Hello
+	(*BundleRef)(nil),             // 9: ztop.pep.v1.BundleRef
+	(*PepConfig)(nil),             // 10: ztop.pep.v1.PepConfig
+	(*Welcome)(nil),               // 11: ztop.pep.v1.Welcome
+	(*Status)(nil),                // 12: ztop.pep.v1.Status
+	(*ConfigUpdate)(nil),          // 13: ztop.pep.v1.ConfigUpdate
+	(*BundleAvailable)(nil),       // 14: ztop.pep.v1.BundleAvailable
+	(*EntityRef)(nil),             // 15: ztop.pep.v1.EntityRef
+	(*Command)(nil),               // 16: ztop.pep.v1.Command
+	(*RevocationUpdate)(nil),      // 17: ztop.pep.v1.RevocationUpdate
+	(*Ack)(nil),                   // 18: ztop.pep.v1.Ack
+	(*structpb.Struct)(nil),       // 19: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
 }
 var file_ztop_pep_v1_pep_proto_depIdxs = []int32{
-	6,  // 0: ztop.pep.v1.ConnectRequest.hello:type_name -> ztop.pep.v1.Hello
-	10, // 1: ztop.pep.v1.ConnectRequest.status:type_name -> ztop.pep.v1.Status
-	16, // 2: ztop.pep.v1.ConnectRequest.ack:type_name -> ztop.pep.v1.Ack
-	9,  // 3: ztop.pep.v1.ConnectResponse.welcome:type_name -> ztop.pep.v1.Welcome
-	11, // 4: ztop.pep.v1.ConnectResponse.config_update:type_name -> ztop.pep.v1.ConfigUpdate
-	12, // 5: ztop.pep.v1.ConnectResponse.bundle_available:type_name -> ztop.pep.v1.BundleAvailable
-	14, // 6: ztop.pep.v1.ConnectResponse.command:type_name -> ztop.pep.v1.Command
-	15, // 7: ztop.pep.v1.ConnectResponse.revocation_update:type_name -> ztop.pep.v1.RevocationUpdate
+	8,  // 0: ztop.pep.v1.ConnectRequest.hello:type_name -> ztop.pep.v1.Hello
+	12, // 1: ztop.pep.v1.ConnectRequest.status:type_name -> ztop.pep.v1.Status
+	18, // 2: ztop.pep.v1.ConnectRequest.ack:type_name -> ztop.pep.v1.Ack
+	11, // 3: ztop.pep.v1.ConnectResponse.welcome:type_name -> ztop.pep.v1.Welcome
+	13, // 4: ztop.pep.v1.ConnectResponse.config_update:type_name -> ztop.pep.v1.ConfigUpdate
+	14, // 5: ztop.pep.v1.ConnectResponse.bundle_available:type_name -> ztop.pep.v1.BundleAvailable
+	16, // 6: ztop.pep.v1.ConnectResponse.command:type_name -> ztop.pep.v1.Command
+	17, // 7: ztop.pep.v1.ConnectResponse.revocation_update:type_name -> ztop.pep.v1.RevocationUpdate
 	0,  // 8: ztop.pep.v1.Hello.pep_type:type_name -> ztop.pep.v1.PepType
 	1,  // 9: ztop.pep.v1.PepConfig.failsafe:type_name -> ztop.pep.v1.FailsafeMode
-	7,  // 10: ztop.pep.v1.PepConfig.bundle:type_name -> ztop.pep.v1.BundleRef
-	17, // 11: ztop.pep.v1.PepConfig.settings:type_name -> google.protobuf.Struct
-	8,  // 12: ztop.pep.v1.Welcome.config:type_name -> ztop.pep.v1.PepConfig
-	18, // 13: ztop.pep.v1.Status.sent_at:type_name -> google.protobuf.Timestamp
-	18, // 14: ztop.pep.v1.Status.spool_oldest_at:type_name -> google.protobuf.Timestamp
-	8,  // 15: ztop.pep.v1.ConfigUpdate.config:type_name -> ztop.pep.v1.PepConfig
-	7,  // 16: ztop.pep.v1.BundleAvailable.bundle:type_name -> ztop.pep.v1.BundleRef
+	9,  // 10: ztop.pep.v1.PepConfig.bundle:type_name -> ztop.pep.v1.BundleRef
+	19, // 11: ztop.pep.v1.PepConfig.settings:type_name -> google.protobuf.Struct
+	10, // 12: ztop.pep.v1.Welcome.config:type_name -> ztop.pep.v1.PepConfig
+	20, // 13: ztop.pep.v1.Status.sent_at:type_name -> google.protobuf.Timestamp
+	20, // 14: ztop.pep.v1.Status.spool_oldest_at:type_name -> google.protobuf.Timestamp
+	10, // 15: ztop.pep.v1.ConfigUpdate.config:type_name -> ztop.pep.v1.PepConfig
+	9,  // 16: ztop.pep.v1.BundleAvailable.bundle:type_name -> ztop.pep.v1.BundleRef
 	2,  // 17: ztop.pep.v1.Command.type:type_name -> ztop.pep.v1.CommandType
-	13, // 18: ztop.pep.v1.Command.target:type_name -> ztop.pep.v1.EntityRef
-	18, // 19: ztop.pep.v1.Command.issued_at:type_name -> google.protobuf.Timestamp
-	18, // 20: ztop.pep.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
-	17, // 21: ztop.pep.v1.Command.params:type_name -> google.protobuf.Struct
-	3,  // 22: ztop.pep.v1.Ack.result:type_name -> ztop.pep.v1.AckResult
-	18, // 23: ztop.pep.v1.Ack.acked_at:type_name -> google.protobuf.Timestamp
-	4,  // 24: ztop.pep.v1.PepService.Connect:input_type -> ztop.pep.v1.ConnectRequest
-	5,  // 25: ztop.pep.v1.PepService.Connect:output_type -> ztop.pep.v1.ConnectResponse
-	25, // [25:26] is the sub-list for method output_type
-	24, // [24:25] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	15, // 18: ztop.pep.v1.Command.target:type_name -> ztop.pep.v1.EntityRef
+	20, // 19: ztop.pep.v1.Command.issued_at:type_name -> google.protobuf.Timestamp
+	20, // 20: ztop.pep.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 21: ztop.pep.v1.Command.params:type_name -> google.protobuf.Struct
+	3,  // 22: ztop.pep.v1.Command.effect_kind:type_name -> ztop.pep.v1.EffectKind
+	20, // 23: ztop.pep.v1.Command.effect_expires_at:type_name -> google.protobuf.Timestamp
+	4,  // 24: ztop.pep.v1.Ack.result:type_name -> ztop.pep.v1.AckResult
+	20, // 25: ztop.pep.v1.Ack.acked_at:type_name -> google.protobuf.Timestamp
+	5,  // 26: ztop.pep.v1.Ack.error_code:type_name -> ztop.pep.v1.AckErrorCode
+	6,  // 27: ztop.pep.v1.PepService.Connect:input_type -> ztop.pep.v1.ConnectRequest
+	7,  // 28: ztop.pep.v1.PepService.Connect:output_type -> ztop.pep.v1.ConnectResponse
+	28, // [28:29] is the sub-list for method output_type
+	27, // [27:28] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_ztop_pep_v1_pep_proto_init() }
@@ -1487,7 +1732,7 @@ func file_ztop_pep_v1_pep_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ztop_pep_v1_pep_proto_rawDesc), len(file_ztop_pep_v1_pep_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      6,
 			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
