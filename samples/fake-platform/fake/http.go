@@ -44,6 +44,7 @@ func (p *Platform) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /fake/reset", func(w http.ResponseWriter, _ *http.Request) { p.Reset(); w.WriteHeader(204) })
 	mux.HandleFunc("GET /fake/events", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, p.Events()) })
+	p.F5.routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	return mux
 }

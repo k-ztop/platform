@@ -21,6 +21,13 @@
 //	blocked user    deny DENY_BLOCKED          (incident risky_ip, like playbook PB-1)
 //	bad device      deny DENY_DEVICE on S and C (incident av_off, like RR-4)
 //	login failures  5 within 60 s forces step-up for S (incident login_failure, like PB-2)
+//
+// A resource registry (SetResources, -resources-file) plays the resources registered on the
+// management server: it gives the grade of a resource by id or properties.name, and the obligations
+// of an allow on it (for example record and clipboard_block for a server behind the PAM sample).
+//
+// After every SIEM incident the fake also sends F5 "reevaluate" for the user to the registered PEP
+// Agents (f5.go), so a real agent in front of it drops its cached allow at once.
 package fake
 
 import (
@@ -103,11 +110,50 @@ type Platform struct {
 	events []Event // everything the PIP intake accepted, for tests
 	seen   map[string]bool
 	now    func() time.Time
+	res    map[string]Resource
+	// F5 is the fake F5 Connect provider (f5.go).
+	F5 *F5
+}
+
+// Resource is one registered resource: id or name to match, its N2SF grade and, if set, the
+// obligations an allow carries instead of the grade defaults.
+type Resource struct {
+	ID          string       `json:"id,omitempty"`
+	Name        string       `json:"name,omitempty"`
+	Grade       string       `json:"n2sf_grade"`
+	Obligations []Obligation `json:"obligations,omitempty"`
+}
+
+// SetResources replaces the resource registry.
+func (p *Platform) SetResources(rs []Resource) {
+	m := map[string]Resource{}
+	for _, r := range rs {
+		if r.ID != "" {
+			m["id:"+r.ID] = r
+		}
+		if r.Name != "" {
+			m["name:"+r.Name] = r
+		}
+	}
+	p.mu.Lock()
+	p.res = m
+	p.mu.Unlock()
+}
+
+func (p *Platform) resource(e Entity) (Resource, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if r, ok := p.res["id:"+e.ID]; ok {
+		return r, true
+	}
+	n, _ := e.Properties["name"].(string)
+	r, ok := p.res["name:"+n]
+	return r, ok && n != ""
 }
 
 // New makes an empty platform.
 func New() *Platform {
-	return &Platform{users: map[string]*user{}, seen: map[string]bool{}, now: time.Now}
+	return &Platform{users: map[string]*user{}, seen: map[string]bool{}, now: time.Now, F5: newF5()}
 }
 
 func (p *Platform) user(id string) *user {
@@ -126,6 +172,7 @@ func (p *Platform) Reset() {
 	p.users = map[string]*user{}
 	p.events = nil
 	p.seen = map[string]bool{}
+	p.F5.reset()
 }
 
 // Who reads the subject: the ID token (signature NOT checked - fake) or subject.id + properties.acr.
@@ -189,6 +236,16 @@ func loa(acr string) int {
 func (p *Platform) Decide(req Request) Decision {
 	sub, acr := Who(req.Subject)
 	g := Grade(req.Resource)
+	reg, registered := p.resource(req.Resource)
+	if registered {
+		g = strings.ToUpper(reg.Grade)
+	}
+	obl := func(def []Obligation) []Obligation {
+		if registered && reg.Obligations != nil {
+			return reg.Obligations
+		}
+		return def
+	}
 	p.mu.Lock()
 	u := *p.user(sub)
 	p.mu.Unlock()
@@ -202,15 +259,15 @@ func (p *Platform) Decide(req Request) Decision {
 	case u.blocked:
 		return deny("DENY_BLOCKED")
 	case g == "O":
-		return decision(true, "permit", []string{"ALLOW_POLICY"}, nil, 5)
+		return decision(true, "permit", []string{"ALLOW_POLICY"}, obl(nil), 5)
 	case u.badDevice:
 		return deny("DENY_DEVICE")
 	case g == "S" && u.stepUp && loa(acr) < 3, g == "C" && loa(acr) < 3:
 		return stepUp()
 	case g == "S":
-		return decision(true, "permit_conditional", []string{"ALLOW_POLICY"}, []Obligation{{Type: "mask", Params: map[string]any{"fields": []string{"resident_no", "phone"}}}}, 5)
+		return decision(true, "permit_conditional", []string{"ALLOW_POLICY"}, obl([]Obligation{{Type: "mask", Params: map[string]any{"fields": []string{"resident_no", "phone"}}}}), 5)
 	case g == "C":
-		return decision(true, "permit_conditional", []string{"ALLOW_POLICY"}, []Obligation{{Type: "watermark"}, {Type: "session_ttl", Params: map[string]any{"seconds": 1800}}}, 5)
+		return decision(true, "permit_conditional", []string{"ALLOW_POLICY"}, obl([]Obligation{{Type: "watermark"}, {Type: "session_ttl", Params: map[string]any{"seconds": 1800}}}), 5)
 	}
 	return deny("DENY_NO_POLICY")
 }

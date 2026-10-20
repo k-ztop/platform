@@ -134,6 +134,8 @@ func (p *Platform) Accept(e Event) error {
 	default:
 		return &ErrDropped{"unknown_incident"}
 	}
+	// like the response engine after a signal: the PEPs drop the user's cached decisions
+	p.F5.Send("reevaluate", Target{Type: "user", ID: id}, nil, "siem: "+inc)
 	return nil
 }
 

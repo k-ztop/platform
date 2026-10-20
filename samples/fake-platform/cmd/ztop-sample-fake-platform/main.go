@@ -10,10 +10,13 @@
 // TEST TOOL ONLY - it does not verify tokens. Listens on loopback by default.
 //
 //	ztop-sample-fake-platform -listen 127.0.0.1:8280 -grpc-listen 127.0.0.1:8281 -syslog-listen 127.0.0.1:6514
+//
+// A real ztop-pep-agent can sit in front of it: -pdp-url and -f5-url both point at -listen.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -43,6 +46,7 @@ func run(args []string) error {
 	syslogListen := fs.String("syslog-listen", "", "syslog TCP address, RFC 5425 framing (empty = off; TLS is the samples' job to show, the fake takes plain TCP)")
 	kafka := fs.String("kafka-brokers", "", "Kafka brokers to consume SIEM records from (comma separated, empty = off)")
 	topic := fs.String("kafka-topic", "ztop-siem", "Kafka topic")
+	resources := fs.String("resources-file", "", "resource registry JSON [{id|name, n2sf_grade, obligations}] (like the management server's resources)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -55,6 +59,17 @@ func run(args []string) error {
 		}
 	}
 	p := fake.New()
+	if *resources != "" {
+		b, err := os.ReadFile(*resources)
+		var rs []fake.Resource
+		if err == nil {
+			err = json.Unmarshal(b, &rs)
+		}
+		if err != nil {
+			return fmt.Errorf("resources file: %w", err)
+		}
+		p.SetResources(rs)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 4)
