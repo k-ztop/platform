@@ -52,6 +52,11 @@ type Command struct {
 	ExpiresAt  string         `json:"expires_at,omitempty"`
 	Params     map[string]any `json:"params,omitempty"`
 	Reason     string         `json:"reason,omitempty"`
+	// pep_command.v1 optional fields (spec 922da7d)
+	ControlID       string `json:"control_id,omitempty"`
+	ControlRevision int64  `json:"control_revision,omitempty"`
+	EffectKind      string `json:"effect_kind,omitempty"`
+	EffectExpiresAt string `json:"effect_expires_at,omitempty"`
 }
 
 // Target of a command: user, device or session.
@@ -66,6 +71,9 @@ type Ack struct {
 	Result    string `json:"result"`
 	Detail    string `json:"detail,omitempty"`
 	AckedAt   string `json:"acked_at"`
+	// PCH contract draft 3.10 (optional)
+	ErrorCode       string `json:"error_code,omitempty"`
+	AppliedRevision int64  `json:"applied_revision,omitempty"`
 }
 
 func newF5() *F5 {
@@ -74,6 +82,11 @@ func newF5() *F5 {
 
 // Send queues a command for every registered PEP and returns its id (empty when no PEP is registered).
 func (f *F5) Send(typ string, target Target, params map[string]any, reason string) string {
+	return f.SendCommand(Command{Type: typ, Target: target, Params: params, Reason: reason})
+}
+
+// SendCommand queues a command built by the caller (control_id, effect_kind...); id, sequence and times are filled in.
+func (f *F5) SendCommand(c Command) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.peps) == 0 {
@@ -83,8 +96,10 @@ func (f *F5) Send(typ string, target Target, params map[string]any, reason strin
 	// the fake (in memory) starts again after its own restart
 	now := time.Now().UTC()
 	f.seq = max(f.seq+1, now.UnixMicro())
-	c := Command{CommandID: uuidv7(), CommandSeq: f.seq, Type: typ, Target: target, IssuedAt: now.Format(time.RFC3339),
-		ExpiresAt: now.Add(5 * time.Minute).Format(time.RFC3339), Params: params, Reason: reason}
+	c.CommandID, c.CommandSeq, c.IssuedAt = uuidv7(), f.seq, now.Format(time.RFC3339)
+	if c.ExpiresAt == "" {
+		c.ExpiresAt = now.Add(5 * time.Minute).Format(time.RFC3339)
+	}
 	for _, id := range f.order {
 		f.peps[id].Commands = append(f.peps[id].Commands, c)
 	}
@@ -124,15 +139,20 @@ func (f *F5) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /fake/peps", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, f.PEPs()) })
 	mux.HandleFunc("POST /fake/commands", func(w http.ResponseWriter, r *http.Request) {
 		var c struct {
-			Type   string         `json:"type"`
-			Target Target         `json:"target"`
-			Params map[string]any `json:"params"`
+			Type            string         `json:"type"`
+			Target          Target         `json:"target"`
+			Params          map[string]any `json:"params"`
+			ControlID       string         `json:"control_id"`
+			ControlRevision int64          `json:"control_revision"`
+			EffectKind      string         `json:"effect_kind"`
+			EffectExpiresAt string         `json:"effect_expires_at"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&c); err != nil || c.Type == "" || c.Target.Type == "" || c.Target.ID == "" {
 			problem(w, 400, "invalid_request", `{"type": "reevaluate|revoke_session|block_subject|…", "target": {"type", "id"}}`)
 			return
 		}
-		id := f.Send(c.Type, c.Target, c.Params, "fake: manual")
+		id := f.SendCommand(Command{Type: c.Type, Target: c.Target, Params: c.Params, ControlID: c.ControlID,
+			ControlRevision: c.ControlRevision, EffectKind: c.EffectKind, EffectExpiresAt: c.EffectExpiresAt, Reason: "fake: manual"})
 		if id == "" {
 			problem(w, 409, "no_pep", "no PEP Agent is registered")
 			return

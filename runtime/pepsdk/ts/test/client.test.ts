@@ -104,3 +104,26 @@ test("enforcer and step-up", async () => {
   assert.equal(stepUp(deny)?.params?.acr_values, "loa3");
   assert.equal(cacheKey({ ...req("u-1"), context: { b: 1, a: 2 } }), cacheKey({ ...req("u-1"), context: { a: 2, b: 1 } }));
 });
+
+test("a permit decided while an invalidate came is asked again (PCH-T22)", async () => {
+  let c: Client;
+  let n = 0;
+  const s = await pdp((_path, _body, res) => {
+    if (++n === 1) {
+      c.invalidate("user", "u-1");
+      json(res, 200, { decision: true, context: { decision_id: "d-1", ttl: 300 } });
+      return;
+    }
+    json(res, 200, { decision: false, context: { decision_id: "d-2", reason_codes: ["DENY_RISK"] } });
+  });
+  try {
+    c = new Client({ pdp: s.url });
+    const d = await c.evaluate(req("u-1", "S"));
+    assert.equal(d.decision, false);
+    assert.equal(n, 2);
+    await c.evaluate(req("u-1", "S"));
+    assert.equal(n, 3, "nothing cached across the invalidate");
+  } finally {
+    s.close();
+  }
+});

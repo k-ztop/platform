@@ -105,6 +105,25 @@ public final class SdkTest {
         }
     }
 
+    // PCH-T22: a permit decided while an invalidate came is asked again and not cached
+    static void latePermit() throws Exception {
+        Client[] c = new Client[1];
+        AtomicInteger n = new AtomicInteger();
+        try (Fake f = new Fake((path, body) -> {
+            if (n.incrementAndGet() == 1) {
+                c[0].invalidate("user", "u-1");
+                return new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":300}}");
+            }
+            return new Answer(200, "{\"decision\":false,\"context\":{\"decision_id\":\"d-2\",\"reason_codes\":[\"DENY_RISK\"]}}");
+        })) {
+            c[0] = new Client(Client.Config.of(f.url(), null));
+            Decision d = c[0].evaluate(req("u-1", "S"));
+            check(!d.decision() && n.get() == 2, "late permit asked again: " + d + " after " + n.get());
+            c[0].evaluate(req("u-1", "S"));
+            check(n.get() == 3, "nothing cached across the invalidate");
+        }
+    }
+
     static void failsafe() throws Exception {
         try (Fake f = new Fake((p, b) -> new Answer(503, "{}"))) {
             Decision deny = new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
@@ -171,6 +190,7 @@ public final class SdkTest {
 
     public static void main(String[] args) throws Exception {
         cacheAndInvalidate();
+        latePermit();
         failsafe();
         clientError();
         batch();

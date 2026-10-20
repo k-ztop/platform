@@ -78,6 +78,10 @@ public final class Client {
     private volatile Failsafe failsafe;
     private volatile String lastRev = "";
     private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+    // invalidations per entity: a decision asked before an invalidation of its entities is not
+    // cached and a permit is asked again (PCH-T22, late permit)
+    private final Map<String, Long> gen = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong epoch = new java.util.concurrent.atomic.AtomicLong();
 
     public Client(Config cfg) {
         if (cfg.pdp() == null || cfg.pdp().isEmpty()) {
@@ -102,8 +106,20 @@ public final class Client {
             return hit;
         }
         try {
-            Decision d = parse(post("/access/v1/evaluation", Json.write(req, false)));
-            if (d != null) {
+            List<String> keys = entityKeys(req);
+            for (int attempt = 0;; attempt++) {
+                List<Long> snap = snapshot(keys);
+                Decision d = parse(post("/access/v1/evaluation", Json.write(req, false)));
+                if (d == null) {
+                    break;
+                }
+                if (!snap.equals(snapshot(keys))) {
+                    // an invalidate came while the PDP was deciding: not cached, a permit asked again
+                    if (d.decision() && attempt == 0) {
+                        continue;
+                    }
+                    return d;
+                }
                 remember(key, req, d);
                 return d;
             }
@@ -173,6 +189,11 @@ public final class Client {
      */
     public int invalidate(String entityType, String id) {
         String k = entityType + "/" + id;
+        if (gen.size() > 100000) { // bound memory: forget the counters, every older snapshot is stale
+            gen.clear();
+            epoch.incrementAndGet();
+        }
+        gen.merge(k, 1L, Long::sum);
         int n = 0;
         for (Iterator<Entry> it = cache.values().iterator(); it.hasNext();) {
             if (it.next().keys().contains(k)) {
@@ -185,6 +206,7 @@ public final class Client {
 
     /** Drops every cached decision (a new policy revision). */
     public void flush() {
+        epoch.incrementAndGet(); // decisions being asked now are not cached either
         cache.clear();
     }
 
@@ -271,6 +293,15 @@ public final class Client {
     }
 
     /** subject type/id, device/id, session/id of a request. */
+    private List<Long> snapshot(List<String> keys) {
+        List<Long> s = new ArrayList<>();
+        s.add(epoch.get());
+        for (String k : keys) {
+            s.add(k == null || k.isEmpty() ? 0L : gen.getOrDefault(k, 0L));
+        }
+        return s;
+    }
+
     private static List<String> entityKeys(Request r) {
         String sub = "";
         String dev = "";

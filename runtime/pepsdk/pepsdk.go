@@ -139,6 +139,10 @@ type Client struct {
 	mu      sync.Mutex
 	cache   map[string]entry
 	lastRev string
+	// gen counts invalidations per entity: a decision asked before an invalidation of its
+	// entities is not cached and a permit is asked again (PCH-T22, late permit)
+	gen   map[string]uint64
+	epoch uint64
 }
 
 type entry struct {
@@ -183,20 +187,49 @@ func (c *Client) Evaluate(ctx context.Context, req Request) (Decision, error) {
 		return d, nil
 	}
 	body, _ := json.Marshal(req)
-	out, err := c.post(ctx, "/access/v1/evaluation", body)
-	var ce *ClientError
-	switch {
-	case errors.As(err, &ce):
-		return Decision{}, err
-	case err == nil:
-		d, perr := parseDecision(out)
-		if perr == nil {
-			d.Source = "online"
-			c.remember(key, req, d)
-			return d, nil
+	keys := entityKeys(req)
+	for try := 0; ; try++ {
+		snap := c.snapshot(keys)
+		out, err := c.post(ctx, "/access/v1/evaluation", body)
+		var ce *ClientError
+		switch {
+		case errors.As(err, &ce):
+			return Decision{}, err
+		case err == nil:
+			d, perr := parseDecision(out)
+			if perr == nil {
+				d.Source = "online"
+				if c.snapshot(keys) != snap {
+					// an Invalidate came while the PDP was deciding: do not cache, and ask a
+					// permit once more - it may rest on the old context
+					if d.Decision && try == 0 {
+						continue
+					}
+					return d, nil
+				}
+				c.remember(key, req, d)
+				return d, nil
+			}
+		}
+		return c.failsafe(req), nil
+	}
+}
+
+type genSnap struct {
+	epoch uint64
+	g     [3]uint64
+}
+
+func (c *Client) snapshot(keys [3]string) genSnap {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := genSnap{epoch: c.epoch}
+	for i, k := range keys {
+		if k != "" {
+			s.g[i] = c.gen[k]
 		}
 	}
-	return c.failsafe(req), nil
+	return s
 }
 
 // Evaluations answers a batch (AuthZEN 1.0 7, execute_all) in one PDP call. Requests found in
@@ -356,6 +389,11 @@ func (c *Client) Invalidate(entityType, id string) int {
 	k := entityType + "/" + id
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.gen == nil || len(c.gen) > 100000 {
+		c.gen = map[string]uint64{}
+		c.epoch++
+	}
+	c.gen[k]++
 	n := 0
 	for ck, e := range c.cache {
 		if e.keys[0] == k || e.keys[1] == k || e.keys[2] == k {
@@ -370,6 +408,7 @@ func (c *Client) Invalidate(entityType, id string) int {
 func (c *Client) Flush() {
 	c.mu.Lock()
 	c.cache = map[string]entry{}
+	c.epoch++ // decisions being asked now are not cached either
 	c.mu.Unlock()
 }
 

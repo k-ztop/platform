@@ -110,6 +110,10 @@ export class Client {
   private readonly maxEntries: number;
   private cache = new Map<string, Entry>();
   private lastRev = "";
+  // invalidations per entity: a decision asked before an invalidation of its entities is not
+  // cached and a permit is asked again (PCH-T22, late permit)
+  private gen = new Map<string, number>();
+  private epoch = 0;
 
   constructor(cfg: Config) {
     if (!cfg.pdp) throw new Error("PDP URL is required");
@@ -132,8 +136,16 @@ export class Client {
     const hit = this.cached(key);
     if (hit) return hit;
     try {
-      const d = parseDecision(await this.post("/access/v1/evaluation", req));
-      if (d) {
+      const keys = entityKeys(req);
+      for (let attempt = 0; ; attempt++) {
+        const snap = this.snapshot(keys);
+        const d = parseDecision(await this.post("/access/v1/evaluation", req));
+        if (!d) break;
+        if (snap !== this.snapshot(keys)) {
+          // an invalidate came while the PDP was deciding: not cached, a permit asked again
+          if (d.decision && attempt === 0) continue;
+          return d;
+        }
         this.remember(key, req, d);
         return d;
       }
@@ -185,6 +197,11 @@ export class Client {
    */
   invalidate(entityType: string, id: string): number {
     const k = `${entityType}/${id}`;
+    if (this.gen.size > 100000) {
+      this.gen.clear();
+      this.epoch++;
+    }
+    this.gen.set(k, (this.gen.get(k) ?? 0) + 1);
     let n = 0;
     for (const [ck, e] of this.cache) {
       if (e.keys.includes(k)) {
@@ -197,6 +214,7 @@ export class Client {
 
   /** Drops every cached decision (a new policy revision). */
   flush(): void {
+    this.epoch++; // decisions being asked now are not cached either
     this.cache.clear();
   }
 
@@ -218,6 +236,10 @@ export class Client {
     if (res.status >= 400) throw new ClientError(res.status, text.trim());
     if (res.status !== 200) throw new Error(`PDP answered ${res.status}`);
     return JSON.parse(text);
+  }
+
+  private snapshot(keys: [string, string, string]): string {
+    return [this.epoch, ...keys.map((k) => (k ? (this.gen.get(k) ?? 0) : 0))].join(",");
   }
 
   private cached(key: string): Decision | undefined {
