@@ -1,0 +1,258 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-20
+// Purpose: Contract tests every context store must pass (memory always, PostgreSQL with ZTOP_CONTEXT_TEST_DSN).
+
+package contextstore
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/k-ztop/platform/runtime/internal/contextcontract"
+	"github.com/k-ztop/platform/runtime/internal/db"
+)
+
+var base = time.Date(2026, 10, 20, 3, 0, 0, 0, time.UTC)
+
+func env() contextcontract.Env {
+	return contextcontract.Env{
+		Now:           func() time.Time { return base.Add(10 * time.Second) },
+		Tenant:        "default",
+		SourceAllowed: func(string) bool { return true },
+		Catalog: func(name string) (contextcontract.Attribute, bool) {
+			return contextcontract.Attribute{Name: name, ValueSchema: "risk.v1", ValueType: "object", Dynamic: true, MaxTTL: time.Hour}, name == "risk.score"
+		},
+		DefaultAuthority: map[string]string{"user": "https://auth.example.org/realms/ztop"},
+	}
+}
+
+// obs builds and validates an observation; mut changes the JSON map first.
+func obs(t *testing.T, id string, score int, at time.Time, mut func(map[string]any)) *contextcontract.Valid {
+	t.Helper()
+	m := map[string]any{
+		"schema_version": "1.0", "event_id": id, "tenant_id": "default", "source_id": "siem-virtual",
+		"entity": map[string]any{"type": "user", "id": "u-1024"}, "attribute": "risk.score",
+		"value":       map[string]any{"score": score, "source": "siem-virtual", "ttl": 300, "model_version": "m1"},
+		"observed_at": at.Format(time.RFC3339), "expires_at": at.Add(5 * time.Minute).Format(time.RFC3339),
+		"quality": map[string]any{"status": "complete", "confidence": 0.9},
+		"provenance": map[string]any{"producer": "virtual-siem", "schema_ref": "kr.ztop.attribute.risk_score.1", "mapping_version": "1",
+			"model_version": "m1", "evidence_refs": []string{"incident-" + id}},
+	}
+	if mut != nil {
+		mut(m)
+	}
+	b, _ := json.Marshal(m)
+	v, p := contextcontract.ValidateObservation(b, env())
+	if p != nil {
+		t.Fatalf("%s: %v", id, p)
+	}
+	return v
+}
+
+func commit(v *contextcontract.Valid) Commit {
+	return Commit{Obs: v, EntityType: "user", EntityID: "u-1024", EventSource: "/ztop/default/pip/test"}
+}
+
+func runContract(t *testing.T, newStore func(t *testing.T) Store) {
+	ctx := context.Background()
+
+	t.Run("commit, change event, values", func(t *testing.T) {
+		s := newStore(t)
+		r, replayed, err := s.Commit(ctx, commit(obs(t, "e1", 50, base, nil)))
+		if err != nil || replayed || r.State != Committed || r.ContextRevision != 1 || r.Propagation != PropagationPending {
+			t.Fatalf("first commit: %+v %v %v", r, replayed, err)
+		}
+		vals, rev, err := s.Values(ctx, "user", "u-1024", []string{"risk.score"})
+		if err != nil || rev != 1 || len(vals) != 1 || vals[0].Quality.Status != "complete" || vals[0].Revision != 1 || len(vals[0].EvidenceRefs) != 1 {
+			t.Fatalf("values: %+v %d %v", vals, rev, err)
+		}
+		chs, err := s.Changes(ctx, "", 0)
+		if err != nil || len(chs) != 1 {
+			t.Fatalf("changes: %d %v", len(chs), err)
+		}
+		var ev map[string]any
+		_ = json.Unmarshal(chs[0].Event, &ev)
+		data, _ := ev["data"].(map[string]any)
+		if ev["type"] != "kr.ztop.context.v1" || data["context_revision"] != float64(1) || data["origin_event_id"] != "e1" {
+			t.Fatalf("event %s", chs[0].Event)
+		}
+		got, err := s.Receipt(ctx, r.ReceiptID)
+		if err != nil || got.ReceiptID != r.ReceiptID {
+			t.Fatalf("receipt lookup: %+v %v", got, err)
+		}
+	})
+
+	t.Run("T02 same body in another member order is a replay", func(t *testing.T) {
+		s := newStore(t)
+		first, _, _ := s.Commit(ctx, commit(obs(t, "e1", 50, base, nil)))
+		again := obs(t, "e1", 50, base, func(m map[string]any) { m["quality"] = map[string]any{"confidence": 0.9, "status": "complete"} })
+		r, replayed, err := s.Commit(ctx, commit(again))
+		if err != nil || !replayed || r.ReceiptID != first.ReceiptID {
+			t.Fatalf("replay: %+v %v %v", r, replayed, err)
+		}
+		if chs, _ := s.Changes(ctx, "", 0); len(chs) != 1 {
+			t.Fatalf("replay made %d change events", len(chs))
+		}
+	})
+
+	t.Run("T03 same id, other score: conflict, first value kept", func(t *testing.T) {
+		s := newStore(t)
+		if _, _, err := s.Commit(ctx, commit(obs(t, "e1", 50, base, nil))); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := s.Commit(ctx, commit(obs(t, "e1", 90, base, nil)))
+		if !errors.Is(err, ErrIdempotencyConflict) {
+			t.Fatalf("want conflict, got %v", err)
+		}
+		vals, _, err := s.Values(ctx, "user", "u-1024", nil)
+		if err != nil || len(vals) != 1 || !jsonHas(vals[0].Value, `"score":50`) {
+			t.Fatalf("value changed: %+v %v", vals, err)
+		}
+	})
+
+	t.Run("T07 older observation is superseded", func(t *testing.T) {
+		s := newStore(t)
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e2", 90, base, nil)))
+		r, _, err := s.Commit(ctx, commit(obs(t, "e1", 50, base.Add(-time.Minute), nil)))
+		if err != nil || r.State != Superseded || r.ReasonCode != "STALE" || r.ContextRevision != 1 {
+			t.Fatalf("older: %+v %v", r, err)
+		}
+		vals, _, err := s.Values(ctx, "user", "u-1024", nil)
+		if err != nil || len(vals) != 1 || !jsonHas(vals[0].Value, `"score":90`) {
+			t.Fatalf("older overwrote newer: %+v %v", vals, err)
+		}
+	})
+
+	t.Run("T08 same time, other value, no sequence: conflict kept apart", func(t *testing.T) {
+		s := newStore(t)
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 50, base, nil)))
+		r, _, err := s.Commit(ctx, commit(obs(t, "e2", 60, base, nil)))
+		if err != nil || r.State != Superseded || r.ReasonCode != "VALUE_CONFLICT" {
+			t.Fatalf("same time: %+v %v", r, err)
+		}
+	})
+
+	t.Run("sequence wins over observed_at; lower sequence superseded", func(t *testing.T) {
+		s := newStore(t)
+		seq := func(n int) func(map[string]any) {
+			return func(m map[string]any) { m["source_epoch"] = 1; m["sequence"] = n }
+		}
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 50, base, seq(10))))
+		r, _, _ := s.Commit(ctx, commit(obs(t, "e2", 60, base.Add(-time.Second), seq(11)))) // clock behind, sequence ahead
+		if r.State != Committed || r.ContextRevision != 2 {
+			t.Fatalf("higher sequence: %+v", r)
+		}
+		r, _, _ = s.Commit(ctx, commit(obs(t, "e3", 70, base.Add(time.Second), seq(9))))
+		if r.State != Superseded {
+			t.Fatalf("lower sequence: %+v", r)
+		}
+	})
+
+	t.Run("T01 the same observation twice at once commits once", func(t *testing.T) {
+		s := newStore(t)
+		v := obs(t, "e1", 50, base, nil)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		committed, replayed := 0, 0
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				r, rep, err := s.Commit(ctx, commit(v))
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case err != nil:
+					t.Error(err)
+				case rep:
+					replayed++
+				case r.State == Committed:
+					committed++
+				}
+			}()
+		}
+		wg.Wait()
+		if committed != 1 || replayed != 7 {
+			t.Fatalf("committed %d, replayed %d", committed, replayed)
+		}
+		if chs, _ := s.Changes(ctx, "", 0); len(chs) != 1 {
+			t.Fatalf("%d change events", len(chs))
+		}
+	})
+
+	t.Run("changes after a cursor", func(t *testing.T) {
+		s := newStore(t)
+		for i := range 3 {
+			_, _, _ = s.Commit(ctx, commit(obs(t, fmt.Sprintf("e%d", i), 10*i, base.Add(time.Duration(i)*time.Second), nil)))
+		}
+		all, _ := s.Changes(ctx, "", 0)
+		rest, _ := s.Changes(ctx, all[0].Cursor, 0)
+		if len(all) != 3 || len(rest) != 2 || rest[0].Cursor != all[1].Cursor {
+			t.Fatalf("cursor: %d %d", len(all), len(rest))
+		}
+	})
+}
+
+func jsonHas(b []byte, s string) bool {
+	c, _ := contextcontract.Canonicalize(b)
+	return len(c) > 0 && contains(string(c), s)
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
+
+func TestMemoryContract(t *testing.T) {
+	runContract(t, func(*testing.T) Store { return NewMemory() })
+}
+
+// TestMemoryFailNoReceipt: a failed write answers an error and nothing is kept (D145, T10).
+func TestMemoryFailNoReceipt(t *testing.T) {
+	m := NewMemory()
+	m.Fail = ErrUnavailable
+	v := obs(t, "e1", 50, base, nil)
+	if _, _, err := m.Commit(context.Background(), commit(v)); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	r, replayed, err := m.Commit(context.Background(), commit(v))
+	if err != nil || replayed || r.State != Committed {
+		t.Fatalf("resend after failure: %+v %v %v", r, replayed, err)
+	}
+}
+
+// TestSQLContract runs the same contract on PostgreSQL. ZTOP_CONTEXT_TEST_DSN must name an empty
+// scratch schema where the test may create the V0006 + V0008 tables (search_path in the DSN).
+func TestSQLContract(t *testing.T) {
+	dsn := os.Getenv("ZTOP_CONTEXT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ZTOP_CONTEXT_TEST_DSN not set (PostgreSQL scratch schema)")
+	}
+	ctx := context.Background()
+	runContract(t, func(t *testing.T) Store {
+		d, err := db.Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		for _, q := range testSchema {
+			if _, err := d.ExecContext(ctx, q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		return &SQL{DB: d}
+	})
+}

@@ -5,7 +5,7 @@
     "authenticated_tenant": "default",
     "allowed_sources": ["siem-virtual"],
     "catalog": {
-      "risk.score": {"entity_types": ["user", "device"], "value_schema": "risk.v1", "dynamic": true, "max_ttl_seconds": 3600},
+      "risk.score": {"entity_types": ["user", "device"], "value_schema": "risk.v1", "dynamic": true, "max_ttl_seconds": 3600, "calculated": true},
       "device.posture": {"entity_types": ["device"], "value_schema": "device_posture.v1", "dynamic": true, "max_ttl_seconds": 3600}
     },
     "default_authority": {"user": "https://auth.example.org/realms/ztop"}

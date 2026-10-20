@@ -1,0 +1,282 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-20
+// Purpose: PostgreSQL policy context store on the tenant schema (management server migration V0008, RFC 0001 3.13).
+
+package contextstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// SQL is the Store on the tenant schema. The management server owns the tables (B4); the
+// runtime role writes them. Every commit is one transaction; any error rolls it back and is
+// returned as ErrUnavailable (wrapped), so no receipt is ever answered for a lost write.
+type SQL struct {
+	DB *sql.DB
+}
+
+// Commit implements Store.
+func (s *SQL) Commit(ctx context.Context, c Commit) (Receipt, bool, error) {
+	r, replayed, err := s.commit(ctx, c)
+	if err != nil && !errors.Is(err, ErrIdempotencyConflict) {
+		return Receipt{}, false, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return r, replayed, err
+}
+
+func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
+	o := c.Obs
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	defer tx.Rollback() //nolint:errcheck // after Commit this is a no-op
+	now := time.Now().UTC()
+	keep := now.Add(retention(c.Retention))
+	// 1. Idempotency row first: a concurrent commit of the same (source, event_id) waits on the
+	// unique key and then sees this row (one commit, T01).
+	res, err := tx.ExecContext(ctx, `INSERT INTO pip_ingest_dedupe (source, id, seen_at, operation, digest, keep_until)
+		VALUES ($1, $2, $3, 'observation', $4, $5) ON CONFLICT (source, id) DO NOTHING`, o.SourceID, o.EventID, now, o.Digest, keep)
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var digest sql.NullString
+		var receipt []byte
+		if err := tx.QueryRowContext(ctx, `SELECT digest, receipt FROM pip_ingest_dedupe WHERE source = $1 AND id = $2`,
+			o.SourceID, o.EventID).Scan(&digest, &receipt); err != nil {
+			return Receipt{}, false, err
+		}
+		if !digest.Valid || digest.String != o.Digest || len(receipt) == 0 {
+			// Another body, or an id first seen on the older /pip/v1 path.
+			return Receipt{}, false, ErrIdempotencyConflict
+		}
+		var r Receipt
+		if err := json.Unmarshal(receipt, &r); err != nil {
+			return Receipt{}, false, err
+		}
+		return r, true, nil
+	}
+	// 2. Source order against the stored value (locked).
+	var oldAt time.Time
+	var oldEpoch, oldSeq sql.NullInt64
+	var oldValue []byte
+	state, reason := Committed, ""
+	err = tx.QueryRowContext(ctx, `SELECT observed_at, source_epoch, sequence, value FROM pip_attributes
+		WHERE entity_type = $1 AND entity_id = $2 AND name = $3 AND source = $4 FOR UPDATE`,
+		c.EntityType, c.EntityID, o.Attribute, o.SourceID).Scan(&oldAt, &oldEpoch, &oldSeq, &oldValue)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return Receipt{}, false, err
+	default:
+		wins, equal := newer(nullInt(oldEpoch), nullInt(oldSeq), oldAt, o.SourceEpoch, o.Sequence, o.ObservedAt)
+		switch {
+		case equal && !sameJSON(oldValue, o.Value):
+			state, reason = Superseded, "VALUE_CONFLICT"
+			if _, err := tx.ExecContext(ctx, `INSERT INTO pip_attribute_conflicts (entity_type, entity_id, name, sources, at) VALUES ($1, $2, $3, $4, $5)`,
+				c.EntityType, c.EntityID, o.Attribute, "{"+o.SourceID+"}", now); err != nil {
+				return Receipt{}, false, err
+			}
+		case wins || equal:
+			state, reason = Superseded, "STALE"
+		}
+	}
+	// 3. Entity revision.
+	var rev int64
+	if state == Committed {
+		err = tx.QueryRowContext(ctx, `INSERT INTO context_entities (entity_type, entity_id, revision, updated_at) VALUES ($1, $2, 1, $3)
+			ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = context_entities.revision + 1, updated_at = EXCLUDED.updated_at
+			RETURNING revision`, c.EntityType, c.EntityID, now).Scan(&rev)
+	} else {
+		err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM context_entities WHERE entity_type = $1 AND entity_id = $2), 0)`,
+			c.EntityType, c.EntityID).Scan(&rev)
+	}
+	if err != nil {
+		return Receipt{}, false, err
+	}
+	// 4. Current value (with the context columns; the old primary key stays, T43).
+	if state == Committed {
+		quality, _ := json.Marshal(o.Quality)
+		prov, _ := json.Marshal(o.Provenance)
+		var exp any
+		if !o.EffectiveExpiresAt.IsZero() {
+			exp = o.EffectiveExpiresAt
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pip_attributes (entity_type, entity_id, name, source, value, observed_at, expires_at, static,
+				event_id, quality, provenance, effective_expires_at, source_epoch, sequence, revision)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, false, $8, $9::jsonb, $10::jsonb, $7, $11, $12, $13)
+			ON CONFLICT (entity_type, entity_id, name, source) DO UPDATE SET value = EXCLUDED.value, observed_at = EXCLUDED.observed_at,
+				expires_at = EXCLUDED.expires_at, static = false, event_id = EXCLUDED.event_id, quality = EXCLUDED.quality,
+				provenance = EXCLUDED.provenance, effective_expires_at = EXCLUDED.effective_expires_at, source_epoch = EXCLUDED.source_epoch,
+				sequence = EXCLUDED.sequence, revision = EXCLUDED.revision`,
+			c.EntityType, c.EntityID, o.Attribute, o.SourceID, string(o.Value), o.ObservedAt, exp, o.EventID, string(quality), string(prov),
+			ptr(o.SourceEpoch), ptr(o.Sequence), rev); err != nil {
+			return Receipt{}, false, err
+		}
+	}
+	// 5. History and change event.
+	doc := historyDoc(c, now, rev)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO context_observations (source, event_id, entity_type, entity_id, name, doc, state, revision, observed_at, received_at)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+		o.SourceID, o.EventID, c.EntityType, c.EntityID, o.Attribute, string(doc), state, rev, o.ObservedAt, now); err != nil {
+		return Receipt{}, false, err
+	}
+	r := Receipt{SchemaVersion: "1.0", ReceiptID: newID(), EventID: o.EventID, TenantID: o.TenantID, SourceID: o.SourceID,
+		State: state, ContextRevision: rev, CommittedAt: now, Propagation: PropagationPending, ReasonCode: reason}
+	if state == Committed {
+		id := newID()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO event_outbox (id, created_at, doc) VALUES ($1, $2, $3::jsonb)`,
+			id, now, string(changeEvent(c, id, rev, now))); err != nil {
+			return Receipt{}, false, err
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_notify('pip_changed', $1)`, c.EntityType+"|"+c.EntityID+"|"+o.Attribute); err != nil {
+			return Receipt{}, false, err
+		}
+	} else {
+		r.Propagation = PropagationDelivered
+	}
+	rb, _ := json.Marshal(r)
+	if _, err := tx.ExecContext(ctx, `UPDATE pip_ingest_dedupe SET state = $3, receipt = $4::jsonb WHERE source = $1 AND id = $2`,
+		o.SourceID, o.EventID, state, string(rb)); err != nil {
+		return Receipt{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Receipt{}, false, err
+	}
+	return r, false, nil
+}
+
+// Receipt implements Store.
+func (s *SQL) Receipt(ctx context.Context, id string) (Receipt, error) {
+	var b []byte
+	err := s.DB.QueryRowContext(ctx, `SELECT receipt FROM pip_ingest_dedupe WHERE operation = 'observation' AND receipt->>'receipt_id' = $1`, id).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, ErrNotFound
+	}
+	if err != nil {
+		return Receipt{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	var r Receipt
+	return r, json.Unmarshal(b, &r)
+}
+
+// Values implements Store.
+func (s *SQL) Values(ctx context.Context, typ, id string, names []string) ([]Value, int64, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}) // one snapshot
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // read only
+	var rev int64
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM context_entities WHERE entity_type = $1 AND entity_id = $2), 0)`, typ, id).Scan(&rev); err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT name, source, value, observed_at, coalesce(effective_expires_at, expires_at), quality, provenance, coalesce(revision, 0)
+		FROM pip_attributes WHERE entity_type = $1 AND entity_id = $2 AND (cardinality($3::text[]) = 0 OR name = ANY($3::text[])) ORDER BY name, source`,
+		typ, id, textArray(names))
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var out []Value
+	for rows.Next() {
+		v := Value{EntityType: typ, EntityID: id}
+		var exp sql.NullTime
+		var quality, prov []byte
+		if err := rows.Scan(&v.Name, &v.Source, &v.Value, &v.ObservedAt, &exp, &quality, &prov, &v.Revision); err != nil {
+			return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		if exp.Valid {
+			v.EffectiveExpiresAt = exp.Time
+		}
+		if len(quality) > 0 {
+			_ = json.Unmarshal(quality, &v.Quality)
+		} else {
+			v.Quality.Status = "unknown" // a value from the older /pip/v1 path has no quality evidence
+		}
+		var p struct {
+			EvidenceRefs []string `json:"evidence_refs"`
+		}
+		_ = json.Unmarshal(prov, &p)
+		v.EvidenceRefs = p.EvidenceRefs
+		out = append(out, v)
+	}
+	return out, rev, rows.Err()
+}
+
+// ChangeOverlap is how far before the cursor's time Changes reads again: a transaction that
+// took its time before another committed later can carry an earlier created_at. Consumers drop
+// events whose id they have seen (duplicates are normal, RFC 0001 3.7).
+const ChangeOverlap = 2 * time.Second
+
+// Changes implements Store. The cursor is the outbox id of the last event read.
+func (s *SQL) Changes(ctx context.Context, after string, limit int) ([]Change, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id::text, doc FROM event_outbox WHERE doc->>'type' = 'kr.ztop.context.v1'
+		AND ($1 = '' OR created_at >= (SELECT created_at FROM event_outbox WHERE id = $1::uuid) - $3::interval)
+		AND ($1 = '' OR id <> $1::uuid) ORDER BY created_at, id LIMIT $2`, after, limit, fmt.Sprintf("%d milliseconds", ChangeOverlap.Milliseconds()))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var out []Change
+	for rows.Next() {
+		var ch Change
+		if err := rows.Scan(&ch.Cursor, &ch.Event); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
+
+// historyDoc is the stored observation: the producer's members plus what the server set.
+func historyDoc(c Commit, at time.Time, rev int64) []byte {
+	var m map[string]any
+	b, _ := json.Marshal(c.Obs.Observation)
+	_ = json.Unmarshal(b, &m)
+	m["received_at"] = at
+	m["digest"] = c.Obs.Digest
+	m["context_revision"] = rev
+	m["canonical_entity"] = map[string]string{"type": c.EntityType, "id": c.EntityID}
+	if !c.Obs.EffectiveExpiresAt.IsZero() {
+		m["effective_expires_at"] = c.Obs.EffectiveExpiresAt
+	}
+	out, _ := json.Marshal(m)
+	return out
+}
+
+func nullInt(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int64
+}
+
+func ptr(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// textArray renders names as a PostgreSQL text[] literal.
+func textArray(names []string) string {
+	if len(names) == 0 {
+		return "{}"
+	}
+	b, _ := json.Marshal(names)
+	s := string(b)
+	return "{" + s[1:len(s)-1] + "}"
+}
