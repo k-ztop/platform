@@ -26,8 +26,15 @@ type Memory struct {
 	current  map[string]memValue  // type \x00 id \x00 name \x00 source
 	revision map[string]int64     // type \x00 id
 	outbox   []Change
+	// consumers: cursor and last contact per change consumer
+	consumers map[string]memConsumer
 	// Fail makes the next commit fail before anything is written (tests of D145).
 	Fail error
+}
+
+type memConsumer struct {
+	cursor string
+	seen   time.Time
 }
 
 type memDedupe struct {
@@ -42,7 +49,8 @@ type memValue struct {
 
 // NewMemory makes an empty store.
 func NewMemory() *Memory {
-	return &Memory{dedupe: map[string]memDedupe{}, receipts: map[string]Receipt{}, current: map[string]memValue{}, revision: map[string]int64{}}
+	return &Memory{dedupe: map[string]memDedupe{}, receipts: map[string]Receipt{}, current: map[string]memValue{}, revision: map[string]int64{},
+		consumers: map[string]memConsumer{}}
 }
 
 // Commit implements Store.
@@ -60,7 +68,7 @@ func (m *Memory) Commit(_ context.Context, c Commit) (Receipt, bool, error) {
 		if d.digest != o.Digest {
 			return Receipt{}, false, ErrIdempotencyConflict
 		}
-		return d.receipt, true, nil
+		return m.withPropagation(d.receipt), true, nil
 	}
 	ek := c.EntityType + "\x00" + c.EntityID
 	vk := ek + "\x00" + o.Attribute + "\x00" + o.SourceID
@@ -86,13 +94,50 @@ func (m *Memory) Commit(_ context.Context, c Commit) (Receipt, bool, error) {
 			Quality: o.Quality, EvidenceRefs: o.Provenance.EvidenceRefs, Revision: rev}, epoch: o.SourceEpoch, seq: o.Sequence}
 		id := newID()
 		m.outbox = append(m.outbox, Change{Cursor: id, Event: changeEvent(c, id, rev, now)})
-	} else {
-		r.Propagation = PropagationDelivered // nothing to deliver
+		r.changeID = id
 	}
 	r.State, r.ReasonCode, r.ContextRevision = state, reason, rev
 	m.dedupe[key] = memDedupe{digest: o.Digest, receipt: r}
 	m.receipts[r.ReceiptID] = r
-	return r, false, nil
+	return m.withPropagation(r), false, nil
+}
+
+// withPropagation sets the receipt's propagation from the consumers' positions (caller holds mu).
+func (m *Memory) withPropagation(r Receipt) Receipt {
+	r.Propagation = PropagationDelivered
+	if r.changeID == "" {
+		return r
+	}
+	at := m.position(r.changeID)
+	for _, c := range m.consumers {
+		if time.Since(c.seen) <= ConsumerIdle && m.position(c.cursor) < at {
+			r.Propagation = PropagationPending
+		}
+	}
+	return r
+}
+
+// position is the index of a change in the stream (-1: none or unknown).
+func (m *Memory) position(id string) int {
+	for i, ch := range m.outbox {
+		if ch.Cursor == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// Advance implements Store.
+func (m *Memory) Advance(_ context.Context, consumer, cursor string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.consumers[consumer]
+	if m.position(cursor) > m.position(c.cursor) {
+		c.cursor = cursor
+	}
+	c.seen = time.Now()
+	m.consumers[consumer] = c
+	return nil
 }
 
 // Receipt implements Store.
@@ -103,7 +148,7 @@ func (m *Memory) Receipt(_ context.Context, id string) (Receipt, error) {
 	if !ok {
 		return Receipt{}, ErrNotFound
 	}
-	return r, nil
+	return m.withPropagation(r), nil
 }
 
 // Values implements Store.

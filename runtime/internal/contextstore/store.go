@@ -35,6 +35,13 @@ const (
 	PropagationDelivered = "delivered"
 )
 
+// ConsumerIdle: a change consumer silent for longer is not waited for (its stream is gone).
+// An open stream touches its row at least every ConsumerTouch.
+const (
+	ConsumerIdle  = time.Hour
+	ConsumerTouch = time.Minute
+)
+
 // Receipt is api/runtime/schemas/context_receipt.v1.
 type Receipt struct {
 	SchemaVersion   string    `json:"schema_version"`
@@ -47,6 +54,16 @@ type Receipt struct {
 	CommittedAt     time.Time `json:"committed_at"`
 	Propagation     string    `json:"propagation"`
 	ReasonCode      string    `json:"reason_code,omitempty"`
+
+	// changeID is the outbox id of the receipt's change event ("" = none: duplicate, superseded).
+	changeID string
+}
+
+// storedReceipt is the receipt as kept in pip_ingest_dedupe: with its change event id, which
+// the API does not show.
+type storedReceipt struct {
+	Receipt
+	ChangeID string `json:"change_id,omitempty"`
 }
 
 // Commit is one validated observation ready to store.
@@ -100,7 +117,18 @@ type Store interface {
 	Values(ctx context.Context, entityType, entityID string, names []string) ([]Value, int64, error)
 	// Changes returns change events after cursor ("" = from the oldest kept).
 	Changes(ctx context.Context, after string, limit int) ([]Change, error)
+	// Advance records that consumer has received the change events up to cursor (or only that it
+	// is still there, cursor ""). Receipts use it for propagation.
+	Advance(ctx context.Context, consumer, cursor string) error
 }
+
+// Propagation of a receipt: delivered when the change event was handed to
+// every registered change consumer (each one's cursor is at or past it in the change stream's
+// order) or when no consumer is registered (nothing to deliver); else pending. A receipt
+// without a change event (duplicate, superseded) is delivered. A consumer idle for longer than
+// ConsumerIdle is not counted. failed is not produced: consumers read the outbox, there is no
+// relay to give up. Ids are compared by stream position, never as strings: UUIDv7 ids of one
+// millisecond are not ordered.
 
 // DefaultRetention of the idempotency rows (RFC 0001 Q4).
 const DefaultRetention = 7 * 24 * time.Hour

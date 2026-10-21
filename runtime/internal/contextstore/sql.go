@@ -59,11 +59,8 @@ func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 			// Another body, or an id first seen on the older /pip/v1 path.
 			return Receipt{}, false, ErrIdempotencyConflict
 		}
-		var r Receipt
-		if err := json.Unmarshal(receipt, &r); err != nil {
-			return Receipt{}, false, err
-		}
-		return r, true, nil
+		r, err := s.readReceipt(ctx, tx, receipt)
+		return r, err == nil, err
 	}
 	// 2. Source order against the stored value (locked).
 	var oldAt time.Time
@@ -134,6 +131,7 @@ func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 		State: state, ContextRevision: rev, CommittedAt: now, Propagation: PropagationPending, ReasonCode: reason}
 	if state == Committed {
 		id := newID()
+		r.changeID = id
 		if _, err := tx.ExecContext(ctx, `INSERT INTO event_outbox (id, created_at, doc) VALUES ($1, $2, $3::jsonb)`,
 			id, now, string(changeEvent(c, id, rev, now))); err != nil {
 			return Receipt{}, false, err
@@ -141,18 +139,73 @@ func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 		if _, err := tx.ExecContext(ctx, `SELECT pg_notify('pip_changed', $1)`, c.EntityType+"|"+c.EntityID+"|"+o.Attribute); err != nil {
 			return Receipt{}, false, err
 		}
-	} else {
-		r.Propagation = PropagationDelivered
 	}
-	rb, _ := json.Marshal(r)
+	rb, _ := json.Marshal(storedReceipt{Receipt: r, ChangeID: r.changeID})
 	if _, err := tx.ExecContext(ctx, `UPDATE pip_ingest_dedupe SET state = $3, receipt = $4::jsonb WHERE source = $1 AND id = $2`,
 		o.SourceID, o.EventID, state, string(rb)); err != nil {
+		return Receipt{}, false, err
+	}
+	if r.Propagation, err = propagationOf(ctx, tx, r.changeID); err != nil {
 		return Receipt{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Receipt{}, false, err
 	}
 	return r, false, nil
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// propagationOf counts the change consumers (seen within ConsumerIdle) whose cursor is before
+// the change event in the stream order (created_at, id); an unknown cursor counts as before.
+func propagationOf(ctx context.Context, q querier, changeID string) (string, error) {
+	if changeID == "" {
+		return PropagationDelivered, nil
+	}
+	var behind int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM context_consumers c
+		JOIN event_outbox x ON x.id = $1::uuid
+		LEFT JOIN event_outbox e ON c.cursor <> '' AND e.id::text = c.cursor
+		WHERE c.updated_at > now() - $2::interval AND (e.id IS NULL OR (e.created_at, e.id) < (x.created_at, x.id))`,
+		changeID, fmt.Sprintf("%d seconds", int(ConsumerIdle.Seconds()))).Scan(&behind)
+	if err != nil {
+		return "", err
+	}
+	if behind > 0 {
+		return PropagationPending, nil
+	}
+	return PropagationDelivered, nil
+}
+
+// readReceipt decodes a stored receipt and sets its propagation now.
+func (s *SQL) readReceipt(ctx context.Context, q querier, b []byte) (Receipt, error) {
+	var st storedReceipt
+	if err := json.Unmarshal(b, &st); err != nil {
+		return Receipt{}, err
+	}
+	r := st.Receipt
+	r.changeID = st.ChangeID
+	p, err := propagationOf(ctx, q, r.changeID)
+	r.Propagation = p
+	return r, err
+}
+
+// Advance implements Store: the cursor only moves forward in the stream order; "" only touches
+// the row.
+func (s *SQL) Advance(ctx context.Context, consumer, cursor string) error {
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO context_consumers (consumer_id, cursor, updated_at) VALUES ($1, $2, now())
+		ON CONFLICT (consumer_id) DO UPDATE SET updated_at = now(),
+		cursor = CASE WHEN EXCLUDED.cursor = '' THEN context_consumers.cursor
+			WHEN context_consumers.cursor = '' THEN EXCLUDED.cursor
+			WHEN (SELECT (created_at, id) FROM event_outbox WHERE id::text = EXCLUDED.cursor) >
+			     coalesce((SELECT (created_at, id) FROM event_outbox WHERE id::text = context_consumers.cursor), (to_timestamp(0), '00000000-0000-0000-0000-000000000000'::uuid))
+			THEN EXCLUDED.cursor ELSE context_consumers.cursor END`,
+		consumer, cursor); err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return nil
 }
 
 // Receipt implements Store.
@@ -165,8 +218,11 @@ func (s *SQL) Receipt(ctx context.Context, id string) (Receipt, error) {
 	if err != nil {
 		return Receipt{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	var r Receipt
-	return r, json.Unmarshal(b, &r)
+	r, err := s.readReceipt(ctx, s.DB, b)
+	if err != nil {
+		return Receipt{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return r, nil
 }
 
 // Values implements Store.

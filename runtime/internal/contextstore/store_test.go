@@ -68,7 +68,7 @@ func runContract(t *testing.T, newStore func(t *testing.T) Store) {
 	t.Run("commit, change event, values", func(t *testing.T) {
 		s := newStore(t)
 		r, replayed, err := s.Commit(ctx, commit(obs(t, "e1", 50, base, nil)))
-		if err != nil || replayed || r.State != Committed || r.ContextRevision != 1 || r.Propagation != PropagationPending {
+		if err != nil || replayed || r.State != Committed || r.ContextRevision != 1 || r.Propagation != PropagationDelivered {
 			t.Fatalf("first commit: %+v %v %v", r, replayed, err)
 		}
 		vals, rev, err := s.Values(ctx, "user", "u-1024", []string{"risk.score"})
@@ -216,6 +216,59 @@ func contains(s, sub string) bool {
 	return false
 }
 
+// D147: propagation follows the change consumers' cursors.
+func runPropagation(t *testing.T, s Store) {
+	ctx := context.Background()
+	if err := s.Advance(ctx, "urn:ztop:pdp:default", ""); err != nil { // a consumer connects
+		t.Fatal(err)
+	}
+	r1, _, err := s.Commit(ctx, commit(obs(t, "p1", 50, base, nil)))
+	if err != nil || r1.Propagation != PropagationPending {
+		t.Fatalf("a registered consumer has not received it: %+v %v", r1, err)
+	}
+	r2, _, _ := s.Commit(ctx, commit(obs(t, "p2", 60, base.Add(time.Second), nil)))
+	chs, _ := s.Changes(ctx, "", 0)
+	if len(chs) < 2 {
+		t.Fatalf("changes %d", len(chs))
+	}
+	first := chs[len(chs)-2].Cursor
+	_ = s.Advance(ctx, "urn:ztop:pdp:default", first)
+	if a, _ := s.Receipt(ctx, r1.ReceiptID); a.Propagation != PropagationDelivered {
+		t.Fatalf("consumer past p1: %+v", a)
+	}
+	if b, _ := s.Receipt(ctx, r2.ReceiptID); b.Propagation != PropagationPending {
+		t.Fatalf("consumer not yet at p2: %+v", b)
+	}
+	// a second consumer behind keeps p1 pending; the cursor never moves back
+	_ = s.Advance(ctx, "urn:ztop:kisa-adapter:default", "")
+	if a, _ := s.Receipt(ctx, r1.ReceiptID); a.Propagation != PropagationPending {
+		t.Fatalf("second consumer has not received p1: %+v", a)
+	}
+	last := chs[len(chs)-1].Cursor
+	_ = s.Advance(ctx, "urn:ztop:pdp:default", last)
+	_ = s.Advance(ctx, "urn:ztop:kisa-adapter:default", last)
+	_ = s.Advance(ctx, "urn:ztop:pdp:default", first) // older: ignored
+	if b, _ := s.Receipt(ctx, r2.ReceiptID); b.Propagation != PropagationDelivered {
+		t.Fatalf("every consumer past p2: %+v", b)
+	}
+	// a replay answers with the propagation of now
+	if r, replayed, _ := s.Commit(ctx, commit(obs(t, "p2", 60, base.Add(time.Second), nil))); !replayed || r.Propagation != PropagationDelivered {
+		t.Fatalf("replay: %+v %v", r, replayed)
+	}
+}
+
+func TestMemoryPropagation(t *testing.T) { runPropagation(t, NewMemory()) }
+
+// A consumer silent for longer than ConsumerIdle is not waited for.
+func TestMemoryIdleConsumer(t *testing.T) {
+	m := NewMemory()
+	_ = m.Advance(context.Background(), "gone", "")
+	m.consumers["gone"] = memConsumer{seen: time.Now().Add(-2 * ConsumerIdle)}
+	if r, _, _ := m.Commit(context.Background(), commit(obs(t, "i1", 50, base, nil))); r.Propagation != PropagationDelivered {
+		t.Fatalf("idle consumer counted: %+v", r)
+	}
+}
+
 func TestMemoryContract(t *testing.T) {
 	runContract(t, func(*testing.T) Store { return NewMemory() })
 }
@@ -255,4 +308,23 @@ func TestSQLContract(t *testing.T) {
 		}
 		return &SQL{DB: d}
 	})
+}
+
+func TestSQLPropagation(t *testing.T) {
+	dsn := os.Getenv("ZTOP_CONTEXT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ZTOP_CONTEXT_TEST_DSN not set (PostgreSQL scratch schema)")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for _, q := range testSchema {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	runPropagation(t, &SQL{DB: d})
 }
