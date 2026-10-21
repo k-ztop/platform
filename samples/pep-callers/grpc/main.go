@@ -49,6 +49,16 @@ func subOf(tok string) string {
 	return c.Sub
 }
 
+// stepUp reports whether the decision asks for a stronger sign-in (obligation step_up).
+func stepUp(d *accessv1.EvaluateResponse) bool {
+	for _, o := range d.GetContext().GetObligations() {
+		if o.Type == "step_up" {
+			return true
+		}
+	}
+	return false
+}
+
 func show(label string, d *accessv1.EvaluateResponse) {
 	var obl []string
 	for _, o := range d.GetContext().GetObligations() {
@@ -104,7 +114,11 @@ func main() {
 	defer cc.Close()
 	client := accessv1.NewAccessServiceClient(cc)
 	ask := func(t, g string) *accessv1.EvaluateResponse {
-		props, _ := structpb.NewStruct(map[string]any{"id_token": t})
+		sp := map[string]any{"id_token": t}
+		if dev := os.Getenv("ZTOP_DEVICE_ID"); dev != "" { // 실제 설치: 민감·기밀은 기기 상태를 본다(없으면 DENY_DEVICE)
+			sp["device_id"] = dev
+		}
+		props, _ := structpb.NewStruct(sp)
 		rp, _ := structpb.NewStruct(map[string]any{"n2sf_grade": g})
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -123,18 +137,28 @@ func main() {
 	fmt.Println("K-ZTOP 호출 샘플 - P7 gRPC AccessService (Go)")
 	fmt.Printf("① 인증: 사용자 %s 의 ID 토큰을 판단 요청에 넣습니다\n", subOf(tok))
 	fmt.Println("② 권한 확인")
-	show("공개(O)", ask(tok, "O"))
-	show("민감(S)", ask(tok, "S"))
-	c := ask(tok, "C")
-	show("기밀(C)", c)
-	if !c.Decision && strong != "" {
-		fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
-		show("기밀(C)", ask(strong, "C"))
+	tokS := tok // ③에서 민감(S)을 다시 물을 토큰: 추가 인증으로 열렸으면 더 강한 토큰
+	for _, g := range []struct{ grade, label string }{{"O", "공개(O)"}, {"S", "민감(S)"}, {"C", "기밀(C)"}} {
+		d := ask(tok, g.grade)
+		show(g.label, d)
+		if !d.Decision && stepUp(d) && strong != "" {
+			fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
+			again := ask(strong, g.grade)
+			show(g.label, again)
+			if g.grade == "S" && again.Decision {
+				tokS = strong
+			}
+		}
 	}
 	wait, _ := strconv.Atoi(env("ZTOP_WAIT", "60"))
+	first := ask(tokS, "S")
 	fmt.Printf("③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 %d초). 위험 신호가 오면 막힙니다\n", wait)
+	if !first.Decision {
+		fmt.Println("   민감(S)이 처음부터 허용되지 않아 차단을 볼 수 없습니다(기기 id ZTOP_DEVICE_ID·인증 수준 확인)")
+		os.Exit(4)
+	}
 	for i := 0; i < wait; i++ {
-		d := ask(tok, "S")
+		d := ask(tokS, "S")
 		if !d.Decision {
 			show("민감(S)", d)
 			return

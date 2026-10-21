@@ -180,6 +180,44 @@ func TestP1RestJava(t *testing.T) {
 	need(t, "java")
 	run(t, start(t), exec.CommandContext(t.Context(), "java", "-Dstdout.encoding=UTF-8", "rest/java/Flow.java"))
 }
+func TestP1RestJavaScript(t *testing.T) {
+	need(t, "node")
+	run(t, start(t), exec.CommandContext(t.Context(), "node", "rest/js/flow.mjs"))
+}
+func TestP1RestPHP(t *testing.T) {
+	need(t, "php")
+	run(t, start(t), exec.CommandContext(t.Context(), "php", "rest/php/flow.php"))
+}
+
+// TestP1RestPowerShell runs the sample in PowerShell 7 (pwsh) or, on Windows, Windows PowerShell 5.1.
+func TestP1RestPowerShell(t *testing.T) {
+	ps := "pwsh"
+	if _, err := exec.LookPath(ps); err != nil && runtime.GOOS == "windows" {
+		ps = "powershell"
+	}
+	need(t, ps)
+	run(t, start(t), exec.CommandContext(t.Context(), ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "rest/powershell/flow.ps1"))
+}
+
+// TestP1RestCSharp builds the .NET 8 sample first (the build is slower than the story's time limit).
+func TestP1RestCSharp(t *testing.T) {
+	need(t, "dotnet")
+	out := t.TempDir()
+	if b, err := exec.CommandContext(t.Context(), "dotnet", "build", "rest/csharp", "-c", "Release", "-o", out, "-nologo").CombinedOutput(); err != nil {
+		t.Fatalf("dotnet build: %v\n%s", err, b)
+	}
+	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "ztop-sample-caller"))) //nolint:gosec // binary built above
+}
+
+// TestP1RestRust builds the sample with its lock file first (cargo fetches the two pinned crates once).
+func TestP1RestRust(t *testing.T) {
+	need(t, "cargo")
+	out := t.TempDir()
+	if b, err := exec.CommandContext(t.Context(), "cargo", "build", "--release", "--locked", "--manifest-path", "rest/rust/Cargo.toml", "--target-dir", out).CombinedOutput(); err != nil {
+		t.Fatalf("cargo build: %v\n%s", err, b)
+	}
+	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "release", "ztop-sample-caller"))) //nolint:gosec // binary built above
+}
 
 // P4: 기관 OPA 정책이 http.send로 K-ZTOP에 묻고, 기관 규칙과 K-ZTOP 판단이 모두 허용해야 허용.
 func TestP4OPADelegate(t *testing.T) {

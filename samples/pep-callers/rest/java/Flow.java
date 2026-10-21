@@ -8,7 +8,7 @@
 // P1 REST 직접 호출 (Java 21, 표준 라이브러리만: java.net.http) - AuthZEN 1.0 POST /access/v1/evaluation 을 PEP Agent에 보낸다.
 // 세 기능을 한 흐름으로: ① 인증(ID 토큰을 넘김, 부족하면 추가 인증) ② 권한 확인(공개·민감·기밀) ③ 차단(위험 신호 뒤 같은 요청이 막힘).
 //
-//   ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… java Flow.java
+//   ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… ZTOP_DEVICE_ID=… java Flow.java
 //
 // 실제 앱은 JSON 라이브러리(Jackson 등)로 응답을 읽는다. 이 샘플은 의존성 없이 돌도록 필요한 칸만 꺼낸다.
 // 시험용 가짜 플랫폼은 ZTOP_FAKE=1 이면 /fake/token 에서 토큰을 받는다.
@@ -28,6 +28,8 @@ import java.util.regex.Pattern;
 public class Flow {
     static final String PEP = env("ZTOP_PEP_URL", "http://127.0.0.1:8280").replaceAll("/+$", "");
     static final String PREFIX = env("ZTOP_RESOURCE_PREFIX", "/demo/pages/");
+    // 실제 설치: 민감·기밀은 기기 상태를 본다(없으면 DENY_DEVICE)
+    static final String DEVICE = env("ZTOP_DEVICE_ID", "");
     static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     static String env(String k, String def) {
@@ -51,7 +53,8 @@ public class Flow {
     record Decision(boolean allow, List<String> obligations, String stepUp, String reasons) {}
 
     static Decision evaluate(String token, String grade) throws Exception {
-        String body = "{\"subject\":{\"type\":\"user\",\"id\":" + q(subOf(token)) + ",\"properties\":{\"id_token\":" + q(token) + "}},"
+        String body = "{\"subject\":{\"type\":\"user\",\"id\":" + q(subOf(token)) + ",\"properties\":{\"id_token\":" + q(token)
+                + (DEVICE.isEmpty() ? "" : ",\"device_id\":" + q(DEVICE)) + "}},"
                 + "\"resource\":{\"type\":\"web_page\",\"id\":" + q(PREFIX + grade) + ",\"properties\":{\"n2sf_grade\":" + q(grade) + "}},"
                 + "\"action\":{\"name\":\"read\"}}";
         HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(PEP + "/access/v1/evaluation"))
@@ -102,18 +105,27 @@ public class Flow {
         System.out.println("K-ZTOP 호출 샘플 - P1 REST 직접 호출 (Java)");
         System.out.println("① 인증: 사용자 " + subOf(tok) + " 의 ID 토큰을 판단 요청에 넣습니다");
         System.out.println("② 권한 확인");
-        show("공개(O)", evaluate(tok, "O"));
-        show("민감(S)", evaluate(tok, "S"));
-        Decision c = evaluate(tok, "C");
-        show("기밀(C)", c);
-        if (!c.allow() && !strong.isEmpty()) {
-            System.out.println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다");
-            show("기밀(C)", evaluate(strong, "C"));
+        String tokS = tok; // ③에서 민감(S)을 다시 물을 토큰: 추가 인증으로 열렸으면 더 강한 토큰
+        String[][] grades = {{"O", "공개(O)"}, {"S", "민감(S)"}, {"C", "기밀(C)"}};
+        for (String[] g : grades) {
+            Decision d = evaluate(tok, g[0]);
+            show(g[1], d);
+            if (!d.allow() && d.stepUp() != null && !strong.isEmpty()) {
+                System.out.println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다");
+                Decision again = evaluate(strong, g[0]);
+                show(g[1], again);
+                if (g[0].equals("S") && again.allow()) tokS = strong;
+            }
         }
         int wait = Integer.parseInt(env("ZTOP_WAIT", "60"));
+        Decision first = evaluate(tokS, "S");
         System.out.println("③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 " + wait + "초). 위험 신호가 오면 막힙니다");
+        if (!first.allow()) {
+            System.out.println("   민감(S)이 처음부터 허용되지 않아 차단을 볼 수 없습니다(기기 id ZTOP_DEVICE_ID·인증 수준 확인)");
+            System.exit(4);
+        }
         for (int i = 0; i < wait; i++) {
-            Decision d = evaluate(tok, "S");
+            Decision d = evaluate(tokS, "S");
             if (!d.allow()) {
                 show("민감(S)", d);
                 return;

@@ -11,7 +11,7 @@ apiVersion: kr.ztop/v1
 kind: SampleManifest
 metadata: { name: pep-caller-rest, version: 0.9.0 }
 spec:
-  display_name: { ko: "호출 샘플 - REST 직접 호출 (curl·Go·Java·Python·TypeScript)", en: "Caller sample - REST (curl, Go, Java, Python, TypeScript)" }
+  display_name: { ko: "호출 샘플 - REST 직접 호출 (curl·Go·Java·Python·TypeScript·JavaScript·C#·PHP·Rust·PowerShell)", en: "Caller sample - REST (curl, Go, Java, Python, TypeScript, JavaScript, C#, PHP, Rust, PowerShell)" }
   role: pep
   platform: ">=0.9 <1.0"
   requires:

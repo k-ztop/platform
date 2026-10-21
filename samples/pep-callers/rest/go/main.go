@@ -8,7 +8,7 @@
 // P1 REST 직접 호출 (Go, 표준 라이브러리만) - AuthZEN 1.0 POST /access/v1/evaluation 을 PEP Agent에 보낸다.
 // 세 기능을 한 흐름으로: ① 인증(ID 토큰을 넘김, 부족하면 추가 인증) ② 권한 확인(공개·민감·기밀) ③ 차단(위험 신호 뒤 같은 요청이 막힘).
 //
-//	ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… go run ./rest/go
+//	ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… ZTOP_DEVICE_ID=… go run ./rest/go
 //
 // 실제 설치에서는 PDP가 토큰을 검증한다(주체 토큰, subject.properties.id_token). 시험용 가짜 플랫폼은
 // ZTOP_FAKE=1 이면 /fake/token 에서 토큰을 받는다.
@@ -61,8 +61,12 @@ func subOf(tok string) string {
 }
 
 func evaluate(token, grade string) (decision, error) {
+	props := map[string]any{"id_token": token}
+	if dev := os.Getenv("ZTOP_DEVICE_ID"); dev != "" { // 실제 설치: 민감·기밀은 기기 상태를 본다(없으면 DENY_DEVICE)
+		props["device_id"] = dev
+	}
 	body, _ := json.Marshal(map[string]any{
-		"subject":  map[string]any{"type": "user", "id": subOf(token), "properties": map[string]any{"id_token": token}},
+		"subject":  map[string]any{"type": "user", "id": subOf(token), "properties": props},
 		"resource": map[string]any{"type": "web_page", "id": env("ZTOP_RESOURCE_PREFIX", "/demo/pages/") + grade, "properties": map[string]any{"n2sf_grade": grade}},
 		"action":   map[string]any{"name": "read"},
 	})
@@ -81,6 +85,16 @@ func evaluate(token, grade string) (decision, error) {
 	}
 	var d decision
 	return d, json.NewDecoder(res.Body).Decode(&d)
+}
+
+// stepUp reports whether the decision asks for a stronger sign-in (obligation step_up).
+func stepUp(d decision) bool {
+	for _, o := range d.Context.Obligations {
+		if o.Type == "step_up" {
+			return true
+		}
+	}
+	return false
 }
 
 func show(label string, d decision) {
@@ -141,18 +155,28 @@ func main() {
 	fmt.Println("K-ZTOP 호출 샘플 - P1 REST 직접 호출 (Go)")
 	fmt.Printf("① 인증: 사용자 %s 의 ID 토큰을 판단 요청에 넣습니다\n", subOf(tok))
 	fmt.Println("② 권한 확인")
-	show("공개(O)", must(evaluate(tok, "O")))
-	show("민감(S)", must(evaluate(tok, "S")))
-	c := must(evaluate(tok, "C"))
-	show("기밀(C)", c)
-	if !c.Decision && strong != "" {
-		fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
-		show("기밀(C)", must(evaluate(strong, "C")))
+	tokS := tok // ③에서 민감(S)을 다시 물을 토큰: 추가 인증으로 열렸으면 더 강한 토큰
+	for _, g := range []struct{ grade, label string }{{"O", "공개(O)"}, {"S", "민감(S)"}, {"C", "기밀(C)"}} {
+		d := must(evaluate(tok, g.grade))
+		show(g.label, d)
+		if !d.Decision && stepUp(d) && strong != "" {
+			fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
+			again := must(evaluate(strong, g.grade))
+			show(g.label, again)
+			if g.grade == "S" && again.Decision {
+				tokS = strong
+			}
+		}
 	}
 	wait, _ := strconv.Atoi(env("ZTOP_WAIT", "60"))
+	first := must(evaluate(tokS, "S"))
 	fmt.Printf("③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 %d초). 위험 신호가 오면 막힙니다\n", wait)
+	if !first.Decision {
+		fmt.Println("   민감(S)이 처음부터 허용되지 않아 차단을 볼 수 없습니다(기기 id ZTOP_DEVICE_ID·인증 수준 확인)")
+		os.Exit(4)
+	}
 	for i := 0; i < wait; i++ {
-		d := must(evaluate(tok, "S"))
+		d := must(evaluate(tokS, "S"))
 		if !d.Decision {
 			show("민감(S)", d)
 			return

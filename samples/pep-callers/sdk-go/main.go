@@ -9,7 +9,7 @@
 // 추가 인증(StepUp)과 캐시(ttl 동안 다시 묻지 않음)·failsafe를 SDK에 맡긴다.
 // 세 기능을 한 흐름으로: ① 인증 ② 권한 확인(의무 집행) ③ 차단(위험 신호 뒤 같은 요청이 막힘, 캐시는 Invalidate로 비움).
 //
-//	ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… go run ./sdk-go
+//	ZTOP_PEP_URL=http://127.0.0.1:8280 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… ZTOP_DEVICE_ID=… go run ./sdk-go
 package main
 
 import (
@@ -45,8 +45,12 @@ func subOf(tok string) string {
 }
 
 func request(tok, grade string) pepsdk.Request {
+	props := map[string]any{"id_token": tok}
+	if dev := os.Getenv("ZTOP_DEVICE_ID"); dev != "" { // 실제 설치: 민감·기밀은 기기 상태를 본다(없으면 DENY_DEVICE)
+		props["device_id"] = dev
+	}
 	return pepsdk.Request{
-		Subject:  pepsdk.Entity{Type: "user", ID: subOf(tok), Properties: map[string]any{"id_token": tok}},
+		Subject:  pepsdk.Entity{Type: "user", ID: subOf(tok), Properties: props},
 		Resource: pepsdk.Entity{Type: "web_page", ID: env("ZTOP_RESOURCE_PREFIX", "/demo/pages/") + grade, Properties: map[string]any{"n2sf_grade": grade}},
 		Action:   pepsdk.Action{Name: "read"},
 	}
@@ -130,16 +134,28 @@ func main() {
 	fmt.Println("K-ZTOP 호출 샘플 - P2 PEP SDK (Go)")
 	fmt.Printf("① 인증: 사용자 %s 의 ID 토큰을 판단 요청에 넣습니다\n", subOf(tok))
 	fmt.Println("② 권한 확인 (의무는 앱이 집행)")
-	show(ctx, "공개(O)", ask(tok, "O"))
-	show(ctx, "민감(S)", ask(tok, "S"))
-	if !show(ctx, "기밀(C)", ask(tok, "C")) && strong != "" {
-		fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
-		show(ctx, "기밀(C)", ask(strong, "C"))
+	tokS := tok // ③에서 민감(S)을 다시 물을 토큰: 추가 인증으로 열렸으면 더 강한 토큰
+	for _, g := range []struct{ grade, label string }{{"O", "공개(O)"}, {"S", "민감(S)"}, {"C", "기밀(C)"}} {
+		d := ask(tok, g.grade)
+		if show(ctx, g.label, d) {
+			continue
+		}
+		if _, step := pepsdk.StepUp(d); step && strong != "" {
+			fmt.Println("   → 더 강한 인증으로 다시 로그인한 토큰으로 다시 묻습니다")
+			if show(ctx, g.label, ask(strong, g.grade)) && g.grade == "S" {
+				tokS = strong
+			}
+		}
 	}
 	wait, _ := strconv.Atoi(env("ZTOP_WAIT", "60"))
+	first := ask(tokS, "S")
 	fmt.Printf("③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 %d초). 허용은 ttl 동안 캐시에서 답합니다\n", wait)
+	if !first.Decision {
+		fmt.Println("   민감(S)이 처음부터 허용되지 않아 차단을 볼 수 없습니다(기기 id ZTOP_DEVICE_ID·인증 수준 확인)")
+		os.Exit(4)
+	}
 	for i := 0; i < wait; i++ {
-		d := ask(tok, "S")
+		d := ask(tokS, "S")
 		if !d.Decision {
 			show(ctx, "민감(S)", d)
 			return
