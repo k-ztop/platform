@@ -117,6 +117,9 @@ type EntityValues struct {
 type Change struct {
 	Cursor string          // outbox id (UUIDv7, ordered by time)
 	Event  json.RawMessage // the CloudEvent
+	// Late marks an event read again from the overlap window before the cursor (it may have
+	// committed after the cursor's event). It does not move the reader's cursor.
+	Late bool
 }
 
 // Store is implemented by SQL (PostgreSQL, tenant schema) and Memory (tests).
@@ -131,7 +134,9 @@ type Store interface {
 	// Snapshot returns the current values of names and the revision of several entities, all
 	// read from one store snapshot (consistency snapshot, RFC 0001 3.6), in the order given.
 	Snapshot(ctx context.Context, entities []EntityKey, names []string) ([]EntityValues, error)
-	// Changes returns change events after cursor ("" = from the oldest kept).
+	// Changes returns at most limit change events after cursor ("" = from the oldest kept), in
+	// order; the cursor of the last one that is not Late is where to read from next. Before them
+	// may come Late events of the overlap window, which the caller drops when already sent.
 	Changes(ctx context.Context, after string, limit int) ([]Change, error)
 	// Advance records that consumer has received the change events up to cursor (or only that it
 	// is still there, cursor ""). Receipts use it for propagation.

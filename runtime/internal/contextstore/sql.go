@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
@@ -416,27 +417,57 @@ func readValues(ctx context.Context, tx *sql.Tx, typ, id string, names []string)
 // events whose id they have seen (duplicates are normal, RFC 0001 3.7).
 const ChangeOverlap = 2 * time.Second
 
-// Changes implements Store. The cursor is the outbox id of the last event read.
+// MaxLateChanges bounds the overlap window read again on each call, nearest the cursor first
+// (where a late commit lands). Above it (more than 2,500 events/s) only the newest are re-read.
+const MaxLateChanges = 5000
+
+// Changes implements Store. The cursor is the outbox id of the last event read. Events after it
+// come by (created_at, id) keyset, so a page always moves on however many events share the
+// overlap window; the window itself is read separately and marked Late (it used to be the start
+// of the page, and more than limit events in it stopped the stream for good, 2026-10-22 C4).
 func (s *SQL) Changes(ctx context.Context, after string, limit int) ([]Change, error) {
 	if limit <= 0 {
 		limit = 500
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id::text, doc FROM event_outbox WHERE doc->>'type' = 'kr.ztop.context.v1'
-		AND ($1 = '' OR created_at >= (SELECT created_at FROM event_outbox WHERE id = $1::uuid) - $3::interval)
-		AND ($1 = '' OR id <> $1::uuid) ORDER BY created_at, id LIMIT $2`, after, limit, fmt.Sprintf("%d milliseconds", ChangeOverlap.Milliseconds()))
+	var out []Change
+	if after != "" {
+		late, err := s.changes(ctx, `SELECT e.id::text, e.doc FROM event_outbox e, event_outbox c
+			WHERE c.id = $1::uuid AND e.doc->>'type' = 'kr.ztop.context.v1'
+			AND e.created_at >= c.created_at - $3::interval AND (e.created_at, e.id) < (c.created_at, c.id)
+			ORDER BY e.created_at DESC, e.id DESC LIMIT $2`, true, after, MaxLateChanges, fmt.Sprintf("%d milliseconds", ChangeOverlap.Milliseconds()))
+		if err != nil {
+			return nil, err
+		}
+		slices.Reverse(late)
+		out = late
+	}
+	next, err := s.changes(ctx, `SELECT id::text, doc FROM event_outbox WHERE doc->>'type' = 'kr.ztop.context.v1'
+		AND ($1 = '' OR (created_at, id) > (SELECT created_at, id FROM event_outbox WHERE id = $1::uuid))
+		ORDER BY created_at, id LIMIT $2`, false, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, next...), nil
+}
+
+func (s *SQL) changes(ctx context.Context, q string, late bool, args ...any) ([]Change, error) {
+	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer rows.Close()
 	var out []Change
 	for rows.Next() {
-		var ch Change
+		ch := Change{Late: late}
 		if err := rows.Scan(&ch.Cursor, &ch.Event); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		out = append(out, ch)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return out, nil
 }
 
 // historyDoc is the stored observation: the producer's members plus what the server set.

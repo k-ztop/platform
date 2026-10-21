@@ -542,3 +542,105 @@ func TestSQLPropagation(t *testing.T) {
 	}
 	runPropagation(t, &SQL{DB: d})
 }
+
+// scratchSQL opens the ZTOP_CONTEXT_TEST_DSN scratch schema with fresh tables, or skips.
+func scratchSQL(t *testing.T) *SQL {
+	t.Helper()
+	dsn := os.Getenv("ZTOP_CONTEXT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ZTOP_CONTEXT_TEST_DSN not set (PostgreSQL scratch schema)")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	for _, q := range testSchema {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	return &SQL{DB: d}
+}
+
+// outboxRows inserts n change events created step apart from at, numbered from first (doc "n").
+func outboxRows(t *testing.T, s *SQL, first, n int, at time.Time, step time.Duration) {
+	t.Helper()
+	if _, err := s.DB.ExecContext(context.Background(), `INSERT INTO event_outbox (id, created_at, doc)
+		SELECT gen_random_uuid(), $1::timestamptz + (i - $2) * $3::interval, jsonb_build_object('type', 'kr.ztop.context.v1', 'n', i)
+		FROM generate_series($2::int, $2::int + $4::int - 1) i`, at, first, fmt.Sprintf("%d microseconds", step.Microseconds()), n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func changeNo(t *testing.T, ch Change) int {
+	t.Helper()
+	var d struct{ N int }
+	if err := json.Unmarshal(ch.Event, &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.N
+}
+
+// More events in the overlap window than one page: reading on from the last event of each page
+// gets them all in a few pages, in order. Before the fix every page after the first started at
+// the window again, all but one event repeated, and a stream that moves only on new events
+// stopped for good (2026-10-22 C4: 155,662 events never came after 1,000 EPS).
+func TestSQLChangesMoveOnPastFullOverlap(t *testing.T) {
+	s := scratchSQL(t)
+	ctx := context.Background()
+	outboxRows(t, s, 0, 1200, base, 500*time.Microsecond) // 1,200 events in 0.6 s
+	seen, cursor, last := map[int]bool{}, "", -1
+	for page := 0; len(seen) < 1200; page++ {
+		if page == 5 {
+			t.Fatalf("after 5 pages of 500: %d of 1200 events", len(seen))
+		}
+		chs, err := s.Changes(ctx, cursor, 500)
+		if err != nil || len(chs) == 0 {
+			t.Fatalf("page %d: %d events, %v", page, len(chs), err)
+		}
+		for _, ch := range chs {
+			if n := changeNo(t, ch); !seen[n] {
+				if n < last {
+					t.Fatalf("event %d after %d", n, last)
+				}
+				seen[n], last = true, n
+			}
+		}
+		cursor = chs[len(chs)-1].Cursor
+	}
+}
+
+// The overlap window before the cursor comes again, marked Late, in order and
+// limited to the MaxLateChanges nearest the cursor; a late commit in it is read, one before not.
+func TestSQLChangesLate(t *testing.T) {
+	s := scratchSQL(t)
+	ctx := context.Background()
+	outboxRows(t, s, 0, 3, base, time.Second) // 0 s, 1 s, 2 s
+	all, err := s.Changes(ctx, "", 0)
+	if err != nil || len(all) != 3 || all[0].Late {
+		t.Fatalf("from the start: %+v %v", all, err)
+	}
+	cur := all[2].Cursor // at 2 s: the window is 0 s..2 s
+	chs, err := s.Changes(ctx, cur, 0)
+	if err != nil || len(chs) != 2 || !chs[0].Late || !chs[1].Late || changeNo(t, chs[0]) != 0 || changeNo(t, chs[1]) != 1 {
+		t.Fatalf("window: %+v %v", chs, err)
+	}
+	// commits that land after the cursor was read: one in the window, one before it, one after
+	outboxRows(t, s, 10, 1, base.Add(1500*time.Millisecond), 0)
+	outboxRows(t, s, 20, 1, base.Add(-time.Second), 0)
+	outboxRows(t, s, 30, 1, base.Add(3*time.Second), 0)
+	chs, err = s.Changes(ctx, cur, 0)
+	var got []string
+	for _, ch := range chs {
+		got = append(got, fmt.Sprintf("%d:%v", changeNo(t, ch), ch.Late))
+	}
+	if err != nil || fmt.Sprint(got) != "[0:true 1:true 10:true 30:false]" {
+		t.Fatalf("after late commits: %v %v", got, err)
+	}
+	// a page of limit after the cursor, the window still all there
+	if chs, _ := s.Changes(ctx, cur, 1); len(chs) != 4 || chs[3].Late {
+		t.Fatalf("limit 1: %+v", chs)
+	}
+}
