@@ -189,6 +189,59 @@ func runContract(t *testing.T, newStore func(t *testing.T) Store) {
 		}
 	})
 
+	t.Run("snapshot of several entities, in order", func(t *testing.T) {
+		s := newStore(t)
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 50, base, nil)))
+		other := commit(obs(t, "e2", 80, base, nil))
+		other.EntityID = "u-2048"
+		_, _, _ = s.Commit(ctx, other)
+		l, err := s.Snapshot(ctx, []EntityKey{{"user", "u-2048"}, {"user", "u-none"}, {"user", "u-1024"}}, []string{"risk.score"})
+		if err != nil || len(l) != 3 || l[0].Revision != 1 || len(l[0].Values) != 1 || !jsonHas(l[0].Values[0].Value, `"score":80`) ||
+			l[1].Revision != 0 || len(l[1].Values) != 0 || l[2].Revision != 1 || !jsonHas(l[2].Values[0].Value, `"score":50`) {
+			t.Fatalf("snapshot: %+v %v", l, err)
+		}
+	})
+
+	t.Run("snapshot never mixes two states of the store", func(t *testing.T) {
+		// A writer commits u-a then u-b, again and again: in any one state of the store u-a's
+		// revision is u-b's or one more. Reading the entities one after another (b first) can
+		// see b ahead of a; one snapshot never does.
+		s := newStore(t)
+		const n = 40
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := range n {
+				at := base.Add(time.Duration(i-n) * time.Second)
+				for _, id := range []string{"u-a", "u-b"} {
+					c := commit(obs(t, fmt.Sprintf("%s-%d", id, i), i, at, nil))
+					c.EntityID = id
+					if _, _, err := s.Commit(ctx, c); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}
+		}()
+		for reads := 0; ; reads++ {
+			select {
+			case <-done:
+				if reads == 0 {
+					t.Log("writer finished before the first read")
+				}
+				return
+			default:
+			}
+			l, err := s.Snapshot(ctx, []EntityKey{{"user", "u-b"}, {"user", "u-a"}}, []string{"risk.score"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, a := l[0].Revision, l[1].Revision; a != b && a != b+1 {
+				t.Fatalf("mixed snapshot: u-a revision %d, u-b revision %d", a, b)
+			}
+		}
+	})
+
 	t.Run("changes after a cursor", func(t *testing.T) {
 		s := newStore(t)
 		for i := range 3 {
@@ -308,6 +361,55 @@ func TestSQLContract(t *testing.T) {
 		}
 		return &SQL{DB: d}
 	})
+}
+
+// TestSQLSnapshotOneTransaction: a commit between two entities of one Snapshot is not seen for
+// the second one (one repeatable read transaction), while a separate read sees it.
+func TestSQLSnapshotOneTransaction(t *testing.T) {
+	dsn := os.Getenv("ZTOP_CONTEXT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ZTOP_CONTEXT_TEST_DSN not set (PostgreSQL scratch schema)")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for _, q := range testSchema {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	s := &SQL{DB: d}
+	if _, _, err := s.Commit(ctx, commit(obs(t, "s1", 10, base, nil))); err != nil {
+		t.Fatal(err)
+	}
+	other := commit(obs(t, "s2", 20, base, nil))
+	other.EntityID = "u-2048"
+	if _, _, err := s.Commit(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	once := false
+	s.afterEntity = func() {
+		if once {
+			return
+		}
+		once = true
+		c := commit(obs(t, "s3", 90, base.Add(time.Second), nil))
+		c.EntityID = "u-2048"
+		if _, _, err := (&SQL{DB: d}).Commit(ctx, c); err != nil {
+			t.Error(err)
+		}
+	}
+	l, err := s.Snapshot(ctx, []EntityKey{{"user", "u-1024"}, {"user", "u-2048"}}, []string{"risk.score"})
+	if err != nil || len(l) != 2 || l[1].Revision != 1 || !jsonHas(l[1].Values[0].Value, `"score":20`) {
+		t.Fatalf("the commit after the first entity shows in the snapshot: %+v %v", l, err)
+	}
+	s.afterEntity = nil
+	if vals, rev, err := s.Values(ctx, "user", "u-2048", []string{"risk.score"}); err != nil || rev != 2 || !jsonHas(vals[0].Value, `"score":90`) {
+		t.Fatalf("after: %+v %d %v", vals, rev, err)
+	}
 }
 
 func TestSQLPropagation(t *testing.T) {

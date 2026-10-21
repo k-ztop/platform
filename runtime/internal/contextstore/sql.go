@@ -21,6 +21,8 @@ import (
 // returned as ErrUnavailable (wrapped), so no receipt is ever answered for a lost write.
 type SQL struct {
 	DB *sql.DB
+	// afterEntity, in tests, runs between the entities of a Snapshot (a commit there must not show).
+	afterEntity func()
 }
 
 // Commit implements Store.
@@ -227,20 +229,46 @@ func (s *SQL) Receipt(ctx context.Context, id string) (Receipt, error) {
 
 // Values implements Store.
 func (s *SQL) Values(ctx context.Context, typ, id string, names []string) ([]Value, int64, error) {
+	l, err := s.Snapshot(ctx, []EntityKey{{Type: typ, ID: id}}, names)
+	if err != nil {
+		return nil, 0, err
+	}
+	return l[0].Values, l[0].Revision, nil
+}
+
+// Snapshot implements Store: one read-only repeatable read transaction, so every entity is read
+// from the same snapshot (a commit between two entities is either seen for both or for none).
+func (s *SQL) Snapshot(ctx context.Context, entities []EntityKey, names []string) ([]EntityValues, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}) // one snapshot
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // read only
+	out := make([]EntityValues, 0, len(entities))
+	for _, e := range entities {
+		vals, rev, err := readValues(ctx, tx, e.Type, e.ID, names)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		out = append(out, EntityValues{Values: vals, Revision: rev})
+		if s.afterEntity != nil {
+			s.afterEntity()
+		}
+	}
+	return out, nil
+}
+
+// readValues reads one entity's revision and current values inside tx.
+func readValues(ctx context.Context, tx *sql.Tx, typ, id string, names []string) ([]Value, int64, error) {
 	var rev int64
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM context_entities WHERE entity_type = $1 AND entity_id = $2), 0)`, typ, id).Scan(&rev); err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, 0, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT name, source, value, observed_at, coalesce(effective_expires_at, expires_at), quality, provenance, coalesce(revision, 0)
 		FROM pip_attributes WHERE entity_type = $1 AND entity_id = $2 AND (cardinality($3::text[]) = 0 OR name = ANY($3::text[])) ORDER BY name, source`,
 		typ, id, textArray(names))
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []Value
@@ -249,7 +277,7 @@ func (s *SQL) Values(ctx context.Context, typ, id string, names []string) ([]Val
 		var exp sql.NullTime
 		var quality, prov []byte
 		if err := rows.Scan(&v.Name, &v.Source, &v.Value, &v.ObservedAt, &exp, &quality, &prov, &v.Revision); err != nil {
-			return nil, 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return nil, 0, err
 		}
 		if exp.Valid {
 			v.EffectiveExpiresAt = exp.Time

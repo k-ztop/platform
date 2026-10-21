@@ -155,6 +155,24 @@ func (m *Memory) Receipt(_ context.Context, id string) (Receipt, error) {
 func (m *Memory) Values(_ context.Context, typ, id string, names []string) ([]Value, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	vals, rev := m.values(typ, id, names)
+	return vals, rev, nil
+}
+
+// Snapshot implements Store: every entity under one hold of the lock.
+func (m *Memory) Snapshot(_ context.Context, entities []EntityKey, names []string) ([]EntityValues, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]EntityValues, 0, len(entities))
+	for _, e := range entities {
+		vals, rev := m.values(e.Type, e.ID, names)
+		out = append(out, EntityValues{Values: vals, Revision: rev})
+	}
+	return out, nil
+}
+
+// values reads one entity (caller holds mu).
+func (m *Memory) values(typ, id string, names []string) ([]Value, int64) {
 	want := map[string]bool{}
 	for _, n := range names {
 		want[n] = true
@@ -166,7 +184,7 @@ func (m *Memory) Values(_ context.Context, typ, id string, names []string) ([]Va
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name+out[i].Source < out[j].Name+out[j].Source })
-	return out, m.revision[typ+"\x00"+id], nil
+	return out, m.revision[typ+"\x00"+id]
 }
 
 // Changes implements Store.

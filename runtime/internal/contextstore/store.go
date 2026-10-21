@@ -100,6 +100,17 @@ type Value struct {
 	Revision             int64
 }
 
+// EntityKey is one canonical entity of the tenant.
+type EntityKey struct {
+	Type, ID string
+}
+
+// EntityValues are one entity's current values and its context revision (0 = never written).
+type EntityValues struct {
+	Values   []Value
+	Revision int64
+}
+
 // Change is one committed change event read back from the outbox (GET /context/v1/changes).
 type Change struct {
 	Cursor string          // outbox id (UUIDv7, ordered by time)
@@ -115,6 +126,9 @@ type Store interface {
 	Receipt(ctx context.Context, receiptID string) (Receipt, error)
 	// Values returns the current values of names for one entity, every source.
 	Values(ctx context.Context, entityType, entityID string, names []string) ([]Value, int64, error)
+	// Snapshot returns the current values of names and the revision of several entities, all
+	// read from one store snapshot (consistency snapshot, RFC 0001 3.6), in the order given.
+	Snapshot(ctx context.Context, entities []EntityKey, names []string) ([]EntityValues, error)
 	// Changes returns change events after cursor ("" = from the oldest kept).
 	Changes(ctx context.Context, after string, limit int) ([]Change, error)
 	// Advance records that consumer has received the change events up to cursor (or only that it
