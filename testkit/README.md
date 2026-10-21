@@ -70,6 +70,23 @@ ztop-testkit fake-mfa -listen 127.0.0.1:18480 -answer approved -amr hwk \
 - 거래마다 사용자·방식·acr·클라이언트만 찍고 비밀값은 찍지 않습니다. 멈출 때 규약 위반(빠진 필드, 틀린 Bearer)을 보여 줍니다.
 - 단계의 amr·인증 수준은 이 제품이 보고한 amr이 아니라 실행 설정 `default.reference.value`와 LoaMapping으로 정해집니다. 제품의 amr은 `required_amr` 검사에만 씁니다.
 
+### PCH 성능 기준선 (ztop-pch-bench)
+
+PCH(`ztop-pip` `/context/v1`)의 ContextQuery·단건 durable ingest 지연을 **정해진 초당 요청 수**로 잰다(PCH 설계 인수 시험 5절의 조건). 요청 i는 앞선 응답과 상관없이 `시작 + i/초당 수`에 보내므로, 서버가 느려지면 처리량이 줄어드는 대신 지연으로 드러난다. 지연은 예정 시각부터 세고, 보낸 때부터 잰 응답 시간도 함께 낸다. **측정값과 조건만 내고 목표 달성 여부는 판정하지 않는다.**
+
+```bash
+go build -o ztop-pch-bench ./cmd/ztop-pch-bench
+# 저장소 데우기: 대상 10개에 관측 1건씩 (송신자 인증서, Source에 allowed_attributes risk.* 필요)
+./ztop-pch-bench seed  -url https://127.0.0.1:8182 -source siem-virtual -cert sender.crt -key sender.key -ca ca.crt
+# ContextQuery: 요청마다 10대상 x 속성 목록, 초당 1,000건 30초 (구성요소 인증서)
+./ztop-pch-bench query -url https://127.0.0.1:8182 -cert pdp.crt -key pdp.key -ca ca.crt -rate 1000 -duration 30s    -attributes risk.score,device.posture,authn.last_acr,n2sf.clearance
+# 단건 durable ingest: 1KiB 관측, 초당 1,000건 30초 (DB 커밋 뒤 202)
+./ztop-pch-bench ingest -url https://127.0.0.1:8182 -source siem-virtual -cert sender.crt -key sender.key -ca ca.crt -rate 1000 -size 1024
+```
+
+- 대상 이름은 `-entity-prefix`(기본 `u-bench-`)로 실제 사용자와 겹치지 않게 한다. 넣는 위험 점수는 0~29이고 5분 뒤 만료된다.
+- `-json`은 조건과 결과를 JSON으로 낸다. 결과 문서에는 "측정값(조건)"으로 적는다.
+
 ## 구현 순서 (2026-10-18)
 
 뼈대 런타임(포트 없음)에 처음 돌린 결과: **PASS 3 · NOTIMPL 66 · SKIP 5**. 그 목록 순서(pdp → pip → events → tool → adapter → pepagent → mgmt)대로 구현했고, 지금은 각 구성요소 `go test`에서:

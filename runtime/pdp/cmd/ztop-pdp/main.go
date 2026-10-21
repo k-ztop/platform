@@ -81,6 +81,7 @@ func run(args []string, stdout io.Writer) int {
 	actionCallers := fs.String("action-callers", env("ACTION_CALLERS", ""), "comma-separated certificate names that may ask POST /context/v1/action-decisions (the management server); empty = any K-ZTOP component, never a PEP")
 	maxLease := fs.Duration("action-max-lease", envDur("ACTION_MAX_LEASE", 24*time.Hour), "longest block or restriction approved without an operator (RFC 0001 3.8)")
 	contextAPI := fs.Bool("pip-context-api", env("PIP_CONTEXT_API", "") == "true", "read attributes with the PCH policy context query (/context/v1/query, RFC 0001) instead of F2: quality and validity are kept")
+	unknownQuality := fs.String("pip-context-unknown-quality", env("PIP_CONTEXT_UNKNOWN_QUALITY", "missing"), "with -pip-context-api, a value without quality evidence (quality unknown: written by the older /pip/v1 paths, feeds, the response engine): missing = not used (QUALITY_INSUFFICIENT), use = used as F2 does")
 	staleMissing := fs.Bool("stale-as-missing", env("STALE_AS_MISSING", "true") != "false", "F2 values marked stale count as missing (STALE), not as current (D140)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
 	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
@@ -95,6 +96,10 @@ func run(args []string, stdout io.Writer) int {
 	metricsOn := fs.Bool("metrics", env("METRICS", "") == "true", "serve GET /metrics in the Prometheus text format (optional profile)")
 	insecure := fs.Bool("insecure", env("INSECURE", "") == "true", "development only: no client certificate, trust context.pep_id")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *unknownQuality != "missing" && *unknownQuality != "use" {
+		fmt.Fprintln(os.Stderr, "-pip-context-unknown-quality: missing or use")
 		return 2
 	}
 	switch {
@@ -131,7 +136,7 @@ func run(args []string, stdout io.Writer) int {
 	}
 	if *pipURL != "" {
 		if *contextAPI {
-			cfg.PIP = &server.ContextClient{URL: *pipURL, Tenant: *tenant, HTTP: pipHTTP}
+			cfg.PIP = &server.ContextClient{URL: *pipURL, Tenant: *tenant, HTTP: pipHTTP, UseUnknownQuality: *unknownQuality == "use"}
 		} else {
 			cfg.PIP = &server.PIPClient{URL: *pipURL, HTTP: pipHTTP, StaleAsMissing: *staleMissing}
 		}

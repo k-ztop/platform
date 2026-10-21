@@ -45,5 +45,6 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 - 주체(사용자)의 위험 점수가 없으면 그 기기의 위험 점수로 메우지 않는다. 기기 점수는 지금처럼 더 위험한 쪽으로 함께 보되(`DENY_RISK`), 주체 자신의 점수가 없다는 사실은 정책 입력 `RiskIncomplete`로 따로 넘어가 `risk_unavailable: deny` 칸(N2SF S·C 등)은 `EVAL_ATTRIBUTE_MISSING`으로 닫힌다. 고치기 전에는 기기의 기준 규칙 0점 때문에 사용자 위험이 없어도 S가 허용됐다(시험 서버 실측 2026-10-20). **현행 동작 변경**: 위험 점수가 없는 사용자는 이제 S·C에서 막힌다.
 - 기기 쪽 "없음" 이유가 주체의 값을 가리지 않는다(대상별로 모은 뒤 합침).
 - F2 응답의 `source`·`observed_at`·`stale`을 버리지 않는다. `stale: true` 값은 기본으로 없음(`STALE`)으로 본다(`-stale-as-missing`, 기본 켜짐, `false`로 예전 동작).
-- `-pip-context-api`(기본 꺼짐): F2 대신 PCH의 `POST /context/v1/query`로 읽는다. 값의 유효 기한은 `usable_until`(만료와 최대 나이), 품질이 `unknown`인 값은 `QUALITY_INSUFFICIENT`로 없음.
-- 아직 안 한 것(M3 다음 단계): 정책 묶음의 `required_context` 목록, 결정 context의 `context_snapshot_id`·`context_revisions`와 늦게 온 permit 거절(T22).
+- `-pip-context-api`(실행 파일 기본 꺼짐, **설치판은 켬** 2026-10-21): F2 대신 PCH의 `POST /context/v1/query`로 읽는다. 값의 유효 기한은 `usable_until`(만료와 최대 나이). 결정 context에 `context_snapshot_id`·`context_revisions`를 남기고, 판단 중 revision이 바뀐 permit은 버리고 한 번 더 판단한다(두 번째도 바뀌면 `POLICY_CONTEXT_INCOMPLETE`).
+- `-pip-context-unknown-quality missing|use`(기본 `missing`, 설치판 `use`): 품질 근거가 없는 값(`unknown`: 예전 `/pip/v1`·피드·대응 엔진이 쓴 값)을 `missing`이면 `QUALITY_INSUFFICIENT`로 없음, `use`면 F2처럼 쓴다. 설치판은 F2로 읽던 때와 같은 결정을 내도록 `use`다. 엄격하게 가려면 정책을 검토한 뒤 `missing`.
+- revision은 `/context/v1`로 커밋된 관측만 올린다. 예전 경로 값의 변화는 기존 무효화 신호로 처리된다.

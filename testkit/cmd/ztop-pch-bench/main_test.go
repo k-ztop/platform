@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
+// Created: 2026-10-21
+// Purpose: Tests of ztop-pch-bench: request shapes, open load at the asked rate, error counting.
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/k-ztop/platform/testkit/kit"
+)
+
+func TestObservationShape(t *testing.T) {
+	c := config{Mode: "ingest", Tenant: "default", Source: "siem-virtual", Attribute: "risk.score", Size: 1024, RunID: "r1",
+		EntityType: "user", EntityIDs: []string{"u-bench-0", "u-bench-1"}}
+	a, b := observation(c, 0, time.Now()), observation(c, 1, time.Now())
+	if len(a) < 1024 || len(a) > 1100 {
+		t.Fatalf("size %d", len(a))
+	}
+	var oa, ob map[string]any
+	_ = json.Unmarshal(a, &oa)
+	_ = json.Unmarshal(b, &ob)
+	if oa["event_id"] == ob["event_id"] || oa["entity"].(map[string]any)["id"] == ob["entity"].(map[string]any)["id"] {
+		t.Fatalf("ids: %v %v", oa["event_id"], ob["event_id"])
+	}
+	// The body is a valid observation.v1 when the spec checkout is next to the platform tree.
+	if spec := kit.FindSpec(""); spec != nil {
+		if err := spec.Validate("data-model/observation.v1.schema.json", a); err != nil {
+			t.Fatalf("observation.v1: %v", err)
+		}
+	} else {
+		t.Log("no spec checkout: schema not checked")
+	}
+}
+
+func TestLoadOpenRate(t *testing.T) {
+	var mu sync.Mutex
+	var queries []map[string]any
+	n := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		n++
+		k := n
+		if k == 1 {
+			var q map[string]any
+			_ = json.Unmarshal(b, &q)
+			queries = append(queries, q)
+		}
+		mu.Unlock()
+		if k%10 == 0 {
+			w.WriteHeader(http.StatusServiceUnavailable) // every 10th fails
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer ts.Close()
+	c := config{Mode: "query", URL: ts.URL, Tenant: "default", Rate: 200, Duration: time.Second, Warmup: 200 * time.Millisecond,
+		EntityType: "user", EntityIDs: []string{"u-0", "u-1", "u-2"}, Attributes: []string{"risk.score", "device.posture"}, MaxInflight: 100}
+	start := time.Now()
+	r := load(context.Background(), c, ts.Client().Do, request(c))
+	el := time.Since(start)
+	if el < 1100*time.Millisecond || el > 3*time.Second {
+		t.Fatalf("run took %s", el)
+	}
+	if r.Sent != 200 || r.OK+r.Errors["status_503"] != 200 || r.Errors["status_503"] < 15 || r.Errors["status_503"] > 25 {
+		t.Fatalf("counts: %+v", r)
+	}
+	if r.Achieved < 120 || r.Achieved > 260 || r.Service.P50 < 2 || r.Latency.P95 < r.Service.P50 {
+		t.Fatalf("rate and latency: %+v", r)
+	}
+	q := queries[0]
+	if q["tenant_id"] != "default" || len(q["entities"].([]any)) != 3 || len(q["attributes"].([]any)) != 2 || q["consistency"] != "snapshot" {
+		t.Fatalf("query: %v", q)
+	}
+}
+
+func TestReportSaysMeasuredOnly(t *testing.T) {
+	var out bytes.Buffer
+	c := config{Mode: "query", Rate: 1000, Duration: time.Second, PerRequest: 10, Attributes: []string{"risk.score"}}
+	_ = report(&out, c, result{Errors: map[string]int{}}, false)
+	if !strings.Contains(out.String(), "목표 판정 아님") || strings.Contains(out.String(), "PASS") {
+		t.Fatalf("%s", out.String())
+	}
+}

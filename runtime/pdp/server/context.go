@@ -20,7 +20,8 @@ import (
 // ContextClient reads attributes with POST /context/v1/query and implements
 // DetailedSource, so the decision code is the same as with F2. Differences from F2:
 //   - the end of validity of a value is its usable_until (expiry and max age together);
-//   - a value whose quality is unknown is not used: it is missing with QUALITY_INSUFFICIENT;
+//   - a value whose quality is unknown is not used: it is missing with QUALITY_INSUFFICIENT
+//     (UseUnknownQuality: used as F2 does, for values of the older paths that carry no quality);
 //   - every reason (NO_SOURCE, EXPIRED, STALE, UNKNOWN_ATTRIBUTE, AMBIGUOUS_ALIAS ...) is kept.
 type ContextClient struct {
 	URL    string
@@ -28,6 +29,9 @@ type ContextClient struct {
 	HTTP   *http.Client
 	// MaxAge per attribute name for the query (0: the catalog's).
 	MaxAge map[string]int
+	// UseUnknownQuality uses values whose quality is unknown (written by /pip/v1, feeds, the
+	// response engine) instead of reporting them missing: decisions then read what F2 gives.
+	UseUnknownQuality bool
 }
 
 // Attributes implements AttributeSource.
@@ -91,7 +95,7 @@ func (c *ContextClient) Lookup(ctx context.Context, et, id string, names []strin
 		r.Revision = snap.EntityRevisions[0].Revision
 	}
 	for _, v := range snap.Values {
-		if v.Quality.Status == "unknown" {
+		if v.Quality.Status == "unknown" && !c.UseUnknownQuality {
 			r.Missing[v.Attribute] = "QUALITY_INSUFFICIENT"
 			continue
 		}

@@ -57,6 +57,12 @@ func TestContextClient(t *testing.T) {
 	if r.Missing["n2sf.clearance"] != "STALE" {
 		t.Fatalf("missing reason: %+v", r.Missing)
 	}
+	// UseUnknownQuality (the installed PDP): the value of an older path is used as F2 does.
+	c.UseUnknownQuality = true
+	r, _ = c.Lookup(context.Background(), "user", "u-1", []string{"risk.score", "device.posture", "n2sf.clearance"})
+	if v, used := r.Values["device.posture"]; !used || v.(map[string]any)["managed"] != true || r.Missing["device.posture"] != "" || r.Meta["device.posture"].Source != "edr" {
+		t.Fatalf("unknown quality with UseUnknownQuality: %+v", r)
+	}
 	attrs, _ := asked["attributes"].([]any)
 	if asked["tenant_id"] != "default" || len(attrs) != 3 || attrs[0].(map[string]any)["max_age_seconds"] != 60.0 {
 		t.Fatalf("query sent: %v", asked)
