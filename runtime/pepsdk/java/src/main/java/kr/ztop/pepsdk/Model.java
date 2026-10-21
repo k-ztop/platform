@@ -34,6 +34,8 @@ public final class Model {
 
     public static final String DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
     public static final String ALLOW_FAILSAFE = "ALLOW_FAILSAFE";
+    /** A permit decided twice on a context that changed meanwhile is not used. */
+    public static final String POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";
     public static final String DENY_OBLIGATION_UNSUPPORTED = "DENY_OBLIGATION_UNSUPPORTED";
 
     /** An AuthZEN subject or resource. */

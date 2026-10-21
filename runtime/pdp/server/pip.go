@@ -44,6 +44,19 @@ type DetailedSource interface {
 	Lookup(ctx context.Context, entityType, entityID string, names []string) (F2Result, error)
 }
 
+// EntityLookup is one entity of a ManySource lookup and the names asked for it.
+type EntityLookup struct {
+	Type, ID string
+	Names    []string
+}
+
+// ManySource reads several entities in one call, results in the order asked (the policy
+// context query, D148). The PDP uses it for the subject and its device together and for the
+// revision check after a permit.
+type ManySource interface {
+	LookupMany(ctx context.Context, ls []EntityLookup) ([]F2Result, error)
+}
+
 // AttributeMeta is the evidence of one value.
 type AttributeMeta struct {
 	Source     string

@@ -220,6 +220,9 @@ func (c *Client) Evaluate(ctx context.Context, req Request) (Decision, error) {
 					if d.Decision && try == 0 {
 						continue
 					}
+					if d.Decision { // late again: not used (the PDP denies the same way, PCH-T22)
+						return c.lateDeny(d), nil
+					}
 					return d, nil
 				}
 				c.remember(key, req, d)
@@ -274,6 +277,10 @@ func (c *Client) Evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 		items[j] = reqs[i]
 	}
 	body, _ := json.Marshal(map[string]any{"evaluations": items})
+	snaps := make([]genSnap, len(ask))
+	for j, i := range ask {
+		snaps[j] = c.snapshot(entityKeys(reqs[i]))
+	}
 	raw, err := c.post(ctx, "/access/v1/evaluations", body)
 	var ce *ClientError
 	if errors.As(err, &ce) {
@@ -298,6 +305,18 @@ func (c *Client) Evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 		if ok {
 			if d, perr := parseDecision(res.Evaluations[j]); perr == nil {
 				d.Source = "online"
+				if c.snapshot(entityKeys(reqs[i])) != snaps[j] || c.oldContext(d) {
+					// late: a permit is asked again on its own, nothing is cached
+					if d.Decision {
+						if d2, err := c.Evaluate(ctx, reqs[i]); err == nil {
+							d = d2
+						} else {
+							d = c.lateDeny(d)
+						}
+					}
+					out[i] = d
+					continue
+				}
 				c.remember(keys[i], reqs[i], d)
 				out[i] = d
 				continue
@@ -394,7 +413,21 @@ func (c *Client) remember(key string, req Request, d Decision) {
 			return // full of live entries: ask the PDP rather than grow
 		}
 	}
-	c.cache[key] = entry{d: d, expires: time.Now().Add(time.Duration(d.Context.TTL) * time.Second), keys: entityKeys(req)}
+	ttl := time.Duration(d.Context.TTL) * time.Second
+	if ttl > MaxCacheTTL {
+		ttl = MaxCacheTTL
+	}
+	c.cache[key] = entry{d: d, expires: time.Now().Add(ttl), keys: entityKeys(req)}
+}
+
+// MaxCacheTTL bounds how long a permit is kept, whatever ttl the PDP gives (policy model v0.2:
+// at most 300 s).
+const MaxCacheTTL = 300 * time.Second
+
+// lateDeny is the deny for a permit decided twice on a context that changed meanwhile.
+func (c *Client) lateDeny(d Decision) Decision {
+	return Decision{Decision: false, Source: d.Source, Context: DecisionContext{DecisionID: d.Context.DecisionID,
+		ReasonCodes: []string{DenyContextChanged}, PolicyRevision: d.Context.PolicyRevision, Result: "deny"}}
 }
 
 // NoteContextRevision records the newest context revision of an entity, as an F5 reevaluate
@@ -471,6 +504,9 @@ func (c *Client) SetFailsafe(mode string) error {
 
 // failsafe builds the SDK's own decision while the PDP is unavailable. In cache mode the cache
 // was already consulted, so reaching here means no valid entry.
+// DenyContextChanged: the PDP permitted twice on a context that changed while it decided.
+const DenyContextChanged = "POLICY_CONTEXT_INCOMPLETE"
+
 func (c *Client) failsafe(req Request) Decision {
 	c.mu.Lock()
 	mode, rev := c.cfg.Failsafe, c.lastRev

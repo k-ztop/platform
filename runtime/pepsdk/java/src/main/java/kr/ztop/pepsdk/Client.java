@@ -122,7 +122,7 @@ public final class Client {
                     if (d.decision() && attempt == 0) {
                         continue;
                     }
-                    return d;
+                    return d.decision() ? lateDeny(d) : d; // late again: not used (the PDP denies the same way)
                 }
                 remember(key, req, d);
                 return d;
@@ -154,6 +154,8 @@ public final class Client {
         if (!ask.isEmpty()) {
             List<Object> items = new ArrayList<>();
             ask.forEach(i -> items.add(reqs.get(i)));
+            List<List<Long>> snaps = new ArrayList<>();
+            ask.forEach(i -> snaps.add(snapshot(entityKeys(reqs.get(i)))));
             Object res = null;
             try {
                 res = Json.parse(post("/access/v1/evaluations", Json.write(Map.of("evaluations", items), false)));
@@ -176,7 +178,10 @@ public final class Client {
             for (int j = 0; j < ask.size(); j++) {
                 int i = ask.get(j);
                 Decision d = ok ? parseValue(list.get(j)) : null;
-                if (d != null) {
+                if (d != null && (!snaps.get(j).equals(snapshot(entityKeys(reqs.get(i)))) || oldContext(d))) {
+                    // late: a permit is asked again on its own, nothing is cached
+                    out[i] = d.decision() ? evaluate(reqs.get(i)) : d;
+                } else if (d != null) {
                     remember(keys[i], reqs.get(i), d);
                     out[i] = d;
                 } else {
@@ -205,8 +210,10 @@ public final class Client {
             return false;
         }
         for (Object o : revs) {
-            if (o instanceof Map<?, ?> r && r.get("revision") instanceof Number n
-                    && n.longValue() < minRev.getOrDefault(r.get("entity_type") + "/" + r.get("entity_id"), 0L)) {
+            if (!(o instanceof Map<?, ?> r) || !(r.get("revision") instanceof Number n)) {
+                return true; // unreadable: not trusted to be current
+            }
+            if (n.longValue() < minRev.getOrDefault(r.get("entity_type") + "/" + r.get("entity_id"), 0L)) {
                 return true;
             }
         }
@@ -305,7 +312,25 @@ public final class Client {
                 return; // full of live entries: ask the PDP rather than grow
             }
         }
-        cache.put(key, new Entry(d, now + d.ttl() * 1000, entityKeys(req)));
+        cache.put(key, new Entry(d, now + Math.min(d.ttl(), MAX_CACHE_TTL_SECONDS) * 1000, entityKeys(req)));
+    }
+
+    /** A permit is kept at most this long, whatever ttl the PDP gives (policy model v0.2). */
+    public static final long MAX_CACHE_TTL_SECONDS = 300;
+
+    /** The deny for a permit decided twice on a context that changed meanwhile. */
+    private Decision lateDeny(Decision d) {
+        Map<String, Object> cx = new LinkedHashMap<>();
+        if (d.context() != null && d.context().get("decision_id") != null) {
+            cx.put("decision_id", d.context().get("decision_id"));
+        }
+        cx.put("reason_codes", List.of(Model.POLICY_CONTEXT_INCOMPLETE));
+        if (!d.policyRevision().isEmpty()) {
+            cx.put("policy_revision", d.policyRevision());
+        }
+        cx.put("result", "deny");
+        cx.put("ttl", 0L);
+        return new Decision(false, cx, d.source());
     }
 
     private Decision failsafe(Request req) {

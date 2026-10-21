@@ -20,6 +20,10 @@
 export type Failsafe = "deny" | "allow" | "cache";
 
 export const DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
+/** A permit decided twice on a context that changed meanwhile is not used. */
+export const POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";
+/** A permit is kept at most this long (seconds), whatever ttl the PDP gives (policy model v0.2). */
+export const MAX_CACHE_TTL = 300;
 export const ALLOW_FAILSAFE = "ALLOW_FAILSAFE";
 export const DENY_OBLIGATION_UNSUPPORTED = "DENY_OBLIGATION_UNSUPPORTED";
 
@@ -159,7 +163,7 @@ export class Client {
           // an invalidate came while the PDP was deciding, or the PDP read a context older than a
           // revision given to noteContextRevision: not cached, a permit asked again
           if (d.decision && attempt === 0) continue;
-          return d;
+          return d.decision ? lateDeny(d) : d; // late again: not used (the PDP denies the same way)
         }
         this.remember(key, req, d);
         return d;
@@ -182,6 +186,7 @@ export class Client {
     });
     if (ask.length === 0) return out;
     let res: unknown;
+    const snaps = ask.map((i) => this.snapshot(entityKeys(reqs[i])));
     try {
       res = await this.post("/access/v1/evaluations", { evaluations: ask.map((i) => reqs[i]) });
     } catch (e) {
@@ -194,15 +199,21 @@ export class Client {
     }
     const list = (res as { evaluations?: unknown[] } | undefined)?.evaluations;
     const ok = Array.isArray(list) && list.length === ask.length;
+    const late: number[] = [];
     ask.forEach((i, j) => {
       const d = ok ? parseDecision(list[j]) : undefined;
-      if (d) {
+      if (d && (snaps[j] !== this.snapshot(entityKeys(reqs[i])) || this.oldContext(d))) {
+        // late: a permit is asked again on its own, nothing is cached
+        out[i] = d;
+        if (d.decision) late.push(i);
+      } else if (d) {
         this.remember(keys[i], reqs[i], d);
         out[i] = d;
       } else {
         out[i] = this.failsafe(reqs[i]);
       }
     });
+    for (const i of late) out[i] = await this.evaluate(reqs[i]);
     return out;
   }
 
@@ -220,7 +231,8 @@ export class Client {
 
   private oldContext(d: Decision): boolean {
     for (const r of d.context.context_revisions ?? []) {
-      if (typeof r?.revision === "number" && r.revision < (this.minRev.get(`${r.entity_type}/${r.entity_id}`) ?? 0)) return true;
+      if (typeof r?.revision !== "number") return true; // unreadable: not trusted to be current
+      if (r.revision < (this.minRev.get(`${r.entity_type}/${r.entity_id}`) ?? 0)) return true;
     }
     return false;
   }
@@ -295,7 +307,7 @@ export class Client {
       for (const [k, e] of this.cache) if (now > e.expires) this.cache.delete(k);
       if (this.cache.size >= this.maxEntries) return; // full of live entries: ask the PDP rather than grow
     }
-    this.cache.set(key, { d, expires: Date.now() + d.context.ttl * 1000, keys: entityKeys(req) });
+    this.cache.set(key, { d, expires: Date.now() + Math.min(d.context.ttl, MAX_CACHE_TTL) * 1000, keys: entityKeys(req) });
   }
 
   private failsafe(req: Request): Decision {
@@ -313,6 +325,21 @@ export class Client {
       },
     };
   }
+}
+
+/** The deny for a permit decided twice on a context that changed meanwhile. */
+function lateDeny(d: Decision): Decision {
+  return {
+    decision: false,
+    source: d.source,
+    context: {
+      decision_id: d.context.decision_id,
+      reason_codes: [POLICY_CONTEXT_INCOMPLETE],
+      policy_revision: d.context.policy_revision,
+      result: "deny",
+      ttl: 0,
+    },
+  };
 }
 
 function parseDecision(v: unknown): Decision | undefined {
@@ -397,7 +424,7 @@ export class Enforcer {
     if (!d.decision) return { ok: false };
     for (const o of d.context.obligations ?? []) {
       if (this.ignore.includes(o.type)) continue;
-      const h = this.handlers[o.type];
+      const h = Object.hasOwn(this.handlers, o.type) ? this.handlers[o.type] : undefined; // not Object.prototype keys
       if (!h) return { ok: false, reason: `${DENY_OBLIGATION_UNSUPPORTED}: obligation "${o.type}" cannot be carried out here` };
       try {
         await h(o);

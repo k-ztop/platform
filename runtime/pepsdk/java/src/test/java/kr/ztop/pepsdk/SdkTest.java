@@ -151,6 +151,44 @@ public final class SdkTest {
         }
     }
 
+    // PCH-T22: a permit late twice is not used (deny POLICY_CONTEXT_INCOMPLETE, as the PDP does)
+    static void latePermitTwice() throws Exception {
+        Client[] c = new Client[1];
+        AtomicInteger n = new AtomicInteger();
+        try (Fake f = new Fake((path, body) -> {
+            n.incrementAndGet();
+            c[0].invalidate("user", "u-1");
+            return new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":300}}");
+        })) {
+            c[0] = new Client(Client.Config.of(f.url(), null));
+            Decision d = c[0].evaluate(req("u-1", "S"));
+            check(!d.decision() && d.has(Model.POLICY_CONTEXT_INCOMPLETE) && n.get() == 2, "late twice denied: " + d + " after " + n.get());
+        }
+    }
+
+    // PCH-T22 in a batch: a late permit is asked again on its own, the others are used and cached
+    @SuppressWarnings("unchecked")
+    static void batchLatePermit() throws Exception {
+        Client[] c = new Client[1];
+        AtomicInteger batches = new AtomicInteger();
+        AtomicInteger singles = new AtomicInteger();
+        try (Fake f = new Fake((path, body) -> {
+            if (path.endsWith("/evaluations")) {
+                batches.incrementAndGet();
+                c[0].invalidate("user", "u-1");
+                return new Answer(200, "{\"evaluations\":[{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":300}},"
+                        + "{\"decision\":true,\"context\":{\"decision_id\":\"d-2\",\"ttl\":300}}]}");
+            }
+            singles.incrementAndGet();
+            return new Answer(200, "{\"decision\":false,\"context\":{\"decision_id\":\"d-3\",\"reason_codes\":[\"DENY_RISK\"]}}");
+        })) {
+            c[0] = new Client(Client.Config.of(f.url(), null));
+            List<Decision> out = c[0].evaluations(List.of(req("u-1", "O"), req("u-2", "O")));
+            check(!out.get(0).decision() && out.get(1).decision() && singles.get() == 1,
+                "batch late permit: " + out + " singles " + singles.get());
+        }
+    }
+
     static void failsafe() throws Exception {
         try (Fake f = new Fake((p, b) -> new Answer(503, "{}"))) {
             Decision deny = new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
@@ -219,6 +257,8 @@ public final class SdkTest {
         cacheAndInvalidate();
         latePermit();
         oldContextRevision();
+        latePermitTwice();
+        batchLatePermit();
         failsafe();
         clientError();
         batch();

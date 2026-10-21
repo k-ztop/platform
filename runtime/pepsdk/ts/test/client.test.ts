@@ -158,3 +158,49 @@ test("a permit read on a context older than a noted revision is asked again, not
     s.close();
   }
 });
+
+test("a permit late twice is denied (PCH-T22)", async () => {
+  let c: Client;
+  const p = await pdp((_path, _b, res) => {
+    c.invalidate("user", "u-1");
+    json(res, 200, { decision: true, context: { decision_id: "d-1", ttl: 300 } });
+  });
+  try {
+    c = new Client({ pdp: p.url });
+    const d = await c.evaluate(req("u-1", "S"));
+    assert.equal(d.decision, false);
+    assert.deepEqual(d.context.reason_codes, ["POLICY_CONTEXT_INCOMPLETE"]);
+    assert.equal(p.calls(), 2);
+  } finally {
+    p.close();
+  }
+});
+
+test("a late permit in a batch is asked again on its own (PCH-T22)", async () => {
+  let c: Client;
+  let singles = 0;
+  const p = await pdp((path, _b, res) => {
+    if (path.endsWith("/evaluations")) {
+      c.invalidate("user", "u-1");
+      json(res, 200, { evaluations: [{ decision: true, context: { decision_id: "d-1", ttl: 300 } }, { decision: true, context: { decision_id: "d-2", ttl: 300 } }] });
+      return;
+    }
+    singles++;
+    json(res, 200, { decision: false, context: { decision_id: "d-3", reason_codes: ["DENY_RISK"] } });
+  });
+  try {
+    c = new Client({ pdp: p.url });
+    const out = await c.evaluations([req("u-1"), req("u-2")]);
+    assert.equal(out[0].decision, false);
+    assert.equal(out[1].decision, true);
+    assert.equal(singles, 1);
+  } finally {
+    p.close();
+  }
+});
+
+test("Object.prototype keys are not obligation handlers (PCH-T25)", async () => {
+  const e = new Enforcer({});
+  const r = await e.enforce({ decision: true, source: "online", context: { ttl: 0, obligations: [{ type: "constructor" }, { type: "toString" }] } } as any);
+  assert.equal(r.ok, false);
+});

@@ -141,3 +141,100 @@ func TestLatePermitRedecided(t *testing.T) {
 		}
 	}
 }
+
+// D148: a permit for a user on a device costs two policy context queries (subject and device
+// together, then the revision check of both), not four. Each entity keeps its own values and
+// missing reasons; a name asked only of the other entity does not leak in.
+func TestSubjectAndDeviceInOneQuery(t *testing.T) {
+	var queries [][]any
+	devRev := int64(7)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		ents, _ := q["entities"].([]any)
+		queries = append(queries, ents)
+		user := map[string]any{"type": "user", "id": "u-1"}
+		dev := map[string]any{"type": "device", "id": "d-1"}
+		ok := map[string]any{"status": "complete"}
+		until := time.Now().Add(time.Minute)
+		_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": "snap", "entity_revisions": []any{
+			map[string]any{"entity": user, "revision": 3}, map[string]any{"entity": dev, "revision": devRev}},
+			"values": []any{
+				map[string]any{"entity": user, "attribute": "risk.score", "value": map[string]any{"score": 10}, "observed_at": time.Now(), "usable_until": until, "quality": ok},
+				map[string]any{"entity": dev, "attribute": "device.posture", "value": map[string]any{"managed": true}, "observed_at": time.Now(), "usable_until": until, "quality": ok},
+				map[string]any{"entity": dev, "attribute": "n2sf.clearance", "value": "S", "observed_at": time.Now(), "usable_until": until, "quality": ok},
+			},
+			"missing": []any{map[string]any{"entity": dev, "attribute": "risk.score", "reason": "NO_SOURCE"},
+				map[string]any{"entity": user, "attribute": "device.posture", "reason": "NO_SOURCE"}}})
+	}))
+	defer ts.Close()
+	pip := &server.ContextClient{URL: ts.URL, Tenant: "default", HTTP: ts.Client()}
+	rs, err := pip.LookupMany(context.Background(), []server.EntityLookup{
+		{Type: "user", ID: "u-1", Names: []string{"risk.score", "n2sf.clearance"}},
+		{Type: "device", ID: "d-1", Names: []string{"device.posture", "risk.score"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs[0].Revision != 3 || rs[1].Revision != 7 || rs[0].Values["risk.score"] == nil || rs[1].Values["device.posture"] == nil {
+		t.Fatalf("split: %+v", rs)
+	}
+	if _, leaked := rs[0].Values["n2sf.clearance"]; leaked {
+		t.Fatal("the device's clearance went to the user")
+	}
+	if _, leaked := rs[0].Missing["device.posture"]; leaked || rs[1].Missing["risk.score"] != "NO_SOURCE" {
+		t.Fatalf("missing: user %v device %v", rs[0].Missing, rs[1].Missing)
+	}
+	queries = nil
+	srv := server.New(server.Config{Tenant: "default", PublicBase: "https://default.test", Insecure: true, PIP: pip, Peps: server.NewPepRegistry()})
+	srv.SetBundle(riskBundle(t))
+	api := httptest.NewServer(srv)
+	defer api.Close()
+	decide := func() map[string]any {
+		body := `{"subject":{"type":"user","id":"u-1","properties":{"acr":"loa2","device_id":"d-1"}},"resource":{"type":"web_page","id":"/x","properties":{"n2sf_grade":"O"}},"action":{"name":"read"}}`
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, api.URL+"/access/v1/evaluation", strings.NewReader(body))
+		res, err := api.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var d map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		ctx, _ := d["context"].(map[string]any)
+		return ctx
+	}
+	ctx := decide()
+	if ctx["result"] != "permit" {
+		t.Fatalf("decision: %v", ctx)
+	}
+	if len(queries) != 2 || len(queries[0]) != 2 || len(queries[1]) != 2 {
+		t.Fatalf("queries for one permit: %v, want 2 queries of the user and the device", queries)
+	}
+	if revs, _ := ctx["context_revisions"].([]any); len(revs) != 2 {
+		t.Fatalf("context_revisions %v, want user and device", ctx["context_revisions"])
+	}
+	// the device's revision moves while deciding: decided again (PCH-T22 on the batched check)
+	queries = nil
+	devRev = 8
+	n := 0
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 2 { // the check after the first permit sees a newer device revision
+			devRev = 9
+		}
+		var q map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		ents, _ := q["entities"].([]any)
+		queries = append(queries, ents)
+		user := map[string]any{"type": "user", "id": "u-1"}
+		dev := map[string]any{"type": "device", "id": "d-1"}
+		_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": "snap", "entity_revisions": []any{
+			map[string]any{"entity": user, "revision": 3}, map[string]any{"entity": dev, "revision": devRev}},
+			"values": []any{map[string]any{"entity": user, "attribute": "risk.score", "value": map[string]any{"score": 10}, "observed_at": time.Now(),
+				"usable_until": time.Now().Add(time.Minute), "quality": map[string]any{"status": "complete"}}}, "missing": []any{}})
+	})
+	ctx = decide()
+	revs, _ := ctx["context_revisions"].([]any)
+	if ctx["result"] != "permit" || len(queries) != 4 || len(revs) != 2 || revs[1].(map[string]any)["revision"] != 9.0 {
+		t.Fatalf("redecided: %v after %d queries", ctx, len(queries))
+	}
+}

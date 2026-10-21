@@ -143,15 +143,11 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	if s.cfg.PIP == nil {
 		return attrSet{values: map[string]any{}, missing: missing, riskIncomplete: "NO_SOURCE"}
 	}
-	target := missing
 	snapshot := ""
 	var revisions []entityRevision
-	read := func(et, id string, names []string) (map[string]any, error) {
-		ds, ok := s.cfg.PIP.(DetailedSource)
-		if !ok {
-			return s.cfg.PIP.Attributes(ctx, et, id, names)
-		}
-		r, err := ds.Lookup(ctx, et, id, names)
+	// absorb takes one entity's answer: its revision, the earliest end of validity, and the
+	// reasons of the missing ones into target.
+	absorb := func(et, id string, r F2Result, err error, target map[string]string) map[string]any {
 		if err == nil && r.Revision >= 0 {
 			if snapshot == "" {
 				snapshot = r.SnapshotID
@@ -166,7 +162,15 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 		for n, why := range r.Missing {
 			target[n] = why
 		}
-		return r.Values, err
+		return r.Values
+	}
+	read := func(et, id string, names []string, target map[string]string) (map[string]any, error) {
+		ds, ok := s.cfg.PIP.(DetailedSource)
+		if !ok {
+			return s.cfg.PIP.Attributes(ctx, et, id, names)
+		}
+		r, err := ds.Lookup(ctx, et, id, names)
+		return absorb(et, id, r, err, target), err
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
@@ -177,7 +181,35 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 			names = append(names, n)
 		}
 	}
-	vals, err := read(st, sid, names)
+	// Device posture of the device the subject uses (or of a device subject).
+	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
+	// untrusted PEP cannot borrow another device's posture.
+	dev := str(path(req, "subject", "properties", "device_id"))
+	if g := str(path(req, "resource", "properties", "n2sf_grade")); (g == "C" || g == "S") && !slices.Contains(contract, "subject.properties.device_id") {
+		dev = ""
+	}
+	if st == "device" {
+		dev = sid
+	}
+	devNames := append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...)
+	devMissing := map[string]string{}
+	var vals, dv map[string]any
+	var err, devErr error
+	if ms, ok := s.cfg.PIP.(ManySource); ok && dev != "" {
+		// subject and device in one query
+		rs, e := ms.LookupMany(ctx, []EntityLookup{{Type: st, ID: sid, Names: names}, {Type: "device", ID: dev, Names: devNames}})
+		if e != nil {
+			err, devErr = e, e
+		} else {
+			vals = absorb(st, sid, rs[0], nil, missing)
+			dv = absorb("device", dev, rs[1], nil, devMissing)
+		}
+	} else {
+		vals, err = read(st, sid, names, missing)
+		if dev != "" {
+			dv, devErr = read("device", dev, devNames, devMissing)
+		}
+	}
 	if err != nil {
 		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
 		vals = map[string]any{}
@@ -192,26 +224,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 			riskIncomplete = "NO_SOURCE"
 		}
 	}
-	// Device posture of the device the subject uses (or of a device subject).
-	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
-	// untrusted PEP cannot borrow another device's posture.
-	dev := str(path(req, "subject", "properties", "device_id"))
-	if g := str(path(req, "resource", "properties", "n2sf_grade")); (g == "C" || g == "S") && !slices.Contains(contract, "subject.properties.device_id") {
-		dev = ""
-	}
-	if st == "device" {
-		dev = sid
-	}
 	if dev != "" {
-		devMissing := map[string]string{}
-		target = devMissing
-		dv, err := read("device", dev, append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...))
 		for n, why := range devMissing {
 			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil {
 				missing[n] = why
 			}
 		}
-		if err == nil {
+		if devErr == nil {
 			for k, v := range dv {
 				if old, ok := vals[k]; ok && k != policy.AttrPosture {
 					vals[k] = stricterState(k, old, v)
@@ -238,6 +257,22 @@ func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
 	defer cancel()
+	if ms, ok := s.cfg.PIP.(ManySource); ok && len(a.revisions) > 1 {
+		ls := make([]EntityLookup, 0, len(a.revisions))
+		for _, r := range a.revisions {
+			ls = append(ls, EntityLookup{Type: r.EntityType, ID: r.EntityID, Names: []string{policy.AttrRisk}})
+		}
+		now, err := ms.LookupMany(ctx, ls) // one query for all
+		if err != nil {
+			return true
+		}
+		for i, r := range a.revisions {
+			if now[i].Revision != r.Revision {
+				return true
+			}
+		}
+		return false
+	}
 	for _, r := range a.revisions {
 		now, err := ds.Lookup(ctx, r.EntityType, r.EntityID, []string{policy.AttrRisk})
 		if err != nil || now.Revision != r.Revision {
