@@ -29,7 +29,7 @@ type SQL struct {
 func (s *SQL) Commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 	r, replayed, err := s.commit(ctx, c)
 	if err != nil && !errors.Is(err, ErrIdempotencyConflict) {
-		return Receipt{}, false, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return Receipt{}, false, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return r, replayed, err
 }
@@ -205,7 +205,7 @@ func (s *SQL) Advance(ctx context.Context, consumer, cursor string) error {
 			     coalesce((SELECT (created_at, id) FROM event_outbox WHERE id::text = context_consumers.cursor), (to_timestamp(0), '00000000-0000-0000-0000-000000000000'::uuid))
 			THEN EXCLUDED.cursor ELSE context_consumers.cursor END`,
 		consumer, cursor); err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return nil
 }
@@ -218,11 +218,11 @@ func (s *SQL) Receipt(ctx context.Context, id string) (Receipt, error) {
 		return Receipt{}, ErrNotFound
 	}
 	if err != nil {
-		return Receipt{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return Receipt{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	r, err := s.readReceipt(ctx, s.DB, b)
 	if err != nil {
-		return Receipt{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return Receipt{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return r, nil
 }
@@ -241,14 +241,14 @@ func (s *SQL) Values(ctx context.Context, typ, id string, names []string) ([]Val
 func (s *SQL) Snapshot(ctx context.Context, entities []EntityKey, names []string) ([]EntityValues, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}) // one snapshot
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // read only
 	out := make([]EntityValues, 0, len(entities))
 	for _, e := range entities {
 		vals, rev, err := readValues(ctx, tx, e.Type, e.ID, names)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		out = append(out, EntityValues{Values: vals, Revision: rev})
 		if s.afterEntity != nil {
@@ -311,14 +311,14 @@ func (s *SQL) Changes(ctx context.Context, after string, limit int) ([]Change, e
 		AND ($1 = '' OR created_at >= (SELECT created_at FROM event_outbox WHERE id = $1::uuid) - $3::interval)
 		AND ($1 = '' OR id <> $1::uuid) ORDER BY created_at, id LIMIT $2`, after, limit, fmt.Sprintf("%d milliseconds", ChangeOverlap.Milliseconds()))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer rows.Close()
 	var out []Change
 	for rows.Next() {
 		var ch Change
 		if err := rows.Scan(&ch.Cursor, &ch.Event); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		out = append(out, ch)
 	}

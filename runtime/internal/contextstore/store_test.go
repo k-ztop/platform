@@ -353,7 +353,7 @@ func TestSQLContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { d.Close() })
+		t.Cleanup(func() { _ = d.Close() })
 		for _, q := range testSchema {
 			if _, err := d.ExecContext(ctx, q); err != nil {
 				t.Fatalf("%s: %v", q, err)
