@@ -168,6 +168,15 @@ func (s *Server) authenticate(r *http.Request, claimed string) (caller, int, str
 		if claimed != "" && claimed != id {
 			return caller{}, http.StatusForbidden, "context.pep_id does not match the client certificate"
 		}
+		// A PEP certificate (urn:ztop:pep:, enrolment or the tenant PEP CA) counts only for a PEP
+		// registered with the tenant whose enrollment is not revoked; component certificates
+		// (internal CA, no PEP URI) are the platform's own callers.
+		if s.cfg.Peps != nil && mtls.IsPEP(cert) {
+			if ok, _ := s.cfg.Peps.Registered(r.Context(), id); !ok {
+				s.cfg.Log.Warn("PEP not registered", "pep_id", id)
+				return caller{}, http.StatusForbidden, "the PEP is not registered with the tenant (or its enrollment is revoked)"
+			}
+		}
 		sum := sha256.Sum256(cert.Raw)
 		return caller{pepID: id, x5t: base64.RawURLEncoding.EncodeToString(sum[:])}, 0, ""
 	}

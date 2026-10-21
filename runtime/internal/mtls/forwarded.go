@@ -25,10 +25,11 @@ const ForwardedHeader = "X-Forwarded-Tls-Client-Cert"
 
 // Forwarded reads the client certificate from ForwardedHeader, only for requests whose peer
 // address is a trusted proxy, and only when it verifies against Roots (validity included).
-// A direct mTLS certificate always wins.
+// A direct mTLS certificate always wins. A certificate Revoked lists counts as none.
 type Forwarded struct {
 	Trusted []string // proxy IP addresses (e.g. 127.0.0.1)
 	Roots   *x509.CertPool
+	Revoked *Revoked // nil = no revocation list
 }
 
 // pemLines matches the BEGIN/END lines, also with the space escaped as '+' (form encoding).
@@ -52,6 +53,9 @@ func forwardedDER(v string) ([]byte, error) {
 // trusted proxy's forwarded one; nil when there is none.
 func (f *Forwarded) Cert(r *http.Request) *x509.Certificate {
 	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		if f != nil && f.Revoked.Has(r.TLS.PeerCertificates[0]) {
+			return nil
+		}
 		return r.TLS.PeerCertificates[0]
 	}
 	if f == nil || f.Roots == nil || len(f.Trusted) == 0 {
@@ -81,6 +85,9 @@ func (f *Forwarded) Cert(r *http.Request) *x509.Certificate {
 		return nil
 	}
 	if _, err := c.Verify(x509.VerifyOptions{Roots: f.Roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return nil
+	}
+	if f.Revoked.Has(c) {
 		return nil
 	}
 	return c
