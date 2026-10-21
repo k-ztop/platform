@@ -84,6 +84,10 @@ func (r Result) Outcome() string {
 type Input struct {
 	Request    map[string]any // AuthZEN request {subject, resource, action, context}
 	Attributes map[string]any // F2 values of the subject by attribute name
+	// Entities are the values per entity as read ("subject", "device"), input.entity_attributes:
+	// a policy that needs one entity's value reads it there, never the other's under the same
+	// name. Attributes stays the combined view of the fixed stages.
+	Entities map[string]map[string]any
 	// Contract lists the request property paths the calling PEP may supply for C/S decisions
 	// (Pep.spec.attribute_contract names, e.g. "subject.properties.acr"). Properties outside it
 	// are removed before a C or S resource is decided.
@@ -139,6 +143,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 		input[k] = v
 	}
 	input["attributes"] = in.Attributes
+	input["entity_attributes"] = entityAttributes(in)
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -606,6 +611,16 @@ func union(a, b []string) []string {
 				out = append(out, s)
 			}
 		}
+	}
+	return out
+}
+
+// entityAttributes is input.entity_attributes: each entity's own values (an empty subject map
+// when none were given, so policies can always index it).
+func entityAttributes(in Input) map[string]any {
+	out := map[string]any{"subject": map[string]any{}}
+	for k, v := range in.Entities {
+		out[k] = v
 	}
 	return out
 }

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -74,6 +75,20 @@ func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 		c.EntityType, c.EntityID, o.Attribute, o.SourceID).Scan(&oldAt, &oldEpoch, &oldSeq, &oldValue)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		// 2b. Nothing held: a tombstone of a removed or purged value keeps older ones out (T12).
+		var tAt time.Time
+		var tEpoch, tSeq sql.NullInt64
+		var cause string
+		err = tx.QueryRowContext(ctx, `SELECT at, source_epoch, sequence, cause FROM context_tombstones
+			WHERE entity_type = $1 AND entity_id = $2 AND name = $3 AND source = $4`,
+			c.EntityType, c.EntityID, o.Attribute, o.SourceID).Scan(&tAt, &tEpoch, &tSeq, &cause)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return Receipt{}, false, err
+		case retracted(tAt, nullInt(tEpoch), nullInt(tSeq), o.SourceEpoch, o.Sequence, o.ObservedAt):
+			state, reason = Superseded, tombstoneReason(cause)
+		}
 	case err != nil:
 		return Receipt{}, false, err
 	default:
@@ -155,6 +170,104 @@ func (s *SQL) commit(ctx context.Context, c Commit) (Receipt, bool, error) {
 	}
 	return r, false, nil
 }
+
+// Retract implements Store: rows, tombstones, revision and change event in one transaction.
+func (s *SQL) Retract(ctx context.Context, r Retraction) ([]string, int64, error) {
+	names, rev, err := s.retract(ctx, r)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return names, rev, nil
+}
+
+func (s *SQL) retract(ctx context.Context, r Retraction) ([]string, int64, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck // after Commit this is a no-op
+	names, err := RetractTx(ctx, tx, r)
+	if err != nil {
+		return nil, 0, err
+	}
+	var rev int64
+	if len(names) == 0 {
+		err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM context_entities WHERE entity_type = $1 AND entity_id = $2), 0)`,
+			r.EntityType, r.EntityID).Scan(&rev)
+		return nil, rev, err
+	}
+	now := time.Now().UTC()
+	if err := tx.QueryRowContext(ctx, `INSERT INTO context_entities (entity_type, entity_id, revision, updated_at) VALUES ($1, $2, 1, $3)
+		ON CONFLICT (entity_type, entity_id) DO UPDATE SET revision = context_entities.revision + 1, updated_at = EXCLUDED.updated_at
+		RETURNING revision`, r.EntityType, r.EntityID, now).Scan(&rev); err != nil {
+		return nil, 0, err
+	}
+	id := newID()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO event_outbox (id, created_at, doc) VALUES ($1, $2, $3::jsonb)`,
+		id, now, string(retractEvent(r, names, id, rev, now))); err != nil {
+		return nil, 0, err
+	}
+	for _, n := range names {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_notify('pip_changed', $1)`, r.EntityType+"|"+r.EntityID+"|"+n); err != nil {
+			return nil, 0, err
+		}
+	}
+	return names, rev, tx.Commit()
+}
+
+// RetractTx removes, inside tx, the values r.Source holds for the entity (r.Names, or all) and
+// leaves a tombstone for each, and for each named attribute that was not held. It neither
+// raises the revision nor writes a change event: Retract does, and the older /pip/v1 path
+// (signal invalidation) raises the revision itself. It returns the names, sorted.
+func RetractTx(ctx context.Context, tx *sql.Tx, r Retraction) ([]string, error) {
+	at := r.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	keep := time.Now().UTC().Add(TombstoneRetention)
+	rows, err := tx.QueryContext(ctx, `WITH gone AS (
+			DELETE FROM pip_attributes WHERE entity_type = $1 AND entity_id = $2 AND source = $3
+				AND (cardinality($4::text[]) = 0 OR name = ANY($4::text[]))
+			RETURNING name, observed_at, source_epoch, sequence)
+		INSERT INTO context_tombstones (entity_type, entity_id, name, source, at, source_epoch, sequence, cause, keep_until)
+		SELECT $1, $2, name, $3, greatest(observed_at, $5::timestamptz), source_epoch, sequence, $6, $7 FROM gone
+		UNION ALL
+		SELECT DISTINCT $1, $2, n, $3, $5::timestamptz, NULL::bigint, NULL::bigint, $6, $7 FROM unnest($4::text[]) AS n WHERE n NOT IN (SELECT name FROM gone)
+		ON CONFLICT (entity_type, entity_id, name, source) DO UPDATE SET at = greatest(context_tombstones.at, EXCLUDED.at),
+			source_epoch = EXCLUDED.source_epoch, sequence = EXCLUDED.sequence, cause = EXCLUDED.cause,
+			keep_until = greatest(context_tombstones.keep_until, EXCLUDED.keep_until)
+		RETURNING name`, r.EntityType, r.EntityID, r.Source, textArray(r.Names), at, CauseRetraction, keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names, rows.Err()
+}
+
+// PurgeExpiredQuery removes the values expired before $1 and leaves their tombstones (cause
+// expiry, the value's own order), so an older observation still valid does not come back after
+// the purge (T12). Static values are kept. $2 is the tombstones' keep_until. The management
+// server's retention runs the same statement (queries.sql pip.purge_attributes).
+const PurgeExpiredQuery = `WITH gone AS (
+		DELETE FROM pip_attributes WHERE NOT static AND coalesce(effective_expires_at, expires_at) < $1::timestamptz
+		RETURNING entity_type, entity_id, name, source, observed_at, source_epoch, sequence)
+	INSERT INTO context_tombstones (entity_type, entity_id, name, source, at, source_epoch, sequence, cause, keep_until)
+	SELECT entity_type, entity_id, name, source, observed_at, source_epoch, sequence, 'expiry', $2::timestamptz FROM gone
+	ON CONFLICT (entity_type, entity_id, name, source) DO UPDATE SET at = greatest(context_tombstones.at, EXCLUDED.at),
+		source_epoch = EXCLUDED.source_epoch, sequence = EXCLUDED.sequence, cause = EXCLUDED.cause,
+		keep_until = greatest(context_tombstones.keep_until, EXCLUDED.keep_until)`
+
+// PurgeTombstonesQuery removes the tombstones past their keep_until ($1).
+const PurgeTombstonesQuery = `DELETE FROM context_tombstones WHERE keep_until < $1::timestamptz`
 
 type querier interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row

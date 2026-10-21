@@ -242,6 +242,72 @@ func runContract(t *testing.T, newStore func(t *testing.T) Store) {
 		}
 	})
 
+	t.Run("T12 a retracted value does not come back with a late older observation", func(t *testing.T) {
+		s := newStore(t)
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 90, base, nil)))
+		names, rev, err := s.Retract(ctx, Retraction{TenantID: "default", EntityType: "user", EntityID: "u-1024", Source: "siem-virtual",
+			At: base.Add(30 * time.Second), EventSource: "/ztop/default/pip/test"})
+		if err != nil || len(names) != 1 || names[0] != "risk.score" || rev != 2 {
+			t.Fatalf("retract: %v %d %v", names, rev, err)
+		}
+		if vals, _, _ := s.Values(ctx, "user", "u-1024", nil); len(vals) != 0 {
+			t.Fatalf("still held: %+v", vals)
+		}
+		chs, _ := s.Changes(ctx, "", 0)
+		var ev struct {
+			Data map[string]any `json:"data"`
+		}
+		_ = json.Unmarshal(chs[len(chs)-1].Event, &ev)
+		if len(chs) != 2 || ev.Data["cause"] != CauseRetraction || ev.Data["context_revision"] != float64(2) {
+			t.Fatalf("change event: %d %v", len(chs), ev.Data)
+		}
+		// a resend of an observation from before the retraction (another event_id, still valid)
+		r, _, err := s.Commit(ctx, commit(obs(t, "e0", 95, base.Add(10*time.Second), nil)))
+		if err != nil || r.State != Superseded || r.ReasonCode != ReasonRetracted || r.ContextRevision != 2 {
+			t.Fatalf("late observation: %+v %v", r, err)
+		}
+		if vals, _, _ := s.Values(ctx, "user", "u-1024", nil); len(vals) != 0 {
+			t.Fatalf("came back: %+v", vals)
+		}
+		// a new observation after the retraction is taken
+		if r, _, _ := s.Commit(ctx, commit(obs(t, "e2", 40, base.Add(40*time.Second), nil))); r.State != Committed || r.ContextRevision != 3 {
+			t.Fatalf("new observation: %+v", r)
+		}
+		// retracting what a source does not hold changes nothing
+		if names, rev, err := s.Retract(ctx, Retraction{TenantID: "default", EntityType: "user", EntityID: "u-1024", Source: "other"}); err != nil || len(names) != 0 || rev != 3 {
+			t.Fatalf("nothing held: %v %d %v", names, rev, err)
+		}
+	})
+
+	t.Run("T12 a named retraction keeps out an observation not yet arrived", func(t *testing.T) {
+		s := newStore(t)
+		names, _, err := s.Retract(ctx, Retraction{TenantID: "default", EntityType: "user", EntityID: "u-1024", Source: "siem-virtual",
+			Names: []string{"risk.score"}, At: base.Add(30 * time.Second), EventSource: "/ztop/default/pip/test"})
+		if err != nil || len(names) != 1 {
+			t.Fatalf("retract: %v %v", names, err)
+		}
+		if r, _, _ := s.Commit(ctx, commit(obs(t, "e1", 90, base, nil))); r.State != Superseded || r.ReasonCode != ReasonRetracted {
+			t.Fatalf("observation from before: %+v", r)
+		}
+	})
+
+	t.Run("T12 sequences: only a later sequence after the retraction", func(t *testing.T) {
+		s := newStore(t)
+		seq := func(n int) func(map[string]any) {
+			return func(m map[string]any) { m["source_epoch"] = 1; m["sequence"] = n }
+		}
+		_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 90, base, seq(10))))
+		if _, _, err := s.Retract(ctx, Retraction{TenantID: "default", EntityType: "user", EntityID: "u-1024", Source: "siem-virtual", At: base}); err != nil {
+			t.Fatal(err)
+		}
+		if r, _, _ := s.Commit(ctx, commit(obs(t, "e2", 80, base.Add(5*time.Second), seq(9)))); r.State != Superseded || r.ReasonCode != ReasonRetracted {
+			t.Fatalf("lower sequence after the retraction: %+v", r)
+		}
+		if r, _, _ := s.Commit(ctx, commit(obs(t, "e3", 20, base.Add(5*time.Second), seq(11)))); r.State != Committed {
+			t.Fatalf("higher sequence: %+v", r)
+		}
+	})
+
 	t.Run("changes after a cursor", func(t *testing.T) {
 		s := newStore(t)
 		for i := range 3 {
@@ -326,6 +392,28 @@ func TestMemoryContract(t *testing.T) {
 	runContract(t, func(*testing.T) Store { return NewMemory() })
 }
 
+// runExpiry (T12): after expired values are purged, an older observation that is still valid
+// is not taken (the purge leaves the value's order), a newer one is.
+func runExpiry(t *testing.T, s Store, purge func(cutoff time.Time)) {
+	ctx := context.Background()
+	_, _, _ = s.Commit(ctx, commit(obs(t, "e1", 90, base, nil)))
+	purge(base.Add(10 * time.Minute))
+	if vals, _, _ := s.Values(ctx, "user", "u-1024", nil); len(vals) != 0 {
+		t.Fatalf("not purged: %+v", vals)
+	}
+	if r, _, _ := s.Commit(ctx, commit(obs(t, "e0", 10, base.Add(-time.Minute), nil))); r.State != Superseded || r.ReasonCode != "STALE" {
+		t.Fatalf("older after the purge: %+v", r)
+	}
+	if r, _, _ := s.Commit(ctx, commit(obs(t, "e2", 30, base.Add(time.Second), nil))); r.State != Committed {
+		t.Fatalf("newer after the purge: %+v", r)
+	}
+}
+
+func TestMemoryExpiry(t *testing.T) {
+	m := NewMemory()
+	runExpiry(t, m, func(cutoff time.Time) { m.Expire(cutoff) })
+}
+
 // TestMemoryFailNoReceipt: a failed write answers an error and nothing is kept (D145, T10).
 func TestMemoryFailNoReceipt(t *testing.T) {
 	m := NewMemory()
@@ -360,6 +448,30 @@ func TestSQLContract(t *testing.T) {
 			}
 		}
 		return &SQL{DB: d}
+	})
+}
+
+// TestSQLExpiry runs runExpiry with the purge statement of ztop-pip and the management server.
+func TestSQLExpiry(t *testing.T) {
+	dsn := os.Getenv("ZTOP_CONTEXT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("ZTOP_CONTEXT_TEST_DSN not set (PostgreSQL scratch schema)")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	for _, q := range testSchema {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	runExpiry(t, &SQL{DB: d}, func(cutoff time.Time) {
+		if _, err := d.ExecContext(ctx, PurgeExpiredQuery, cutoff, cutoff.Add(TombstoneRetention)); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 

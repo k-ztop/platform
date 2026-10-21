@@ -10,6 +10,7 @@ package contextstore
 import (
 	"bytes"
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ type Memory struct {
 	receipts map[string]Receipt   // receipt_id
 	current  map[string]memValue  // type \x00 id \x00 name \x00 source
 	revision map[string]int64     // type \x00 id
+	tombs    map[string]memTomb   // as current: what was retracted or purged
 	outbox   []Change
 	// consumers: cursor and last contact per change consumer
 	consumers map[string]memConsumer
@@ -47,10 +49,16 @@ type memValue struct {
 	epoch, seq *int64
 }
 
+type memTomb struct {
+	at         time.Time
+	epoch, seq *int64
+	cause      string
+}
+
 // NewMemory makes an empty store.
 func NewMemory() *Memory {
 	return &Memory{dedupe: map[string]memDedupe{}, receipts: map[string]Receipt{}, current: map[string]memValue{}, revision: map[string]int64{},
-		consumers: map[string]memConsumer{}}
+		tombs: map[string]memTomb{}, consumers: map[string]memConsumer{}}
 }
 
 // Commit implements Store.
@@ -84,6 +92,8 @@ func (m *Memory) Commit(_ context.Context, c Commit) (Receipt, bool, error) {
 		case wins || equal:
 			state, reason = Superseded, "STALE"
 		}
+	} else if t, ok := m.tombs[vk]; ok && retracted(t.at, t.epoch, t.seq, o.SourceEpoch, o.Sequence, o.ObservedAt) {
+		state, reason = Superseded, tombstoneReason(t.cause)
 	}
 	rev := m.revision[ek]
 	if state == Committed {
@@ -100,6 +110,72 @@ func (m *Memory) Commit(_ context.Context, c Commit) (Receipt, bool, error) {
 	m.dedupe[key] = memDedupe{digest: o.Digest, receipt: r}
 	m.receipts[r.ReceiptID] = r
 	return m.withPropagation(r), false, nil
+}
+
+// Retract implements Store.
+func (m *Memory) Retract(_ context.Context, r Retraction) ([]string, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at := r.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	ek := r.EntityType + "\x00" + r.EntityID
+	var names []string
+	for k, v := range m.current {
+		if v.EntityType == r.EntityType && v.EntityID == r.EntityID && v.Source == r.Source && (len(r.Names) == 0 || slices.Contains(r.Names, v.Name)) {
+			m.tomb(k, memTomb{at: maxTime(at, v.ObservedAt), epoch: v.epoch, seq: v.seq, cause: CauseRetraction})
+			delete(m.current, k)
+			names = append(names, v.Name)
+		}
+	}
+	for _, n := range r.Names {
+		if !slices.Contains(names, n) {
+			m.tomb(ek+"\x00"+n+"\x00"+r.Source, memTomb{at: at, cause: CauseRetraction})
+			names = append(names, n)
+		}
+	}
+	rev := m.revision[ek]
+	if len(names) == 0 {
+		return nil, rev, nil
+	}
+	sort.Strings(names)
+	rev++
+	m.revision[ek] = rev
+	id := newID()
+	m.outbox = append(m.outbox, Change{Cursor: id, Event: retractEvent(r, names, id, rev, time.Now().UTC())})
+	return names, rev, nil
+}
+
+// Expire removes the values whose effective expiry is before cutoff, leaving their tombstones
+// (what the purge of expired values does on the SQL store).
+func (m *Memory) Expire(cutoff time.Time) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for k, v := range m.current {
+		if !v.EffectiveExpiresAt.IsZero() && v.EffectiveExpiresAt.Before(cutoff) {
+			m.tomb(k, memTomb{at: v.ObservedAt, epoch: v.epoch, seq: v.seq, cause: CauseExpiry})
+			delete(m.current, k)
+			n++
+		}
+	}
+	return n
+}
+
+// tomb keeps the later of two tombstones of one value (caller holds mu).
+func (m *Memory) tomb(k string, t memTomb) {
+	if old, ok := m.tombs[k]; ok && old.at.After(t.at) {
+		t.at = old.at
+	}
+	m.tombs[k] = t
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // withPropagation sets the receipt's propagation from the consumers' positions (caller holds mu).

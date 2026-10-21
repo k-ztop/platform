@@ -172,6 +172,7 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		input[k] = v
 	}
 	input["attributes"] = in.Attributes
+	input["entity_attributes"] = entityAttributes(in)
 	input["ztop"] = map[string]any{"model": r.ModelName, "site": r.Site, "level": r.Level, "subject_classes": r.Classes}
 	if len(excs) > 0 {
 		steps := []any{}

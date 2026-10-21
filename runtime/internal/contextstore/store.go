@@ -11,6 +11,8 @@
 // (pip_ingest_dedupe), the current value (pip_attributes), the entity revision
 // (context_entities), the observation history (context_observations) and the change event
 // (event_outbox); the receipt is answered only after it. Nothing is acknowledged from memory.
+// A value removed (retraction) or purged after expiry leaves a tombstone (context_tombstones) so a
+// late older observation never brings it back.
 package contextstore
 
 import (
@@ -134,6 +136,65 @@ type Store interface {
 	// Advance records that consumer has received the change events up to cursor (or only that it
 	// is still there, cursor ""). Receipts use it for propagation.
 	Advance(ctx context.Context, consumer, cursor string) error
+	// Retract removes the values a source holds for an entity and leaves their tombstones.
+	// It returns the names removed and the entity revision (raised when something was
+	// removed or a named value retracted; a change event with cause retraction goes with it).
+	Retract(ctx context.Context, r Retraction) (names []string, revision int64, err error)
+}
+
+// Retraction is the removal of what one source holds for an entity (a signal that ends the
+// state, the risk rules finding no input any more ...).
+type Retraction struct {
+	TenantID             string
+	EntityType, EntityID string
+	Source               string
+	// Names to retract; empty = every attribute the source holds for the entity. A named
+	// attribute gets its tombstone even when nothing is held yet (a late observation of it from
+	// before At stays out).
+	Names []string
+	// At is the time of the retraction (zero: now). An observation of the source observed at
+	// or before it is superseded with RETRACTED.
+	At time.Time
+	// EventSource is the CloudEvents source of the change event.
+	EventSource string
+}
+
+// TombstoneRetention is how long a tombstone is kept: longer than the observation history and
+// the idempotency rows (7 days by default), so a resend within their windows is still
+// recognized (design 01 6). The management server purges older ones.
+const TombstoneRetention = 30 * 24 * time.Hour
+
+// Tombstone causes and the receipt reason of an observation they hide.
+const (
+	CauseRetraction = "retraction"
+	CauseExpiry     = "expiry"
+
+	ReasonRetracted = "RETRACTED"
+)
+
+// retracted reports whether a tombstone (the removed value's order and the retraction time)
+// hides an observation: observed at or before at, or (both with sequences) not after the
+// removed value's sequence.
+func retracted(tAt time.Time, tEpoch, tSeq *int64, epoch, seq *int64, at time.Time) bool {
+	if !at.After(tAt) {
+		return true
+	}
+	if tEpoch != nil && tSeq != nil && epoch != nil && seq != nil {
+		if *epoch != *tEpoch {
+			return *epoch < *tEpoch
+		}
+		return *seq <= *tSeq
+	}
+	return false
+}
+
+// tombstoneReason is the receipt reason of an observation a tombstone of cause hides: an
+// expired value purged keeps the plain order rule (STALE), a retraction says so.
+func tombstoneReason(cause string) string {
+	if cause == CauseExpiry {
+		return "STALE"
+	}
+	return ReasonRetracted
 }
 
 // Propagation of a receipt: delivered when the change event was handed to
@@ -177,17 +238,29 @@ func changeEvent(c Commit, id string, revision int64, at time.Time) json.RawMess
 	if o.Entity.Authority != "" {
 		ent["authority"] = o.Entity.Authority
 	}
+	return contextEvent(c.EventSource, o.TenantID, ent, []string{o.Attribute}, revision, "observation", o.EventID, id, at)
+}
+
+// retractEvent is the change event of a retraction (cause retraction, the canonical entity).
+func retractEvent(r Retraction, names []string, id string, revision int64, at time.Time) json.RawMessage {
+	ent := map[string]any{"type": r.EntityType, "id": r.EntityID}
+	return contextEvent(r.EventSource, r.TenantID, ent, names, revision, CauseRetraction, "", id, at)
+}
+
+func contextEvent(source, tenant string, ent map[string]any, names []string, revision int64, cause, origin, id string, at time.Time) json.RawMessage {
+	data := map[string]any{
+		"tenant_id": tenant, "actor": map[string]any{"type": "workload", "id": "ztop-pip"},
+		"action": "context_changed", "outcome": "success", "severity": "info",
+		"entity": ent, "changed_attributes": names, "context_revision": revision, "cause": cause,
+	}
+	if origin != "" {
+		data["origin_event_id"] = origin
+	}
 	ev := map[string]any{
-		"specversion": "1.0", "id": id, "source": c.EventSource, "type": "kr.ztop.context.v1",
+		"specversion": "1.0", "id": id, "source": source, "type": "kr.ztop.context.v1",
 		"time": at.UTC().Format(time.RFC3339Nano), "datacontenttype": "application/json",
 		"dataschema": "https://github.com/k-ztop/spec/blob/main/events/context.v1.schema.json",
-		"tenantid":   o.TenantID, "sequence": nextSequence(),
-		"data": map[string]any{
-			"tenant_id": o.TenantID, "actor": map[string]any{"type": "workload", "id": "ztop-pip"},
-			"action": "context_changed", "outcome": "success", "severity": "info",
-			"entity": ent, "changed_attributes": []string{o.Attribute}, "context_revision": revision,
-			"cause": "observation", "origin_event_id": o.EventID,
-		},
+		"tenantid":   tenant, "sequence": nextSequence(), "data": data,
 	}
 	b, _ := json.Marshal(ev)
 	return b

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -50,7 +51,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			for attempt := 0; ; attempt++ {
 				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContext())
 				var err error
-				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Contract: s.cfg.Peps.Contract(pep),
+				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Entities: a.entities, Contract: s.cfg.Peps.Contract(pep),
 					AttributesUntil: a.until, Missing: a.missing, RiskIncomplete: a.riskIncomplete, Verified: verified,
 					Capabilities: s.cfg.Peps.Capabilities(pep)})
 				if err != nil {
@@ -114,10 +115,14 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 }
 
 // attrSet is what a decision reads from the PCH: values by name (subject and its device
-// combined as before), the earliest end of validity, the reasons of the missing ones, and why
-// the subject's own risk score is unavailable (kept even when the device has a score).
+// combined by the fixed rules of deviceCombined), each entity's own values, the earliest end of
+// validity, the reasons of the missing ones, and why the subject's own risk score is
+// unavailable (kept even when the device has a score).
 type attrSet struct {
-	values         map[string]any
+	values map[string]any
+	// entities are the values as read per entity ("subject", "device"): a name of one entity
+	// never stands for the other's.
+	entities       map[string]map[string]any
 	until          time.Time
 	missing        map[string]string
 	riskIncomplete string
@@ -192,6 +197,11 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 		dev = sid
 	}
 	devNames := append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...)
+	for _, n := range required { // policies may read the device's own values (entity_attributes.device)
+		if !slices.Contains(devNames, n) {
+			devNames = append(devNames, n)
+		}
+	}
 	devMissing := map[string]string{}
 	var vals, dv map[string]any
 	var err, devErr error
@@ -217,6 +227,10 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	if vals == nil {
 		vals = map[string]any{}
 	}
+	entities := map[string]map[string]any{"subject": maps.Clone(vals)}
+	if dev != "" && devErr == nil && dv != nil {
+		entities["device"] = maps.Clone(dv)
+	}
 	riskIncomplete := ""
 	if _, ok := vals[policy.AttrRisk]; !ok {
 		riskIncomplete = missing[policy.AttrRisk]
@@ -226,12 +240,15 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	}
 	if dev != "" {
 		for n, why := range devMissing {
-			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil {
+			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil && deviceCombined(n) {
 				missing[n] = why
 			}
 		}
 		if devErr == nil {
 			for k, v := range dv {
+				if !deviceCombined(k) {
+					continue // the device's own value: entity_attributes.device only (T21)
+				}
 				if old, ok := vals[k]; ok && k != policy.AttrPosture {
 					vals[k] = stricterState(k, old, v)
 					continue
@@ -245,7 +262,15 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 			delete(missing, n) // a value of the subject or its device is there
 		}
 	}
-	return attrSet{values: vals, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
+	return attrSet{values: vals, entities: entities, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
+}
+
+// deviceCombined reports whether the device's value of name goes into the combined values:
+// its posture, and the risk score and response attributes, combined with the subject's by
+// stricterState. Any other name of the device stays the device's (the same name on
+// the user and the device is not one value).
+func deviceCombined(name string) bool {
+	return name == policy.AttrPosture || name == policy.AttrRisk || slices.Contains(policy.ResponseAttributes, name)
 }
 
 // revisionsChanged reports whether any entity's context revision moved since a was read (a

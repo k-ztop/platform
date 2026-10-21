@@ -65,6 +65,10 @@ type Env struct {
 	Catalog func(name string) (Attribute, bool)
 	// DefaultAuthority per entity type (RFC 0001 Q1); missing type = authority required.
 	DefaultAuthority map[string]string
+	// ScoreScale gives the range of a risk.v1 score from source by model (provenance.model_version):
+	// known false = the Source registers score models and this is not one of them (rejected,
+	// score_model_not_registered, PCH-T18). Nil: every score is on the common scale 0 to 100.
+	ScoreScale func(source, model string) (lo, hi float64, known bool)
 	// RequiredExtensions the policy bundle needs and this server knows (D140: an unknown required one is unsupported_extension).
 	KnownExtensions    map[string]bool
 	RequiredExtensions []string
@@ -198,7 +202,15 @@ func ValidateObservation(body []byte, env Env) (*Valid, *Problem) {
 	if attr.Calculated && (o.Provenance.ModelVersion == "" || len(o.Provenance.EvidenceRefs) == 0) {
 		return nil, envelope("/provenance", "a calculated attribute needs model_version and evidence_refs")
 	}
-	if p := checkValue(attr, o.Value); p != nil {
+	lo, hi := 0.0, 100.0
+	if attr.ValueSchema == "risk.v1" && env.ScoreScale != nil {
+		var known bool
+		if lo, hi, known = env.ScoreScale(o.SourceID, o.Provenance.ModelVersion); !known {
+			return nil, semantic("/provenance/model_version", "score_model_not_registered",
+				"the source registers its score models and "+o.Provenance.ModelVersion+" is not one of them")
+		}
+	}
+	if p := checkValue(attr, o.Value, lo, hi); p != nil {
 		return nil, p
 	}
 	for _, k := range env.RequiredExtensions {
@@ -295,8 +307,9 @@ func checkEnvelope(o *Observation, body []byte) *Problem {
 }
 
 // checkValue applies the catalog value type and the built-in value schemas. Strings are never
-// turned into numbers.
-func checkValue(a Attribute, raw json.RawMessage) *Problem {
+// turned into numbers. A risk.v1 score must be in [lo, hi]: the common scale 0 to 100, or the
+// range of the Source's registered model.
+func checkValue(a Attribute, raw json.RawMessage, lo, hi float64) *Problem {
 	t := bytes.TrimSpace(raw)
 	bad := func(msg string) *Problem { return semantic("/value", "value_schema_invalid", msg) }
 	if string(t) == "null" {
@@ -344,8 +357,8 @@ func checkValue(a Attribute, raw json.RawMessage) *Problem {
 			return bad("score must be a number")
 		}
 		f, err := n.Float64()
-		if err != nil || f < 0 || f > 100 {
-			return bad("score must be 0 to 100")
+		if err != nil || f < lo || f > hi {
+			return bad(fmt.Sprintf("score must be %g to %g", lo, hi))
 		}
 	case "device_posture.v1":
 		m, ok := v.(map[string]any)

@@ -121,10 +121,11 @@ type compiled struct {
 	attrs []string
 }
 
-// regoAttribute finds input.attributes["area.name"] in a Rego source. Attribute names carry
+// regoAttribute finds input.attributes["area.name"] (or one entity's,
+// input.entity_attributes.device["area.name"]) in a Rego source. Attribute names carry
 // dots, so Rego reads them with brackets; a computed name (input.attributes[x]) is not
 // collected: a policy can only depend on names known when the bundle is built.
-var regoAttribute = regexp.MustCompile(`input\.attributes\[\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s*\]`)
+var regoAttribute = regexp.MustCompile(`input\.(?:attributes|entity_attributes\.(?:subject|device))\[\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s*\]`)
 
 func regoAttributes(src string) []string {
 	seen := map[string]bool{}
