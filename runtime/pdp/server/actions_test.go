@@ -96,7 +96,7 @@ func TestActionDecisionsEndpoint(t *testing.T) {
 	srv.SetBundle(riskBundle(t))
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
-	post := func(body any, mod func(*http.Request)) (*http.Response, map[string]any) {
+	post := func(body any, mod func(*http.Request)) (int, map[string]any) {
 		b, _ := json.Marshal(body)
 		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/context/v1/action-decisions", strings.NewReader(string(b)))
 		req.Header.Set("Content-Type", "application/json")
@@ -110,20 +110,20 @@ func TestActionDecisionsEndpoint(t *testing.T) {
 		defer res.Body.Close()
 		var m map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&m)
-		return res, m
+		return res.StatusCode, m
 	}
 	now := time.Now().UTC()
-	res, d := post(actionReq("revoke_session", "session", "once", now, nil), nil)
-	if res.StatusCode != 200 || d["result"] != "approve" || d["policy_revision"] != "default:tenant@1" {
-		t.Fatalf("approve: %d %v", res.StatusCode, d)
+	code, d := post(actionReq("revoke_session", "session", "once", now, nil), nil)
+	if code != 200 || d["result"] != "approve" || d["policy_revision"] != "default:tenant@1" {
+		t.Fatalf("approve: %d %v", code, d)
 	}
-	res, _ = post(actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) { r.TenantID = "other" }), nil)
-	if res.StatusCode != 403 {
-		t.Fatalf("tenant: %d", res.StatusCode)
+	code, _ = post(actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) { r.TenantID = "other" }), nil)
+	if code != 403 {
+		t.Fatalf("tenant: %d", code)
 	}
-	res, _ = post(map[string]any{"schema_version": "1.0", "action": "revoke_session"}, nil)
-	if res.StatusCode != 400 {
-		t.Fatalf("not an ActionRequest: %d", res.StatusCode)
+	code, _ = post(map[string]any{"schema_version": "1.0", "action": "revoke_session"}, nil)
+	if code != 400 {
+		t.Fatalf("not an ActionRequest: %d", code)
 	}
 }
 
@@ -133,14 +133,14 @@ func TestActionDecisionsRefusePEP(t *testing.T) {
 	srv.SetBundle(riskBundle(t))
 	pep := &x509.Certificate{URIs: []*url.URL{{Scheme: "urn", Opaque: "ztop:pep:pep-a"}}}
 	b, _ := json.Marshal(actionReq("revoke_session", "session", "once", time.Now().UTC(), nil))
-	r := httptest.NewRequest(http.MethodPost, "/context/v1/action-decisions", strings.NewReader(string(b)))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/context/v1/action-decisions", strings.NewReader(string(b)))
 	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{pep}, VerifiedChains: [][]*x509.Certificate{{pep}}}
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatalf("PEP: %d %s", w.Code, w.Body)
 	}
-	r = httptest.NewRequest(http.MethodPost, "/context/v1/action-decisions", strings.NewReader(string(b)))
+	r = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/context/v1/action-decisions", strings.NewReader(string(b)))
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
 	if w.Code != 401 {

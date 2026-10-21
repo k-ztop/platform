@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestLatePermitRedecided(t *testing.T) {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			rev := c.revisions[min(n, len(c.revisions)-1)]
 			n++
-			_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": "snap-" + string(rune('a'+n)), "entity_revisions": []any{map[string]any{"revision": rev}},
+			_ = json.NewEncoder(w).Encode(map[string]any{"snapshot_id": "snap-" + strconv.Itoa(n), "entity_revisions": []any{map[string]any{"revision": rev}},
 				"values": []any{map[string]any{"attribute": "risk.score", "value": map[string]any{"score": 10}, "observed_at": time.Now(),
 					"usable_until": time.Now().Add(time.Minute), "quality": map[string]any{"status": "complete"}, "selected_sources": []string{"s"}}},
 				"missing": []any{}})
@@ -123,7 +124,7 @@ func TestLatePermitRedecided(t *testing.T) {
 		}
 		var d map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&d)
-		res.Body.Close()
+		_ = res.Body.Close()
 		api.Close()
 		ts.Close()
 		ctx, _ := d["context"].(map[string]any)

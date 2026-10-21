@@ -67,19 +67,19 @@ func TestOldContextRevision(t *testing.T) {
 	c.NoteContextRevision("user", "u-1", 5)
 	c.Invalidate("user", "u-1")
 	calls.Store(0)
-	c.Evaluate(context.Background(), req)
+	_, _ = c.Evaluate(context.Background(), req)
 	if calls.Load() != 2 {
 		t.Fatalf("old revision: %d PDP calls, want 2", calls.Load())
 	}
 	calls.Store(0)
-	c.Evaluate(context.Background(), req)
+	_, _ = c.Evaluate(context.Background(), req)
 	if calls.Load() != 2 {
 		t.Fatalf("old revision was cached: %d calls, want 2 again", calls.Load())
 	}
 	rev.Store(5)
 	calls.Store(0)
-	c.Evaluate(context.Background(), req)
-	c.Evaluate(context.Background(), req)
+	_, _ = c.Evaluate(context.Background(), req)
+	_, _ = c.Evaluate(context.Background(), req)
 	if calls.Load() != 1 {
 		t.Fatalf("current revision: %d calls, want 1 (then cached)", calls.Load())
 	}

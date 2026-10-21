@@ -203,20 +203,20 @@ func TestP1RestPowerShell(t *testing.T) {
 func TestP1RestCSharp(t *testing.T) {
 	need(t, "dotnet")
 	out := t.TempDir()
-	if b, err := exec.CommandContext(t.Context(), "dotnet", "build", "rest/csharp", "-c", "Release", "-o", out, "-nologo").CombinedOutput(); err != nil {
+	if b, err := exec.CommandContext(t.Context(), "dotnet", "build", "rest/csharp", "-c", "Release", "-o", out, "-nologo").CombinedOutput(); err != nil { //nolint:gosec // G204: fixed dotnet/cargo build of the repo sample into t.TempDir (test only)
 		t.Fatalf("dotnet build: %v\n%s", err, b)
 	}
-	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "ztop-sample-caller"))) //nolint:gosec // binary built above
+	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "ztop-sample-caller"))) //nolint:gosec // G204: runs the binary built above into t.TempDir
 }
 
 // TestP1RestRust builds the sample with its lock file first (cargo fetches the two pinned crates once).
 func TestP1RestRust(t *testing.T) {
 	need(t, "cargo")
 	out := t.TempDir()
-	if b, err := exec.CommandContext(t.Context(), "cargo", "build", "--release", "--locked", "--manifest-path", "rest/rust/Cargo.toml", "--target-dir", out).CombinedOutput(); err != nil {
+	if b, err := exec.CommandContext(t.Context(), "cargo", "build", "--release", "--locked", "--manifest-path", "rest/rust/Cargo.toml", "--target-dir", out).CombinedOutput(); err != nil { //nolint:gosec // G204: fixed dotnet/cargo build of the repo sample into t.TempDir (test only)
 		t.Fatalf("cargo build: %v\n%s", err, b)
 	}
-	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "release", "ztop-sample-caller"))) //nolint:gosec // binary built above
+	run(t, start(t), exec.CommandContext(t.Context(), filepath.Join(out, "release", "ztop-sample-caller"))) //nolint:gosec // G204: runs the binary built above into t.TempDir
 }
 
 // P4: 기관 OPA 정책이 http.send로 K-ZTOP에 묻고, 기관 규칙과 K-ZTOP 판단이 모두 허용해야 허용.

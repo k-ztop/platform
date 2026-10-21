@@ -8,7 +8,9 @@
 package fake
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -21,28 +23,28 @@ func TestF5RegisterCommandsAck(t *testing.T) {
 	p := New()
 	srv := httptest.NewServer(p.Handler())
 	defer srv.Close()
-	res, err := http.Post(srv.URL+"/pep/v1/registrations", "application/json", strings.NewReader(`{"pep_type":"gateway"}`))
-	if err != nil || res.StatusCode != 201 {
-		t.Fatalf("register: %v %v", err, res)
+	code, body, err := fetch(t.Context(), "POST", srv.URL+"/pep/v1/registrations", `{"pep_type":"gateway"}`)
+	if err != nil || code != 201 {
+		t.Fatalf("register: %v %d %s", err, code, body)
 	}
 	var w struct {
 		PepID  string         `json:"pep_id"`
 		Config map[string]any `json:"config"`
 	}
-	_ = json.NewDecoder(res.Body).Decode(&w)
+	_ = json.Unmarshal(body, &w)
 	if w.PepID != "pep-gateway-01" || w.Config["failsafe"] != "deny" {
 		t.Fatalf("welcome %+v", w)
 	}
 	// a long poll wakes up when a SIEM incident queues a reevaluate
 	done := make(chan []Command, 1)
 	go func() {
-		res, err := http.Get(srv.URL + "/pep/v1/peps/" + w.PepID + "/commands?wait=10&after_seq=0")
+		_, body, err := fetch(context.Background(), "GET", srv.URL+"/pep/v1/peps/"+w.PepID+"/commands?wait=10&after_seq=0", "")
 		if err != nil {
 			done <- nil
 			return
 		}
 		var b struct{ Commands []Command }
-		_ = json.NewDecoder(res.Body).Decode(&b)
+		_ = json.Unmarshal(body, &b)
 		done <- b.Commands
 	}()
 	time.Sleep(100 * time.Millisecond)
@@ -59,14 +61,14 @@ func TestF5RegisterCommandsAck(t *testing.T) {
 	if len(cmds) != 1 || cmds[0].Type != "reevaluate" || cmds[0].Target != (Target{Type: "user", ID: "u-1"}) || cmds[0].CommandSeq < time.Now().Add(-time.Minute).UnixMicro() {
 		t.Fatalf("commands %+v", cmds)
 	}
-	res, _ = http.Post(srv.URL+"/pep/v1/peps/"+w.PepID+"/commands/"+cmds[0].CommandID+"/ack", "application/json", strings.NewReader(`{"result":"applied"}`))
-	if res.StatusCode != 204 {
-		t.Fatalf("ack %d", res.StatusCode)
+	code, _, _ = fetch(t.Context(), "POST", srv.URL+"/pep/v1/peps/"+w.PepID+"/commands/"+cmds[0].CommandID+"/ack", `{"result":"applied"}`)
+	if code != 204 {
+		t.Fatalf("ack %d", code)
 	}
 	// nothing new after that seq: an empty answer when wait is 0
-	res, _ = http.Get(srv.URL + "/pep/v1/peps/" + w.PepID + "/commands?wait=0&after_seq=" + strconv.FormatInt(cmds[0].CommandSeq, 10))
+	_, body, _ = fetch(t.Context(), "GET", srv.URL+"/pep/v1/peps/"+w.PepID+"/commands?wait=0&after_seq="+strconv.FormatInt(cmds[0].CommandSeq, 10), "")
 	var empty struct{ Commands []Command }
-	_ = json.NewDecoder(res.Body).Decode(&empty)
+	_ = json.Unmarshal(body, &empty)
 	if len(empty.Commands) != 0 {
 		t.Fatalf("after the last seq: %+v", empty)
 	}
@@ -75,18 +77,41 @@ func TestF5RegisterCommandsAck(t *testing.T) {
 		t.Fatalf("peps %+v", peps)
 	}
 	// manual command, and a PEP the fake does not know (agent restarted with its saved pep_id) is taken in
-	res, _ = http.Post(srv.URL+"/fake/commands", "application/json", strings.NewReader(`{"type":"revoke_session","target":{"type":"session","id":"s-1"}}`))
-	if res.StatusCode != 202 {
-		t.Fatalf("manual command %d", res.StatusCode)
+	code, _, _ = fetch(t.Context(), "POST", srv.URL+"/fake/commands", `{"type":"revoke_session","target":{"type":"session","id":"s-1"}}`)
+	if code != 202 {
+		t.Fatalf("manual command %d", code)
 	}
-	res, _ = http.Post(srv.URL+"/pep/v1/peps/pep-app-07/status", "application/json", strings.NewReader(`{}`))
-	if res.StatusCode != 204 || len(p.F5.PEPs()) != 2 {
-		t.Fatalf("unknown pep status %d, peps %d", res.StatusCode, len(p.F5.PEPs()))
+	code, _, _ = fetch(t.Context(), "POST", srv.URL+"/pep/v1/peps/pep-app-07/status", `{}`)
+	if code != 204 || len(p.F5.PEPs()) != 2 {
+		t.Fatalf("unknown pep status %d, peps %d", code, len(p.F5.PEPs()))
 	}
-	res, _ = http.Post(srv.URL+"/fake/commands", "application/json", strings.NewReader(`{"type":"reevaluate"}`))
-	if res.StatusCode != 400 {
-		t.Fatalf("bad manual command %d", res.StatusCode)
+	code, _, _ = fetch(t.Context(), "POST", srv.URL+"/fake/commands", `{"type":"reevaluate"}`)
+	if code != 400 {
+		t.Fatalf("bad manual command %d", code)
 	}
+}
+
+// fetch sends one request (a JSON body when body is not empty) and returns the status and the body,
+// closed. A failed request gives status 0.
+func fetch(ctx context.Context, method, url, body string) (int, []byte, error) {
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, url, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	return res.StatusCode, b, err
 }
 
 func TestNoPEPNoCommand(t *testing.T) {
@@ -96,9 +121,9 @@ func TestNoPEPNoCommand(t *testing.T) {
 	}
 	srv := httptest.NewServer(p.Handler())
 	defer srv.Close()
-	res, _ := http.Post(srv.URL+"/fake/commands", "application/json", strings.NewReader(`{"type":"reevaluate","target":{"type":"user","id":"u-1"}}`))
-	if res.StatusCode != 409 {
-		t.Fatalf("without PEP %d", res.StatusCode)
+	code, _, _ := fetch(t.Context(), "POST", srv.URL+"/fake/commands", `{"type":"reevaluate","target":{"type":"user","id":"u-1"}}`)
+	if code != 409 {
+		t.Fatalf("without PEP %d", code)
 	}
 }
 

@@ -101,7 +101,7 @@ func TestDeviceRiskNeverStandsInForSubject(t *testing.T) {
 		}
 		var d map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&d)
-		res.Body.Close()
+		_ = res.Body.Close()
 		ts.Close()
 		ctx, _ := d["context"].(map[string]any)
 		codes, _ := ctx["reason_codes"].([]any)
@@ -158,7 +158,7 @@ func TestRequiredContextFromPolicy(t *testing.T) {
 		}
 		var d map[string]any
 		_ = json.NewDecoder(res.Body).Decode(&d)
-		res.Body.Close()
+		_ = res.Body.Close()
 		ts.Close()
 		if ctx, _ := d["context"].(map[string]any); ctx["result"] != c.want {
 			t.Errorf("hr.contract_active=%v: %v, want %s", c.val, ctx, c.want)
