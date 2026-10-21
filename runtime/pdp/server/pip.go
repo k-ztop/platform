@@ -13,8 +13,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
 // AttributeSource reads subject attributes (F2).
@@ -48,6 +51,24 @@ type DetailedSource interface {
 type EntityLookup struct {
 	Type, ID string
 	Names    []string
+	// MaxAge per name the policies declared (required_context max_age_seconds); the shorter of
+	// it and the client's own wins.
+	MaxAge map[string]int
+}
+
+// ask adds one required_context item to the lookup.
+func (l *EntityLookup) ask(r policy.ContextRequirement) {
+	if !slices.Contains(l.Names, r.Name) {
+		l.Names = append(l.Names, r.Name)
+	}
+	if r.MaxAgeSeconds > 0 {
+		if l.MaxAge == nil {
+			l.MaxAge = map[string]int{}
+		}
+		if m := l.MaxAge[r.Name]; m == 0 || r.MaxAgeSeconds < m {
+			l.MaxAge[r.Name] = r.MaxAgeSeconds
+		}
+	}
 }
 
 // ManySource reads several entities in one call, results in the order asked (the policy

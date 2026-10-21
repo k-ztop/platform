@@ -73,6 +73,16 @@ func ValidatePolicy(spec modelv1.PolicySpec, base string) []Issue {
 	if !found {
 		out = append(out, Issue{src, "no_decision_rule", "the policy defines no `decision` rule; it would never apply", "error"})
 	}
+	// required_context (design 01 7): computed attribute keys need a declaration; the bundle
+	// build refuses them and checks the names against the attribute catalog.
+	pc, err := regoContext("policy", text)
+	switch {
+	case err != nil:
+		out = append(out, Issue{src, "required_context", err.Error(), "error"})
+	case len(pc.dynamic) > 0:
+		out = append(out, Issue{src, "required_context_dynamic", "computed attribute keys (read attributes by literal name, or declare METADATA custom.required_context): " +
+			strings.Join(pc.dynamic, "; "), "error"})
+	}
 	return out
 }
 

@@ -99,6 +99,8 @@ type Input struct {
 	AttributesUntil time.Time
 	// Missing gives the F2 reason (NO_SOURCE, EXPIRED, …) for attributes not in Attributes.
 	Missing map[string]string
+	// EntityMissing gives the reasons per entity ("subject", "device") for names not in Entities.
+	EntityMissing map[string]map[string]string
 	// Capabilities are the obligation types the calling PEP can carry out (Pep.spec.capabilities);
 	// nil = unknown, not checked. With a policy model, a permit carrying another type is a deny.
 	Capabilities []string
@@ -159,9 +161,13 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 		input["trust_exception"] = map[string]any{"skip_steps": steps}
 	}
 
-	// ① policy rules
+	// ① policy rules, after the attributes they declare required (design 01 7)
+	res := Result{Grade: grade, Acr: str(path(req, "subject", "properties", "acr")), Exceptions: excs}
+	if code, why := requiredMissing(b.policies, in); code != "" {
+		return denyMissing(res, code, why), nil
+	}
 	rule, matched, err := rulesOf(ctx, b.policies, b.Combining, input)
-	res := Result{Grade: grade, Matched: matched, Acr: str(path(req, "subject", "properties", "acr")), Exceptions: excs}
+	res.Matched = matched
 	if err != nil {
 		// Indeterminate is a deny, not a failed request (policy model v0.2 4.2): the PEP must
 		// not fall back to its failsafe because a policy is broken.
@@ -331,6 +337,16 @@ func deny(r Result, code string) Result {
 	r.ReasonCodes = []string{code}
 	r.Obligations = nil
 	r.TTL = 0
+	return r
+}
+
+// denyMissing is the evaluation error of a missing required attribute: the code, then the PCH
+// reason (STALE, QUALITY_INSUFFICIENT, VALUE_CONFLICT ...) when it says more than the code.
+func denyMissing(r Result, code, why string) Result {
+	r = deny(r, code)
+	if why != "" && why != "EXPIRED" {
+		r.ReasonCodes = append(r.ReasonCodes, why)
+	}
 	return r
 }
 

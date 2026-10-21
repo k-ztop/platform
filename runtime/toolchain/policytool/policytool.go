@@ -12,7 +12,9 @@
 //	validate  {resource, base}                 -> {issues: [ValidationIssue]}
 //	simulate  {revision, content, requests,    -> {decisions: [Decision]}  (no decision tokens)
 //	           attributes?, peps?}
-//	build     {revision, engine, content}      -> {bundle: Bundle, content: canonical JSON}
+//	build     {revision, engine, content,      -> {bundle: Bundle, content: canonical JSON}
+//	           catalog?}                       (computed attribute keys refused; with catalog, every
+//	                                           attribute a policy reads checked against it)
 //	model-check {kind: PolicyModel|Site, resource, base?, model?} -> {issues: [ValidationIssue]}
 //	          (meta-policy of policy models and sites, D127: invalid, hierarchy, relaxed, not_relaxable)
 //	version                                    -> {version, engine}
@@ -29,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"time"
 
@@ -186,7 +189,14 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 		if p, ok := attrs["device/"+dev][policy.AttrPosture]; ok && dev != "" {
 			in[policy.AttrPosture] = p
 		}
-		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: in, Contract: contracts[pep], Capabilities: caps[pep]})
+		ents := map[string]map[string]any{"subject": maps.Clone(attrs[st+"/"+sid])} // input.entity_attributes
+		if ents["subject"] == nil {
+			ents["subject"] = map[string]any{}
+		}
+		if dev != "" && attrs["device/"+dev] != nil {
+			ents["device"] = attrs["device/"+dev]
+		}
+		res, err := b.Decide(ctx, policy.Input{Request: r, Attributes: in, Entities: ents, Contract: contracts[pep], Capabilities: caps[pep]})
 		if err != nil {
 			return err
 		}
@@ -200,6 +210,9 @@ func build(in []byte, stdout io.Writer, opt Options) error {
 		Revision string          `json:"revision"`
 		Engine   string          `json:"engine"`
 		Content  json.RawMessage `json:"content"`
+		// Catalog is the tenant's attribute catalog (CatalogEntry.spec, or whole resources with
+		// spec): the policies' required_context is checked against it before the bundle is signed.
+		Catalog []json.RawMessage `json:"catalog"`
 	}
 	if err := json.Unmarshal(in, &req); err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
@@ -207,7 +220,27 @@ func build(in []byte, stdout io.Writer, opt Options) error {
 	if opt.Signer == nil {
 		return errors.New("no bundle signing key (ZTOP_BUNDLE_SIGNING_KEY)")
 	}
-	if _, err := policy.Load(context.Background(), req.Revision, req.Content); err != nil {
+	lo := policy.LoadOptions{StrictContext: true}
+	if req.Catalog != nil {
+		lo.Catalog = map[string]policy.CatalogEntry{}
+		for i, raw := range req.Catalog {
+			var e struct {
+				Spec *policy.CatalogEntry `json:"spec"`
+				policy.CatalogEntry
+			}
+			if err := json.Unmarshal(raw, &e); err != nil {
+				return fmt.Errorf("%w: catalog[%d]: %w", ErrUsage, i, err)
+			}
+			if e.Spec != nil {
+				e.CatalogEntry = *e.Spec
+			}
+			if e.Name == "" {
+				return fmt.Errorf("%w: catalog[%d] has no name", ErrUsage, i)
+			}
+			lo.Catalog[e.Name] = e.CatalogEntry
+		}
+	}
+	if _, err := policy.LoadWith(context.Background(), req.Revision, req.Content, lo); err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 	c, err := policy.Canonical(req.Content)

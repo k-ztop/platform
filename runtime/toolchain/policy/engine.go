@@ -57,9 +57,16 @@ type ExternalConfig struct {
 // adapter, SPI provider client).
 type EngineFactory func(name string, cfg ExternalConfig) (Engine, error)
 
-// LoadOptions are the engines a bundle may use besides the built-in OPA.
+// LoadOptions are the engines a bundle may use besides the built-in OPA, and how strictly the
+// policies' required_context is checked.
 type LoadOptions struct {
 	External map[string]EngineFactory // by ExternalConfig.Type
+	// StrictContext refuses computed attribute keys no metadata declaration covers (the bundle
+	// build, before publishing); without it they are Warnings (the PDP loading a published bundle).
+	StrictContext bool
+	// Catalog, when set, holds every attribute a policy reads to the attribute catalog by name
+	// (CatalogEntry.spec): registered, readable from that entity, used as its value type.
+	Catalog map[string]CatalogEntry
 }
 
 // ParseExternal reads and checks the inline configuration of an external policy.

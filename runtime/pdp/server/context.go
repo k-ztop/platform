@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +34,10 @@ type ContextClient struct {
 	// UseUnknownQuality uses values whose quality is unknown (written by /pip/v1, feeds, the
 	// response engine) instead of reporting them missing: decisions then read what F2 gives.
 	UseUnknownQuality bool
+
+	// noSelector is set once the PCH refused entity_types (an older PCH): every entity is then
+	// asked for every name, as before.
+	noSelector atomic.Bool
 }
 
 // Attributes implements AttributeSource.
@@ -50,40 +56,70 @@ func (c *ContextClient) Lookup(ctx context.Context, et, id string, names []strin
 }
 
 // LookupMany implements ManySource: one query for several entities (the subject and its device,
-// a permit used to cost four queries one after another). The query asks every entity for
-// the union of the names; each result keeps only the names asked for that entity.
+// D148: a permit used to cost four queries one after another). A name only some entities ask for
+// carries their entity types (entity_types), so the PCH answers it for those only (required_context
+// per entity, design 01 7); each result keeps only the names asked for that entity.
 func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2Result, error) {
 	var names []string
-	seen := map[string]bool{}
+	types := map[string][]string{} // entity types asking for a name
+	askers := map[string]int{}
+	maxAge := map[string]int{}
 	ents := make([]any, 0, len(ls))
 	for _, l := range ls {
 		ents = append(ents, map[string]any{"type": l.Type, "id": l.ID})
 		for _, n := range l.Names {
-			if !seen[n] {
-				seen[n] = true
+			if askers[n] == 0 {
 				names = append(names, n)
+				if m := c.MaxAge[n]; m > 0 {
+					maxAge[n] = m
+				}
+			}
+			askers[n]++
+			if !slices.Contains(types[n], l.Type) {
+				types[n] = append(types[n], l.Type)
+			}
+			if m := l.MaxAge[n]; m > 0 && (maxAge[n] == 0 || m < maxAge[n]) {
+				maxAge[n] = m
 			}
 		}
 	}
-	attrs := make([]map[string]any, 0, len(names))
-	for _, n := range names {
-		a := map[string]any{"name": n}
-		if m := c.MaxAge[n]; m > 0 {
-			a["max_age_seconds"] = m
+	selected := !c.noSelector.Load()
+	query := func(selectors bool) (*http.Response, bool, error) {
+		used := false
+		attrs := make([]map[string]any, 0, len(names))
+		for _, n := range names {
+			a := map[string]any{"name": n}
+			if m := maxAge[n]; m > 0 {
+				a["max_age_seconds"] = m
+			}
+			if selectors && askers[n] < len(ls) {
+				a["entity_types"] = types[n]
+				used = true
+			}
+			attrs = append(attrs, a)
 		}
-		attrs = append(attrs, a)
+		body, _ := json.Marshal(map[string]any{"schema_version": "1.0", "tenant_id": c.Tenant, "consistency": "snapshot",
+			"entities": ents, "attributes": attrs})
+		//nolint:gosec // the PCH URL is the operator's configuration; the request only fills the JSON body
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/context/v1/query", bytes.NewReader(body))
+		if err != nil {
+			return nil, used, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := c.HTTP.Do(req) //nolint:gosec // see above
+		return res, used, err
 	}
-	body, _ := json.Marshal(map[string]any{"schema_version": "1.0", "tenant_id": c.Tenant, "consistency": "snapshot",
-		"entities": ents, "attributes": attrs})
-	//nolint:gosec // the PCH URL is the operator's configuration; the request only fills the JSON body
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/context/v1/query", bytes.NewReader(body))
+	res, used, err := query(selected)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := c.HTTP.Do(req) //nolint:gosec // see above
-	if err != nil {
-		return nil, err
+	if res.StatusCode == http.StatusBadRequest && used {
+		// a PCH before entity_types refuses the member: ask it the union from now on (DV-RC6)
+		_ = res.Body.Close()
+		c.noSelector.Store(true)
+		if res, _, err = query(false); err != nil {
+			return nil, err
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {

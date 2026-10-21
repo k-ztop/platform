@@ -21,6 +21,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -120,7 +121,28 @@ func (s *Server) RunRevocations(ctx context.Context) {
 }
 
 // SetBundle switches to a new bundle atomically.
-func (s *Server) SetBundle(b *policy.Bundle) { s.bundle.Store(b) }
+// The bundle's required_context is logged once: what decisions ask the PCH for, per entity.
+func (s *Server) SetBundle(b *policy.Bundle) {
+	if b != nil {
+		var subj, dev, req []string
+		for _, r := range b.RequiredContextItems() {
+			if r.View != policy.ViewDevice && !slices.Contains(subj, r.Name) {
+				subj = append(subj, r.Name)
+			}
+			if (r.View == policy.ViewDevice || r.View == policy.ViewAttributes && policy.DeviceCombined(r.Name)) && !slices.Contains(dev, r.Name) {
+				dev = append(dev, r.Name)
+			}
+			if r.Required {
+				req = append(req, r.View+":"+r.Name)
+			}
+		}
+		s.cfg.Log.Info("bundle required_context", "revision", b.Revision, "subject", subj, "device", dev, "required", req)
+		for _, w := range b.Warnings() {
+			s.cfg.Log.Warn("bundle accepted with a warning", "revision", b.Revision, "warning", w)
+		}
+	}
+	s.bundle.Store(b)
+}
 
 // Bundle returns the current bundle (nil before the first load).
 func (s *Server) Bundle() *policy.Bundle { return s.bundle.Load() }

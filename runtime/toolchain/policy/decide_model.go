@@ -184,6 +184,12 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		input["trust_exception"] = map[string]any{"skip_steps": steps}
 	}
 	set := b.sets[r.PolicySet]
+	if code, why := requiredMissing(set.policies, in); code != "" {
+		// a required attribute of the set's policies is unknown: evaluation error (design 01 7)
+		out := denyMissing(res, code, why)
+		out.Stages = append(out.Stages, Stage{Name: StageAttributes, Reasons: out.ReasonCodes})
+		return out
+	}
 	rule, matched, err := rulesOf(ctx, set.policies, r.Combining, input)
 	res.Matched = matched
 	if err != nil {

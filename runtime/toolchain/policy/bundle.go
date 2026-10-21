@@ -30,7 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -105,6 +105,7 @@ type Bundle struct {
 	exceptions []exception
 	sets       map[string]*policySet // tenant bundle policy sets by name
 	models     *models               // nil: legacy bundle (no policy model)
+	warnings   []string
 }
 
 // policySet is one compiled policy set of a tenant bundle.
@@ -116,55 +117,77 @@ type policySet struct {
 type compiled struct {
 	name string
 	eng  Engine
-	// attrs are the attribute names the policy reads (input.attributes["name"]), its
-	// required_context: the PDP reads them besides the fixed stages' names.
-	attrs []string
-}
-
-// regoAttribute finds input.attributes["area.name"] (or one entity's,
-// input.entity_attributes.device["area.name"]) in a Rego source. Attribute names carry
-// dots, so Rego reads them with brackets; a computed name (input.attributes[x]) is not
-// collected: a policy can only depend on names known when the bundle is built.
-var regoAttribute = regexp.MustCompile(`input\.(?:attributes|entity_attributes\.(?:subject|device))\[\s*"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)"\s*\]`)
-
-func regoAttributes(src string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, m := range regoAttribute.FindAllStringSubmatch(src, -1) {
-		if !seen[m[1]] {
-			seen[m[1]] = true
-			out = append(out, m[1])
-		}
-	}
-	sort.Strings(out)
-	return out
+	// reqs are the attributes the policy reads, per entity view, its required_context
+	// (RFC 0001 3.14, design 01 7): the PDP asks the PCH for them besides the fixed stages' names.
+	reqs []ContextRequirement
 }
 
 // RequiredContext lists the attribute names the bundle's policies read (sorted, no duplicates).
 func (b *Bundle) RequiredContext() []string {
-	seen := map[string]bool{}
 	var out []string
+	for _, r := range b.RequiredContextItems() {
+		if !slices.Contains(out, r.Name) {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+// RequiredContextItems lists what the bundle's policies read, one item per entity view and name
+// (required if any policy declares it so, the shortest maximum age), sorted by name.
+func (b *Bundle) RequiredContextItems() []ContextRequirement {
+	var all policyContext
 	add := func(l []compiled) {
 		for _, c := range l {
-			for _, a := range c.attrs {
-				if !seen[a] {
-					seen[a] = true
-					out = append(out, a)
-				}
-			}
+			all.declared = append(all.declared, c.reqs...)
 		}
 	}
 	add(b.policies)
 	for _, set := range b.sets {
 		add(set.policies)
 	}
-	sort.Strings(out)
-	return out
+	return all.requirements()
+}
+
+// Warnings are what loading accepted but the bundle build refuses (computed attribute keys of a
+// bundle built before the check): the PDP logs them.
+func (b *Bundle) Warnings() []string {
+	out := slices.Clone(b.warnings)
+	slices.Sort(out)
+	return slices.Compact(out) // a policy in several sets is compiled once per list
+}
+
+// requiredMissing returns the evaluation error code and the PCH reason of the first required
+// attribute (declared required by one of the policies about to run) the input does not carry.
+// A missing value is never left to Rego as undefined (design 01 7: no false, 0 or normal in its
+// place).
+func requiredMissing(policies []compiled, in Input) (code, reason string) {
+	for _, p := range policies {
+		for _, r := range p.reqs {
+			if !r.Required {
+				continue
+			}
+			var have bool
+			var why string
+			switch r.View {
+			case ViewAttributes:
+				_, have = in.Attributes[r.Name]
+				why = in.Missing[r.Name]
+			default:
+				_, have = in.Entities[r.View][r.Name]
+				why = in.EntityMissing[r.View][r.Name]
+			}
+			if !have {
+				return unknown(why), why
+			}
+		}
+	}
+	return "", ""
 }
 
 // compile builds the engine of one policy: built-in OPA for rego, a plugged-in engine for
 // engine external; other engines are not available in 0.9.
-func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt LoadOptions) (compiled, error) {
+func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt LoadOptions, warn *[]string) (compiled, error) {
 	switch {
 	case spec.Engine == modelv1.PolicyEngineOpa && spec.Language == "rego":
 		if spec.Source.Inline == nil {
@@ -174,7 +197,24 @@ func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt Load
 		if err != nil {
 			return compiled{}, fmt.Errorf("policy %s: %w", name, err)
 		}
-		return compiled{name: name, eng: regoEngine{c: compiledRego{q}}, attrs: regoAttributes(*spec.Source.Inline)}, nil
+		pc, err := regoContext(name, *spec.Source.Inline)
+		if err != nil {
+			return compiled{}, fmt.Errorf("policy %s: required_context: %w", name, err)
+		}
+		if len(pc.dynamic) > 0 {
+			msg := fmt.Sprintf("policy %s: computed attribute keys; the PDP cannot know what to ask for (read attributes by literal name, or declare METADATA custom.required_context): %s",
+				name, strings.Join(pc.dynamic, "; "))
+			if opt.StrictContext {
+				return compiled{}, errors.New(msg)
+			}
+			*warn = append(*warn, msg)
+		}
+		if opt.Catalog != nil {
+			if bad := checkCatalog(name, pc, opt.Catalog); len(bad) > 0 {
+				return compiled{}, fmt.Errorf("required_context does not match the attribute catalog: %s", strings.Join(bad, "; "))
+			}
+		}
+		return compiled{name: name, eng: regoEngine{c: compiledRego{q}}, reqs: pc.requirements()}, nil
 	case spec.Engine == modelv1.PolicyEngineExternal:
 		c, err := ParseExternal(spec)
 		if err != nil {
@@ -235,7 +275,7 @@ func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOpti
 		if !ok {
 			return nil, fmt.Errorf("policy %s is listed but not in the bundle", name)
 		}
-		cp, err := compile(ctx, name, p.Spec, opt)
+		cp, err := compile(ctx, name, p.Spec, opt, &b.warnings)
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +335,7 @@ func (b *Bundle) loadSets(ctx context.Context, c Content, opt LoadOptions) error
 					return fmt.Errorf("policy set %s: policy %s is not in the bundle", name, pn)
 				}
 				var err error
-				if cp, err = compile(ctx, pn, p.Spec, opt); err != nil {
+				if cp, err = compile(ctx, pn, p.Spec, opt, &b.warnings); err != nil {
 					return err
 				}
 				done[pn] = cp

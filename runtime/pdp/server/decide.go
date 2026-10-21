@@ -49,10 +49,10 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			// A permit made on context that changed while deciding is thrown away and the request
 			// decided once more on the new context; changed again = deny.
 			for attempt := 0; ; attempt++ {
-				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContext())
+				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContextItems())
 				var err error
 				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Entities: a.entities, Contract: s.cfg.Peps.Contract(pep),
-					AttributesUntil: a.until, Missing: a.missing, RiskIncomplete: a.riskIncomplete, Verified: verified,
+					AttributesUntil: a.until, Missing: a.missing, EntityMissing: a.entityMissing, RiskIncomplete: a.riskIncomplete, Verified: verified,
 					Capabilities: s.cfg.Peps.Capabilities(pep)})
 				if err != nil {
 					return nil, err
@@ -115,14 +115,16 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 }
 
 // attrSet is what a decision reads from the PCH: values by name (subject and its device
-// combined by the fixed rules of deviceCombined), each entity's own values, the earliest end of
+// combined by the fixed rules of policy.DeviceCombined), each entity's own values, the earliest end of
 // validity, the reasons of the missing ones, and why the subject's own risk score is
 // unavailable (kept even when the device has a score).
 type attrSet struct {
 	values map[string]any
 	// entities are the values as read per entity ("subject", "device"): a name of one entity
 	// never stands for the other's.
-	entities       map[string]map[string]any
+	entities map[string]map[string]any
+	// entityMissing are the reasons per entity of the names asked for it and not given.
+	entityMissing  map[string]map[string]string
 	until          time.Time
 	missing        map[string]string
 	riskIncomplete string
@@ -142,7 +144,12 @@ type entityRevision struct {
 // end of validity among them (zero: none given) and the reasons of the missing ones. A missing
 // reason of the device never hides a value of the subject, and the device's risk score never
 // stands in for a missing risk score of the subject.
-func (s *Server) attributes(ctx context.Context, req map[string]any, contract, required []string) attrSet {
+//
+// required is the bundle's required_context: each entity is asked only for what the fixed
+// stages and the policies read of it. The subject: input.attributes and
+// input.entity_attributes.subject names. The device: input.entity_attributes.device names and the
+// input.attributes names its value is combined into (posture, risk, response state).
+func (s *Server) attributes(ctx context.Context, req map[string]any, contract []string, required []policy.ContextRequirement) attrSet {
 	var until time.Time
 	missing := map[string]string{}
 	if s.cfg.PIP == nil {
@@ -169,23 +176,27 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 		}
 		return r.Values
 	}
-	read := func(et, id string, names []string, target map[string]string) (map[string]any, error) {
+	read := func(l EntityLookup, target map[string]string) (map[string]any, error) {
 		ds, ok := s.cfg.PIP.(DetailedSource)
 		if !ok {
-			return s.cfg.PIP.Attributes(ctx, et, id, names)
+			return s.cfg.PIP.Attributes(ctx, l.Type, l.ID, l.Names)
 		}
-		r, err := ds.Lookup(ctx, et, id, names)
-		return absorb(et, id, r, err, target), err
+		var r F2Result
+		var err error
+		if ms, ok := s.cfg.PIP.(ManySource); ok && len(l.MaxAge) > 0 {
+			var rs []F2Result
+			if rs, err = ms.LookupMany(ctx, []EntityLookup{l}); err == nil {
+				r = rs[0]
+			}
+		} else {
+			r, err = ds.Lookup(ctx, l.Type, l.ID, l.Names)
+		}
+		return absorb(l.Type, l.ID, r, err, target), err
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
 	defer cancel()
-	names := append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...)
-	for _, n := range required { // the bundle's required_context: attributes its policies read
-		if !slices.Contains(names, n) {
-			names = append(names, n)
-		}
-	}
+	subj := EntityLookup{Type: st, ID: sid, Names: append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...)}
 	// Device posture of the device the subject uses (or of a device subject).
 	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
 	// untrusted PEP cannot borrow another device's posture.
@@ -196,10 +207,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	if st == "device" {
 		dev = sid
 	}
-	devNames := append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...)
-	for _, n := range required { // policies may read the device's own values (entity_attributes.device)
-		if !slices.Contains(devNames, n) {
-			devNames = append(devNames, n)
+	devl := EntityLookup{Type: "device", ID: dev, Names: append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...)}
+	for _, r := range required { // the bundle's required_context (RFC 0001 3.14, design 01 7)
+		if r.View == policy.ViewAttributes || r.View == policy.ViewSubject {
+			subj.ask(r)
+		}
+		if r.View == policy.ViewDevice || r.View == policy.ViewAttributes && policy.DeviceCombined(r.Name) {
+			devl.ask(r)
 		}
 	}
 	devMissing := map[string]string{}
@@ -207,7 +221,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	var err, devErr error
 	if ms, ok := s.cfg.PIP.(ManySource); ok && dev != "" {
 		// subject and device in one query
-		rs, e := ms.LookupMany(ctx, []EntityLookup{{Type: st, ID: sid, Names: names}, {Type: "device", ID: dev, Names: devNames}})
+		rs, e := ms.LookupMany(ctx, []EntityLookup{subj, devl})
 		if e != nil {
 			err, devErr = e, e
 		} else {
@@ -215,9 +229,26 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 			dv = absorb("device", dev, rs[1], nil, devMissing)
 		}
 	} else {
-		vals, err = read(st, sid, names, missing)
+		vals, err = read(subj, missing)
 		if dev != "" {
-			dv, devErr = read("device", dev, devNames, devMissing)
+			dv, devErr = read(devl, devMissing)
+		}
+	}
+	entityMissing := map[string]map[string]string{"subject": maps.Clone(missing)}
+	if dev != "" {
+		entityMissing["device"] = devMissing
+		if devErr != nil {
+			entityMissing["device"] = map[string]string{}
+			for _, n := range devl.Names {
+				entityMissing["device"][n] = "SOURCE_UNAVAILABLE"
+			}
+		}
+	}
+	if err != nil {
+		for _, n := range subj.Names {
+			if _, ok := entityMissing["subject"][n]; !ok {
+				entityMissing["subject"][n] = "SOURCE_UNAVAILABLE"
+			}
 		}
 	}
 	if err != nil {
@@ -240,13 +271,13 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 	}
 	if dev != "" {
 		for n, why := range devMissing {
-			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil && deviceCombined(n) {
+			if _, have := vals[n]; !have && missing[n] == "" && dv[n] == nil && policy.DeviceCombined(n) {
 				missing[n] = why
 			}
 		}
 		if devErr == nil {
 			for k, v := range dv {
-				if !deviceCombined(k) {
+				if !policy.DeviceCombined(k) {
 					continue // the device's own value: entity_attributes.device only (T21)
 				}
 				if old, ok := vals[k]; ok && k != policy.AttrPosture {
@@ -262,15 +293,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract, r
 			delete(missing, n) // a value of the subject or its device is there
 		}
 	}
-	return attrSet{values: vals, entities: entities, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
-}
-
-// deviceCombined reports whether the device's value of name goes into the combined values:
-// its posture, and the risk score and response attributes, combined with the subject's by
-// stricterState. Any other name of the device stays the device's (the same name on
-// the user and the device is not one value).
-func deviceCombined(name string) bool {
-	return name == policy.AttrPosture || name == policy.AttrRisk || slices.Contains(policy.ResponseAttributes, name)
+	return attrSet{values: vals, entities: entities, entityMissing: entityMissing, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
 }
 
 // revisionsChanged reports whether any entity's context revision moved since a was read (a
