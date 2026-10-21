@@ -33,13 +33,17 @@ NGINX가 요청마다 PEP Agent(`/auth_request`)에 묻고 2xx면 통과, 401이
 4. **위조 방지**: `/auth_request`와 앱으로 가는 요청 모두 `proxy_set_header x-ztop-device-id $ztop_device_id;`로 덮는다. 값이 비면 NGINX는 그 머리를 보내지 않으므로, 클라이언트가 직접 붙인 `x-ztop-device-id`는 PEP Agent와 앱에 닿지 않는다.
 5. **PEP Agent 설정**: `-gateway-device-header x-ztop-device-id`(환경 `ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER`)로 켠다. Agent는 이 머리를 **믿는 게이트웨이 주소**에서 온 요청에서만 쓴다(`-gateway-device-from`, 기본 루프백 = 같은 서버의 NGINX). NGINX가 다른 서버에 있으면 그 주소를 `-gateway-device-from`에 적고, Agent가 그 주소에서 닿는 곳에서 듣게 한다. 자세한 것은 [PEP Agent README](../../../runtime/pep-agent/README.md)의 "기기 id".
 
-설치판 PEP Agent의 설정 파일(`/etc/k-ztop/config/runtime/ztop-pep-agent.env`)은 설치기가 다시 쓴다. 설치 답변에 이 설정 칸이 아직 없으므로, 지금은 systemd drop-in으로 더한다(설치기가 지우지 않는 파일).
+설치판 PEP Agent의 설정 파일(`/etc/k-ztop/config/runtime/ztop-pep-agent.env`)은 설치기가 쓴다. 이 두 값은 설치 답변 `spec.pepAgent`에 적고 설치기를 다시 실행한다. 설치기가 `ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER`·`ZTOP_PEPAGENT_GATEWAY_DEVICE_FROM`으로 넣고 PEP Agent를 다시 띄운다.
 
-```bash
-sudo install -d /etc/systemd/system/ztop-pep-agent.service.d
-printf '[Service]\nEnvironment=ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER=x-ztop-device-id\n' | sudo tee /etc/systemd/system/ztop-pep-agent.service.d/gateway-device.conf
-sudo systemctl daemon-reload && sudo systemctl restart ztop-pep-agent
+```yaml
+spec:
+  pepAgent:
+    gatewayDeviceHeader: x-ztop-device-id
+    # NGINX가 다른 서버에 있을 때만(주소 또는 CIDR). 비우면 루프백만 믿는다.
+    # gatewayDeviceFrom: [192.0.2.10]
 ```
+
+`gatewayDeviceFrom`을 적으면 그 목록만 믿고 루프백은 믿지 않는다. 같은 서버의 NGINX도 함께 쓰면 `127.0.0.1`을 목록에 넣는다. `gatewayDeviceFrom`만 적고 `gatewayDeviceHeader`를 비우면 설치기가 답변 오류로 멈춘다. 두 칸을 모두 비우면 기기 머리를 쓰지 않는다(Envoy 샘플과 `demoSeed`를 함께 켠 데모 서버는 예전처럼 `x-ztop-device-id`).
 
 게이트웨이 경로(P3·P5·P6)의 자원 등급은 PEP Agent 자원 규칙(`ZTOP_PEPAGENT_ENVOY_RULES_FILE`, `[{host, path_prefix, n2sf_grade, …}]`)이 정하고, 규칙에 없는 경로는 공개(O)다.
 
