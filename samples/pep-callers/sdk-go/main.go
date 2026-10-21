@@ -123,6 +123,14 @@ func main() {
 		os.Exit(1)
 	}
 	ctx := context.Background()
+	// PEP Agent의 로컬 명령 경로: Agent가 F5 reevaluate(위험 상승 등)를 받으면 SDK가 그 사용자의 캐시를 비우고
+	// context_revision을 기억한 뒤 여기 콜백을 부른다. PDP에 직접 붙거나 Agent가 없으면 다시 시도만 한다.
+	go func() {
+		_ = c.Listen(ctx, pepsdk.ListenConfig{Agent: base, App: "pep-caller-sdk-go",
+			OnReevaluate: func(_ context.Context, cmd pepsdk.Command) {
+				fmt.Printf("   (Agent 알림: %s %s/%s 다시 판단, context_revision %d → 캐시 비움)\n", cmd.Type, cmd.TargetType, cmd.TargetID, cmd.ContextRevision())
+			}})
+	}()
 	ask := func(t, g string) pepsdk.Decision {
 		d, err := c.Evaluate(ctx, request(t, g))
 		if err != nil {
@@ -160,8 +168,8 @@ func main() {
 			show(ctx, "민감(S)", d)
 			return
 		}
-		// PEP Agent나 F5 명령으로 "이 사용자 다시 판단"을 받았다면 여기서 캐시를 비운다(이 샘플은 3초마다 비움).
-		if i%3 == 2 {
+		// 캐시는 위의 Listen이 Agent 알림으로 비운다. 시험용 가짜 플랫폼에는 그 경로가 없어 3초마다 비운다.
+		if os.Getenv("ZTOP_FAKE") == "1" && i%3 == 2 {
 			c.Invalidate("user", subOf(tok))
 		}
 		time.Sleep(time.Second)

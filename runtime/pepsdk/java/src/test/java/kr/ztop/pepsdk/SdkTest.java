@@ -189,6 +189,80 @@ public final class SdkTest {
         }
     }
 
+    // The local PEP Agent hands reevaluate (with context_revision) to the application: its cache
+    // drops the target's permits, a permit read on the older context is not used, the callback runs.
+    @SuppressWarnings("unchecked")
+    static void localReevaluate() throws Exception {
+        java.util.concurrent.atomic.AtomicLong risk = new java.util.concurrent.atomic.AtomicLong();
+        AtomicInteger n = new AtomicInteger();
+        java.util.concurrent.ConcurrentLinkedQueue<String> queue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        java.util.concurrent.LinkedBlockingQueue<Map<String, Object>> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+        java.util.concurrent.atomic.AtomicReference<String> caps = new java.util.concurrent.atomic.AtomicReference<>("");
+        java.util.concurrent.CountDownLatch left = new java.util.concurrent.CountDownLatch(1);
+        try (Fake f = new Fake((path, body) -> {
+            n.incrementAndGet();
+            return risk.get() == 2
+                ? new Answer(200, "{\"decision\":false,\"context\":{\"decision_id\":\"d-3\",\"ttl\":0,\"reason_codes\":[\"DENY_RISK\"]}}")
+                : new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":300,"
+                    + "\"context_revisions\":[{\"entity_type\":\"user\",\"entity_id\":\"u-1\",\"revision\":4}]}}");
+        }); Fake agent = new Fake((path, body) -> {
+            if (path.startsWith("/pep/v1/local/apps/")) { // DELETE: the application stops
+                left.countDown();
+            }
+            return new Answer(200, "{}");
+        })) {
+            // the command path: GET long poll, POST {id}/result
+            agent.srv.createContext("/pep/v1/local/commands", ex -> {
+                if (ex.getRequestMethod().equals("GET")) {
+                    caps.set(ex.getRequestURI().getQuery());
+                    String c = queue.poll();
+                    if (c == null) {
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    byte[] out = ("{\"commands\":[" + (c == null ? "" : c) + "]}").getBytes(StandardCharsets.UTF_8);
+                    ex.sendResponseHeaders(200, out.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(out);
+                    }
+                    return;
+                }
+                answers.add((Map<String, Object>) Json.parse(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                ex.sendResponseHeaders(204, -1);
+                ex.close();
+            });
+            Client c = new Client(Client.Config.of(f.url(), null));
+            java.util.concurrent.LinkedBlockingQueue<LocalCommands.Command> got = new java.util.concurrent.LinkedBlockingQueue<>();
+            String base = "http://127.0.0.1:" + agent.srv.getAddress().getPort();
+            LocalCommands l = LocalCommands.start(c, LocalCommands.Config.of(base, "sdk-app").withPollWait(Duration.ofSeconds(1)).withOnReevaluate(got::add));
+            try {
+                check(c.evaluate(req("u-1", "S")).decision() && c.evaluate(req("u-1", "S")).source().equals("cache"), "permit cached");
+                risk.set(1); // the PDP has not caught up with revision 5 yet
+                queue.add("{\"command_id\":\"c-1\",\"type\":\"reevaluate\",\"target_type\":\"user\",\"target_id\":\"u-1\",\"params\":{\"context_revision\":5}}");
+                Map<String, Object> a = answers.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                LocalCommands.Command cmd = got.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                check(a != null && Boolean.TRUE.equals(a.get("ok")) && "sdk-app".equals(a.get("app")) && String.valueOf(a.get("detail")).contains("dropped 1"), "answer " + a);
+                check(cmd != null && cmd.contextRevision() == 5, "callback " + cmd);
+                n.set(0);
+                Decision d = c.evaluate(req("u-1", "S"));
+                check(!d.decision() && d.has(Model.POLICY_CONTEXT_INCOMPLETE) && n.get() == 2, "old context permit used: " + d + " after " + n.get());
+                risk.set(2);
+                d = c.evaluate(req("u-1", "S"));
+                check(!d.decision() && d.has("DENY_RISK") && d.source().equals("online"), "new decision " + d);
+                check(caps.get().contains("caps=reevaluate&"), "caps " + caps.get());
+                queue.add("{\"command_id\":\"c-2\",\"type\":\"wipe_device\",\"target_type\":\"device\",\"target_id\":\"d-1\"}");
+                a = answers.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                check(a != null && Boolean.FALSE.equals(a.get("ok")) && "unsupported_capability".equals(a.get("error_code")), "unknown command " + a);
+            } finally {
+                l.close();
+            }
+            check(left.await(5, java.util.concurrent.TimeUnit.SECONDS), "close leaves the agent");
+        }
+    }
+
     static void failsafe() throws Exception {
         try (Fake f = new Fake((p, b) -> new Answer(503, "{}"))) {
             Decision deny = new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
@@ -259,6 +333,7 @@ public final class SdkTest {
         oldContextRevision();
         latePermitTwice();
         batchLatePermit();
+        localReevaluate();
         failsafe();
         clientError();
         batch();

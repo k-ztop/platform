@@ -442,3 +442,4 @@ export function stepUp(d: Decision): Obligation | undefined {
 }
 
 export * as dtoken from "./dtoken.ts";
+export { listen, handleCommand, contextRevision, type Command, type CommandResult, type ListenConfig, type Listener, type CommandCache } from "./local.ts";

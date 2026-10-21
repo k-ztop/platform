@@ -35,6 +35,41 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
 | 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
 
+## PEP Agent의 재평가 받기 (로컬 명령 경로)
+
+같은 호스트의 PEP Agent에 붙은 앱은 Agent가 받은 F5 `reevaluate`(대상 사용자·서비스·기기·세션의 컨텍스트가 바뀜, 예: 위험 점수 상승)를 받아 자기 캐시에서도 그 대상의 결정을 버려야 합니다. `Listen`이 Agent의 로컬 명령 경로(`GET /pep/v1/local/commands?caps=reevaluate`)를 긴 폴링해 다음을 합니다.
+
+1. `params.context_revision`이 있으면 `NoteContextRevision` → 그보다 오래된 컨텍스트로 내린 허용은 캐시하지 않고 한 번 더 물음(늦은 허용 거절)
+2. `Invalidate(대상 종류, id)` → 다음 요청은 PDP에 새로 물음
+3. 앱 콜백 `OnReevaluate` 호출(긴 연결을 다시 판단하는 곳), Agent에 ok로 답함. Agent의 F5 ACK는 이 답을 기다려 `applied`가 됨(답이 없으면 `failed` `app_unreachable`)
+
+```go
+go c.Listen(ctx, pepsdk.ListenConfig{
+    Agent: "http://127.0.0.1:8280", // PEP Agent 루프백 주소(PDP로 Agent를 쓰면 같은 값)
+    App:   "my-app",
+    OnReevaluate: func(ctx context.Context, cmd pepsdk.Command) {
+        log.Printf("reevaluate %s/%s revision %d", cmd.TargetType, cmd.TargetID, cmd.ContextRevision())
+    },
+    // 세션을 끝내는 명령도 받으려면(선택): Ends에 이름, OnCommand가 세션을 끝내고 답함
+    Ends:      []string{"revoke_session"},
+    OnCommand: func(ctx context.Context, cmd pepsdk.Command) pepsdk.CommandResult { return pepsdk.CommandResult{OK: true, Ended: endSessions(cmd.TargetID)} },
+})
+```
+
+```java
+LocalCommands l = LocalCommands.start(client, LocalCommands.Config.of("http://127.0.0.1:8280", "my-app")
+    .withOnReevaluate(cmd -> log.info("reevaluate {}/{} revision {}", cmd.targetType(), cmd.targetId(), cmd.contextRevision())));
+// 앱을 멈출 때 l.close() (Agent가 이 앱을 더 기다리지 않음)
+```
+
+```ts
+import { listen, contextRevision } from "@k-ztop/pepsdk";
+const l = listen(client, { agent: "http://127.0.0.1:8280", app: "my-app", onReevaluate: (cmd) => console.log(cmd.target_type, cmd.target_id, contextRevision(cmd)) });
+// 앱을 멈출 때 await l.stop()
+```
+
+하위 호환: `caps`에 `reevaluate`를 적은 앱에만 넘기므로 예전 앱(PAM 확장 등)은 그대로입니다. 예전 Agent는 `reevaluate`를 넘기지 않으므로 새 SDK가 붙어도 아무 일이 없고, 캐시는 예전처럼 `ttl`까지 삽니다. 받는 앱이 없으면 Agent는 예전처럼 바로 `applied`로 답합니다.
+
 ## Java·TypeScript
 
 같은 계약(F1 단건·다건, ttl 캐시·`invalidate`·`flush`, failsafe 3종, 의무 `Enforcer`, `stepUp`, 결정 토큰 검증)을 Java와 TypeScript로도 냅니다. 둘 다 의존성이 없습니다.
@@ -66,6 +101,6 @@ if ((await new Enforcer({ watermark: addWatermark }).enforce(d)).ok) { /* 통과
 
 ## 아직 없는 것 (다음)
 
-- F5 등록·제어 연결(지금은 PEP Agent의 `connect`), F3 집행 이벤트 보내기
+- F5 등록·제어 연결을 SDK가 직접 하기(지금은 PEP Agent의 `connect`, 앱은 Agent의 로컬 명령 경로로 받음), F3 집행 이벤트 보내기
 - Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)
 - 결정 토큰을 받아 F1을 건너뛰는 흐름의 묶음 헬퍼
