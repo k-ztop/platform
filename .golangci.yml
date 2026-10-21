@@ -6,7 +6,7 @@
 # Purpose: golangci-lint configuration shared by all Go modules in the repository.
 
 # golangci-lint v2 settings for every Go module in this repo (make go-lint).
-# gosec covers the Go part of SAST.
+# gosec covers the Go part of SAST (draft).
 version: "2"
 run:
   timeout: 5m

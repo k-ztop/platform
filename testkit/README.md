@@ -2,7 +2,7 @@
 
 K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 자동 시험으로 만든 것입니다(아키텍처 v0.3 6절 `testkit/`). 구성요소는 **공개 API로만** 시험하므로, 같은 시험이 ① 구성요소 자기 `go test` 안(시험 서버를 띄워서)과 ② 설치된 환경(`ztop-testkit run`)에서 똑같이 돕니다.
 
-- 시험 ID: `T-<분류>-<번호>` (결정). 전체 목록은 [CASES.md](CASES.md) (`ztop-testkit list -md`로 생성).
+- 시험 ID: `T-<분류>-<번호>`. 전체 목록은 [CASES.md](CASES.md) (`ztop-testkit list -md`로 생성).
 - 결과: `PASS` · `FAIL` · `NOTIMPL`(대상·경로가 아직 없음) · `SKIP`(이번 실행에 설정 안 됨). NOTIMPL을 FAIL과 나눠, 뼈대(stub) 런타임에 돌린 결과가 그대로 **구현 순서**가 되게 했습니다(`-format md`의 "구현 순서").
 - 근거 열: B과제 시험(UT-xx·IT-xx), 함수 목록 행(ZT-xxx), 결정(Dnn), 명세 절.
 
@@ -12,7 +12,7 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 |---|---|---|---|
 | T-SCH | spec | 명세 스키마 컴파일, 고정 정책 자료가 스키마·카탈로그에 맞는지 | 3 |
 | T-AZN | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치 | 14 |
-| T-PERF | pdp · pip · events | **기본 성능 측정**(참고값, 클라이언트 측, 네트워크 포함): F1 단건 순차 평균, 단건 8개 동시·다건 10건 묶음, F2 조회 4개 동시, F3 50건 묶음 처리량 - p50·p95·p99·최대·초당 처리량을 기록하고 넉넉한 상한(p95 F1 200ms·다건 300ms·F2 100ms·F3 묶음 1초)만 판정 | 5 |
+| T-PERF | pdp · pip · events | **기본 성능 측정**(참고값·클라이언트 측·네트워크 포함): F1 단건 순차 평균, 단건 8개 동시·다건 10건 묶음, F2 조회 4개 동시, F3 50건 묶음 처리량 - p50·p95·p99·최대·초당 처리량을 기록하고 넉넉한 상한(p95 F1 200ms·다건 300ms·F2 100ms·F3 묶음 1초)만 판정 | 5 |
 | T-TOK | pdp | 결정 토큰: JWKS, 서명·클레임·만료, **검증 프로파일 음성 시험**(테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 세대 바꿔치기, 위조·alg none) | 5 |
 | T-PIP | pip | F2 속성 조회: 형식, NO_SOURCE, risk.score, max_age→stale, 400 Problem | 6 |
 | T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202, 신호로 risk.score·device.posture 갱신 | 9 |

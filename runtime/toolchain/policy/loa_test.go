@@ -52,7 +52,7 @@ func TestLoaMapping(t *testing.T) {
 	if r := decide("2", "pwd", "otp"); r.Allow || r.ReasonCodes[0] != policy.StepUpRequired {
 		t.Errorf("pwd+otp = loa2 should need step-up: %v %v", r.Allow, r.ReasonCodes)
 	}
-	// a browser login without an LoA sub-flow gives acr "1";
+	// test server ztop-kctest (2026-10-19): a browser login without an LoA sub-flow gives acr "1";
 	// the amr of the steps (default.reference.value) decides the level.
 	if r := decide("1", "pwd", "hwk"); !r.Allow {
 		t.Errorf("KC-04 relay step with reference hwk should map to loa3: %v", r.ReasonCodes)

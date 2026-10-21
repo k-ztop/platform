@@ -79,7 +79,7 @@ func TestDeviceRiskNeverStandsInForSubject(t *testing.T) {
 		wantResult string
 		wantCode   string
 	}{
-		// no risk for the user, the device's baseline rule gives 0.
+		// The test server case of 2026-10-20: no risk for the user, the device's baseline rule gives 0.
 		{"user missing, device 0, S (risk_unavailable deny)", map[string]any{}, map[string]any{"risk.score": risk(0)}, "S", "error", policy.EvalAttributeMissing},
 		{"user known 10, device 0, S", map[string]any{"risk.score": risk(10)}, map[string]any{"risk.score": risk(0)}, "S", "permit", "ALLOW_POLICY"},
 		{"user known 10, device 80, S: the riskier counts", map[string]any{"risk.score": risk(10)}, map[string]any{"risk.score": risk(80)}, "S", "deny", policy.DenyRisk},

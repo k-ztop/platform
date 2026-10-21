@@ -16,7 +16,7 @@ import (
 	"github.com/k-ztop/platform/testkit/fixtures"
 )
 
-// A bundle without a policy model fails closed for graded resources (a
+// A bundle without a policy model fails closed for graded resources (sample run 4 on test server: a
 // C file opened with loa1 and a device that was not compliant): without a grade rule C and S are
 // denied (DENY_NO_MODEL); with one, the meta-policy floors apply whatever the profile says.
 func TestLegacyBundleFailsClosed(t *testing.T) {
@@ -33,7 +33,7 @@ func TestLegacyBundleFailsClosed(t *testing.T) {
 	risk := map[string]any{"score": float64(5)}
 	posture := func(c string) map[string]any { return map[string]any{"managed": true, "compliance": c} }
 
-	// no profiles at all (a tenant bundle)
+	// no profiles at all (the test server tenant bundle default:default@4)
 	none, err := withProfiles(t, []any{}, map[string]any{})
 	if err != nil {
 		t.Fatal(err)
