@@ -10,6 +10,8 @@
 # 없으면 NGINX가 하는 것과 같은 하위 요청(GET /auth_request + X-Original-*)을 PEP Agent에 직접 보낸다.
 #
 #   ZTOP_GATEWAY_URL=http://127.0.0.1:8088 ZTOP_ID_TOKEN=… ZTOP_ID_TOKEN_STEPUP=… ZTOP_DEVICE_ID=… bash flow.sh
+# 기기 인증서를 받는 NGINX(nginx-mtls.conf)는 ZTOP_GATEWAY_URL=https://… 와 기기 인증서·키(ZTOP_DEVICE_CERT·ZTOP_DEVICE_KEY),
+# 게이트웨이 서버 인증서를 검증할 CA(ZTOP_GATEWAY_CA)를 준다. 이때 기기 id는 인증서에서 나오므로 ZTOP_DEVICE_ID는 쓰지 않는다.
 set -euo pipefail
 PEP=${ZTOP_PEP_URL:-http://127.0.0.1:8280}; PEP=${PEP%/}
 GW=${ZTOP_GATEWAY_URL:-}
@@ -18,6 +20,9 @@ PREFIX=${ZTOP_GATEWAY_PREFIX:-/demo/api/pages/}
 # 기기 id: 신뢰하는 게이트웨이가 기기 인증서에서 채우는 머리(PEP Agent -gateway-device-header, 예 x-ztop-device-id).
 # NGINX 없이 직접 물을 때만 이 스크립트가 NGINX 대신 넣는다(실제 NGINX는 클라이언트가 보낸 같은 머리를 지워야 함)
 DEVICE=${ZTOP_DEVICE_ID:-}
+TLS=()
+if [ -n "${ZTOP_DEVICE_CERT:-}" ]; then TLS+=(--cert "$ZTOP_DEVICE_CERT" --key "${ZTOP_DEVICE_KEY:?ZTOP_DEVICE_KEY가 필요합니다}"); fi
+if [ -n "${ZTOP_GATEWAY_CA:-}" ]; then TLS+=(--cacert "$ZTOP_GATEWAY_CA"); fi
 TOK=${ZTOP_ID_TOKEN:-}; STRONG=${ZTOP_ID_TOKEN_STEPUP:-}
 if [ "${ZTOP_FAKE:-}" = 1 ]; then
   TOK=$(curl -fsS "$PEP/fake/token?sub=u-1024&acr=loa2" | jq -r .id_token)
@@ -28,7 +33,7 @@ H=$(mktemp); trap 'rm -f "$H"' EXIT
 
 ask() { # $1 토큰 $2 경로 → 상태 코드 (응답 헤더는 $H)
   if [ -n "$GW" ]; then
-    curl -sS -o /dev/null -D "$H" -w '%{http_code}' -H "Authorization: Bearer $1" "$GW$2"
+    curl -sS -o /dev/null -D "$H" -w '%{http_code}' ${TLS[@]+"${TLS[@]}"} -H "Authorization: Bearer $1" "$GW$2"
   else
     curl -sS -o /dev/null -D "$H" -w '%{http_code}' -H "Authorization: Bearer $1" -H "X-Original-URI: $2" -H 'X-Original-Method: GET' \
       ${DEVICE:+-H "x-ztop-device-id: $DEVICE"} "$PEP/auth_request"
