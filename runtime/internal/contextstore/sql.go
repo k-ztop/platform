@@ -230,9 +230,10 @@ func RetractTx(ctx context.Context, tx *sql.Tx, r Retraction) ([]string, error) 
 				AND (cardinality($4::text[]) = 0 OR name = ANY($4::text[]))
 			RETURNING name, observed_at, source_epoch, sequence)
 		INSERT INTO context_tombstones (entity_type, entity_id, name, source, at, source_epoch, sequence, cause, keep_until)
-		SELECT $1, $2, name, $3, greatest(observed_at, $5::timestamptz), source_epoch, sequence, $6, $7 FROM gone
+		SELECT $1::text, $2::text, name, $3::text, greatest(observed_at, $5::timestamptz), source_epoch, sequence, $6::text, $7::timestamptz FROM gone
 		UNION ALL
-		SELECT DISTINCT $1, $2, n, $3, $5::timestamptz, NULL::bigint, NULL::bigint, $6, $7 FROM unnest($4::text[]) AS n WHERE n NOT IN (SELECT name FROM gone)
+		SELECT DISTINCT $1::text, $2::text, n, $3::text, $5::timestamptz, NULL::bigint, NULL::bigint, $6::text, $7::timestamptz
+			FROM unnest($4::text[]) AS n WHERE n NOT IN (SELECT name FROM gone)
 		ON CONFLICT (entity_type, entity_id, name, source) DO UPDATE SET at = greatest(context_tombstones.at, EXCLUDED.at),
 			source_epoch = EXCLUDED.source_epoch, sequence = EXCLUDED.sequence, cause = EXCLUDED.cause,
 			keep_until = greatest(context_tombstones.keep_until, EXCLUDED.keep_until)
