@@ -82,6 +82,9 @@ public final class Client {
     // cached and a permit is asked again (PCH-T22, late permit)
     private final Map<String, Long> gen = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong epoch = new java.util.concurrent.atomic.AtomicLong();
+    // newest context revision per entity given to noteContextRevision: a decision that read an
+    // older one (context.context_revisions) is not cached and a permit is asked again
+    private final Map<String, Long> minRev = new ConcurrentHashMap<>();
 
     public Client(Config cfg) {
         if (cfg.pdp() == null || cfg.pdp().isEmpty()) {
@@ -113,8 +116,9 @@ public final class Client {
                 if (d == null) {
                     break;
                 }
-                if (!snap.equals(snapshot(keys))) {
-                    // an invalidate came while the PDP was deciding: not cached, a permit asked again
+                if (!snap.equals(snapshot(keys)) || oldContext(d)) {
+                    // an invalidate came while the PDP was deciding, or the PDP read a context older
+                    // than a revision given to noteContextRevision: not cached, a permit asked again
                     if (d.decision() && attempt == 0) {
                         continue;
                     }
@@ -181,6 +185,32 @@ public final class Client {
             }
         }
         return List.of(out);
+    }
+
+    /**
+     * Records the newest context revision of an entity, as an F5 reevaluate command names it
+     * (params.context_revision, RFC 0001 3.12). Call it before {@link #invalidate}: a decision
+     * whose context_revisions show an older revision of the entity is then not cached, and such a
+     * permit is asked once more. An older revision never lowers a newer one.
+     */
+    public void noteContextRevision(String entityType, String id, long rev) {
+        if (minRev.size() > 100000) { // bound memory (then only the generation counters guard)
+            minRev.clear();
+        }
+        minRev.merge(entityType + "/" + id, rev, Math::max);
+    }
+
+    boolean oldContext(Decision d) {
+        if (d.context() == null || !(d.context().get("context_revisions") instanceof List<?> revs)) {
+            return false;
+        }
+        for (Object o : revs) {
+            if (o instanceof Map<?, ?> r && r.get("revision") instanceof Number n
+                    && n.longValue() < minRev.getOrDefault(r.get("entity_type") + "/" + r.get("entity_id"), 0L)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

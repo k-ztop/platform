@@ -89,8 +89,19 @@ type DecisionContext struct {
 	DecisionToken  string       `json:"decision_token,omitempty"`
 	// Result is the four-state outcome: permit, permit_conditional, pending, deny, error.
 	Result string `json:"result,omitempty"`
+	// ContextSnapshotID and ContextRevisions: the PCH(PIP) snapshot the decision read and the
+	// context revision of each entity (RFC 0001 3.14; only when the PDP reads the policy context).
+	ContextSnapshotID string            `json:"context_snapshot_id,omitempty"`
+	ContextRevisions  []ContextRevision `json:"context_revisions,omitempty"`
 	// Extra keeps the keys this SDK does not know (forward compatibility).
 	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// ContextRevision is one entity and the context revision a decision read.
+type ContextRevision struct {
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+	Revision   int64  `json:"revision"`
 }
 
 // Decision is an AuthZEN decision.
@@ -143,6 +154,9 @@ type Client struct {
 	// entities is not cached and a permit is asked again (PCH-T22, late permit)
 	gen   map[string]uint64
 	epoch uint64
+	// newest context revision per entity given to NoteContextRevision: a decision that read an
+	// older one is not cached and a permit is asked again
+	minRev map[string]int64
 }
 
 type entry struct {
@@ -199,8 +213,9 @@ func (c *Client) Evaluate(ctx context.Context, req Request) (Decision, error) {
 			d, perr := parseDecision(out)
 			if perr == nil {
 				d.Source = "online"
-				if c.snapshot(keys) != snap {
-					// an Invalidate came while the PDP was deciding: do not cache, and ask a
+				if c.snapshot(keys) != snap || c.oldContext(d) {
+					// an Invalidate came while the PDP was deciding, or the PDP read a context
+					// older than a revision given to NoteContextRevision: do not cache, and ask a
 					// permit once more - it may rest on the old context
 					if d.Decision && try == 0 {
 						continue
@@ -334,7 +349,7 @@ func parseDecision(b []byte) (Decision, error) {
 	if err := json.Unmarshal(b, &raw); err != nil || raw.Decision == nil {
 		return Decision{}, errors.New("not an AuthZEN decision")
 	}
-	for _, k := range []string{"decision_id", "reason_codes", "obligations", "policy_revision", "ttl", "decision_token", "result"} {
+	for _, k := range []string{"decision_id", "reason_codes", "obligations", "policy_revision", "ttl", "decision_token", "result", "context_snapshot_id", "context_revisions"} {
 		delete(raw.Context, k)
 	}
 	if len(raw.Context) > 0 {
@@ -380,6 +395,35 @@ func (c *Client) remember(key string, req Request, d Decision) {
 		}
 	}
 	c.cache[key] = entry{d: d, expires: time.Now().Add(time.Duration(d.Context.TTL) * time.Second), keys: entityKeys(req)}
+}
+
+// NoteContextRevision records the newest context revision of an entity, as an F5 reevaluate
+// command names it (params.context_revision, RFC 0001 3.12). Call it before Invalidate: a
+// decision whose ContextRevisions show an older revision of the entity is then not cached, and
+// such a permit is asked once more. An older revision never lowers a newer one.
+func (c *Client) NoteContextRevision(entityType, id string, rev int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.minRev == nil || len(c.minRev) > 100000 {
+		c.minRev = map[string]int64{}
+	}
+	if k := entityType + "/" + id; rev > c.minRev[k] {
+		c.minRev[k] = rev
+	}
+}
+
+func (c *Client) oldContext(d Decision) bool {
+	if len(d.Context.ContextRevisions) == 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range d.Context.ContextRevisions {
+		if r.Revision < c.minRev[r.EntityType+"/"+r.EntityID] {
+			return true
+		}
+	}
+	return false
 }
 
 // Invalidate drops cached decisions of an entity: entityType is "session", a subject type

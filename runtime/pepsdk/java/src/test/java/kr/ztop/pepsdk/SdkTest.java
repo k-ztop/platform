@@ -124,6 +124,33 @@ public final class SdkTest {
         }
     }
 
+    // PCH-T22: a permit read on a context older than a revision given to noteContextRevision
+    static void oldContextRevision() throws Exception {
+        AtomicInteger n = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicLong rev = new java.util.concurrent.atomic.AtomicLong(4);
+        try (Fake f = new Fake((path, body) -> {
+            n.incrementAndGet();
+            return new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":300,"
+                    + "\"context_revisions\":[{\"entity_type\":\"user\",\"entity_id\":\"u-1\",\"revision\":" + rev.get() + "}]}}");
+        })) {
+            Client c = new Client(Client.Config.of(f.url(), null));
+            c.evaluate(req("u-1", "S"));
+            check(n.get() == 1, "first ask");
+            c.noteContextRevision("user", "u-1", 5);
+            c.invalidate("user", "u-1");
+            n.set(0);
+            c.evaluate(req("u-1", "S"));
+            check(n.get() == 2, "old revision asked again: " + n.get());
+            c.evaluate(req("u-1", "S"));
+            check(n.get() == 4, "old revision not cached: " + n.get());
+            rev.set(5);
+            n.set(0);
+            c.evaluate(req("u-1", "S"));
+            c.evaluate(req("u-1", "S"));
+            check(n.get() == 1, "current revision cached: " + n.get());
+        }
+    }
+
     static void failsafe() throws Exception {
         try (Fake f = new Fake((p, b) -> new Answer(503, "{}"))) {
             Decision deny = new Client(Client.Config.of(f.url(), null)).evaluate(req("u-1", "O"));
@@ -191,6 +218,7 @@ public final class SdkTest {
     public static void main(String[] args) throws Exception {
         cacheAndInvalidate();
         latePermit();
+        oldContextRevision();
         failsafe();
         clientError();
         batch();

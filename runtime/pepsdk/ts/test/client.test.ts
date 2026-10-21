@@ -127,3 +127,34 @@ test("a permit decided while an invalidate came is asked again (PCH-T22)", async
     s.close();
   }
 });
+
+test("a permit read on a context older than a noted revision is asked again, not cached (PCH-T22)", async () => {
+  let n = 0;
+  let rev = 4;
+  const s = await pdp((_path, _body, res) => {
+    n++;
+    json(res, 200, {
+      decision: true,
+      context: { decision_id: "d-1", ttl: 300, context_revisions: [{ entity_type: "user", entity_id: "u-1", revision: rev }] },
+    });
+  });
+  try {
+    const c = new Client({ pdp: s.url });
+    await c.evaluate(req("u-1", "S"));
+    assert.equal(n, 1);
+    c.noteContextRevision("user", "u-1", 5);
+    c.invalidate("user", "u-1");
+    n = 0;
+    await c.evaluate(req("u-1", "S"));
+    assert.equal(n, 2, "old revision asked again");
+    await c.evaluate(req("u-1", "S"));
+    assert.equal(n, 4, "old revision not cached");
+    rev = 5;
+    n = 0;
+    await c.evaluate(req("u-1", "S"));
+    await c.evaluate(req("u-1", "S"));
+    assert.equal(n, 1, "current revision cached");
+  } finally {
+    s.close();
+  }
+});

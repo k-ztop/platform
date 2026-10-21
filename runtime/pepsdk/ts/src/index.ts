@@ -57,7 +57,18 @@ export interface DecisionContext {
   decision_token?: string;
   /** Four-state outcome: permit, permit_conditional, pending, deny, error. */
   result?: string;
+  /** PCH(PIP) snapshot the decision read (RFC 0001 3.14; only when the PDP reads the policy context). */
+  context_snapshot_id?: string;
+  /** Context revision of each entity the decision read. */
+  context_revisions?: ContextRevision[];
   [key: string]: unknown;
+}
+
+/** One entity and the context revision a decision read. */
+export interface ContextRevision {
+  entity_type: string;
+  entity_id: string;
+  revision: number;
 }
 
 export interface Decision {
@@ -114,6 +125,9 @@ export class Client {
   // cached and a permit is asked again (PCH-T22, late permit)
   private gen = new Map<string, number>();
   private epoch = 0;
+  // newest context revision per entity given to noteContextRevision: a decision that read an
+  // older one is not cached and a permit is asked again
+  private minRev = new Map<string, number>();
 
   constructor(cfg: Config) {
     if (!cfg.pdp) throw new Error("PDP URL is required");
@@ -141,8 +155,9 @@ export class Client {
         const snap = this.snapshot(keys);
         const d = parseDecision(await this.post("/access/v1/evaluation", req));
         if (!d) break;
-        if (snap !== this.snapshot(keys)) {
-          // an invalidate came while the PDP was deciding: not cached, a permit asked again
+        if (snap !== this.snapshot(keys) || this.oldContext(d)) {
+          // an invalidate came while the PDP was deciding, or the PDP read a context older than a
+          // revision given to noteContextRevision: not cached, a permit asked again
           if (d.decision && attempt === 0) continue;
           return d;
         }
@@ -189,6 +204,25 @@ export class Client {
       }
     });
     return out;
+  }
+
+  /**
+   * Records the newest context revision of an entity, as an F5 reevaluate command names it
+   * (params.context_revision, RFC 0001 3.12). Call it before invalidate: a decision whose
+   * context_revisions show an older revision of the entity is then not cached, and such a permit
+   * is asked once more. An older revision never lowers a newer one.
+   */
+  noteContextRevision(entityType: string, id: string, rev: number): void {
+    if (this.minRev.size > 100000) this.minRev.clear(); // bound memory (then only the generation counters guard)
+    const k = `${entityType}/${id}`;
+    if (rev > (this.minRev.get(k) ?? 0)) this.minRev.set(k, rev);
+  }
+
+  private oldContext(d: Decision): boolean {
+    for (const r of d.context.context_revisions ?? []) {
+      if (typeof r?.revision === "number" && r.revision < (this.minRev.get(`${r.entity_type}/${r.entity_id}`) ?? 0)) return true;
+    }
+    return false;
   }
 
   /**

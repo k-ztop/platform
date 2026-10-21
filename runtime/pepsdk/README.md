@@ -29,7 +29,7 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 기능 | 내용 |
 |---|---|
 | F1 | `Evaluate`(단건), `Evaluations`(다건, AuthZEN 1.0 7절 execute_all). 4xx는 `*ClientError`로 돌려줌(failsafe 아님) |
-| 캐시 | 결정의 `ttl` 동안. 거부·추가 인증(ttl 0)은 안 둠. 키 = 요청 전체(`context.time` 제외). `Invalidate("session"·"user"·"device", id)`(F5 reevaluate·revoke_session·block_subject·restrict, CAEP), `Flush`(새 정책 세대). **늦게 온 허용 거절**: PDP가 판단하는 동안 그 요청의 사용자·기기·세션에 `Invalidate`(또는 `Flush`)가 오면 그 답은 캐시하지 않고, 허용이면 한 번 더 묻는다(Go·Java·TypeScript 같음) |
+| 캐시 | 결정의 `ttl` 동안. 거부·추가 인증(ttl 0)은 안 둠. 키 = 요청 전체(`context.time` 제외). `Invalidate("session"·"user"·"device", id)`(F5 reevaluate·revoke_session·block_subject·restrict, CAEP), `Flush`(새 정책 세대). **늦게 온 허용 거절**: PDP가 판단하는 동안 그 요청의 사용자·기기·세션에 `Invalidate`(또는 `Flush`)가 오면 그 답은 캐시하지 않고, 허용이면 한 번 더 묻는다(Go·Java·TypeScript 같음). F5 `reevaluate`의 `params.context_revision`을 `NoteContextRevision`(Java·TS `noteContextRevision`)으로 주고 `Invalidate`하면, 결정 context의 `context_revisions`가 그보다 오래된 결정도 같은 방법으로 거른다 |
 | failsafe | PDP가 답하지 못할 때(5xx·연결 실패·시간 초과, 기본 1초) PEP Agent와 같음: deny → `DENY_PDP_UNAVAILABLE`, allow → `ALLOW_FAILSAFE`(C·S 자원은 거부), cache → 유효한 캐시 아니면 거부. `Decision.Source`가 online·cache·offline |
 | 의무 | `Enforcer`: 처리기가 없거나 실패한 의무가 하나라도 있으면 허가를 쓰지 않음(`DENY_OBLIGATION_UNSUPPORTED`). `Ignore`로 건너뛸 종류 지정 |
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
