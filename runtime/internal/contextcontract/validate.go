@@ -213,6 +213,9 @@ func ValidateObservation(body []byte, env Env) (*Valid, *Problem) {
 	if p := checkValue(attr, o.Value, lo, hi); p != nil {
 		return nil, p
 	}
+	if attr.ValueSchema == "device_posture.v1" {
+		o.Value = LegacyCompliance(o.Value)
+	}
 	for _, k := range env.RequiredExtensions {
 		if _, sent := o.Extensions[k]; sent && !env.KnownExtensions[k] {
 			return nil, semantic("/extensions/"+k, "unsupported_extension", "required extension "+k+" is not supported")
@@ -306,6 +309,24 @@ func checkEnvelope(o *Observation, body []byte) *Problem {
 	return nil
 }
 
+// LegacyCompliance turns the old spelling "not-compliant" of a device.posture compliance into
+// "noncompliant" (device_posture.v1, the CAEP-aligned value, D179). Accepted through 0.9; 1.0
+// takes only the spec values. Anything else is returned as it is.
+func LegacyCompliance(raw json.RawMessage) json.RawMessage {
+	var m map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&m) != nil || m["compliance"] != "not-compliant" {
+		return raw
+	}
+	m["compliance"] = "noncompliant"
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
 // checkValue applies the catalog value type and the built-in value schemas. Strings are never
 // turned into numbers. A risk.v1 score must be in [lo, hi]: the common scale 0 to 100, or the
 // range of the Source's registered model.
@@ -367,8 +388,8 @@ func checkValue(a Attribute, raw json.RawMessage, lo, hi float64) *Problem {
 		}
 		if c, ok := m["compliance"]; ok {
 			s, _ := c.(string)
-			if s != "compliant" && s != "not-compliant" && s != "unknown" {
-				return bad("compliance must be compliant, not-compliant or unknown")
+			if s != "compliant" && s != "noncompliant" && s != "not-compliant" && s != "unknown" {
+				return bad("compliance must be compliant, noncompliant or unknown")
 			}
 		}
 		if mg, ok := m["managed"]; ok {

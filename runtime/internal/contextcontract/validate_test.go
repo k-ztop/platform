@@ -146,3 +146,24 @@ func TestValidateSourceRights(t *testing.T) {
 		}
 	}
 }
+
+// D179: device.posture compliance is noncompliant (device_posture.v1); the old spelling
+// not-compliant is still taken in 0.9 and stored as noncompliant.
+func TestLegacyCompliance(t *testing.T) {
+	a := Attribute{Name: "device.posture", ValueType: "object", ValueSchema: "device_posture.v1"}
+	for _, c := range []string{"compliant", "noncompliant", "not-compliant", "unknown"} {
+		if p := checkValue(a, json.RawMessage(`{"compliance":"`+c+`"}`), 0, 100); p != nil {
+			t.Errorf("%s refused: %+v", c, p)
+		}
+	}
+	if p := checkValue(a, json.RawMessage(`{"compliance":"bad"}`), 0, 100); p == nil {
+		t.Error("bad compliance taken")
+	}
+	got := string(LegacyCompliance(json.RawMessage(`{"compliance":"not-compliant","patch_level_days":12}`)))
+	if got != `{"compliance":"noncompliant","patch_level_days":12}` {
+		t.Errorf("converted: %s", got)
+	}
+	if got := string(LegacyCompliance(json.RawMessage(`{"compliance": "compliant"}`))); got != `{"compliance": "compliant"}` {
+		t.Errorf("left alone: %s", got)
+	}
+}
