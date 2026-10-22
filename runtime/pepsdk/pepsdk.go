@@ -142,6 +142,8 @@ type Config struct {
 	NoCache bool
 	// MaxEntries bounds the cache (default 10000).
 	MaxEntries int
+	// Events, when set, sends an enforcement event (F3) for every decision returned.
+	Events *Events
 }
 
 // Client is a PEP's connection to its PDP. It is safe for concurrent use.
@@ -186,6 +188,12 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxEntries == 0 {
 		cfg.MaxEntries = 10000
 	}
+	if cfg.Events != nil {
+		if cfg.Events.URL == "" || cfg.Events.Tenant == "" || cfg.Events.PepID == "" {
+			return nil, errors.New("events: URL, tenant and PEP id are required")
+		}
+		cfg.Events.start(cfg.HTTP)
+	}
 	return &Client{cfg: cfg, cache: map[string]entry{}}, nil
 }
 
@@ -193,6 +201,14 @@ func New(cfg Config) (*Client, error) {
 // non-nil only for a request the PDP refused (*ClientError) or that cannot be encoded; an
 // unavailable PDP gives the failsafe decision (Source "offline"), never an error.
 func (c *Client) Evaluate(ctx context.Context, req Request) (Decision, error) {
+	d, err := c.evaluate(ctx, req)
+	if err == nil && c.cfg.Events != nil {
+		c.cfg.Events.enforced(req, d)
+	}
+	return d, err
+}
+
+func (c *Client) evaluate(ctx context.Context, req Request) (Decision, error) {
 	key, err := cacheKey(req)
 	if err != nil {
 		return Decision{}, err
@@ -254,6 +270,18 @@ func (c *Client) snapshot(keys [3]string) genSnap {
 // the cache are not sent. When the PDP is unavailable each unanswered request gets the failsafe
 // decision.
 func (c *Client) Evaluations(ctx context.Context, reqs []Request) ([]Decision, error) {
+	out, err := c.evaluations(ctx, reqs)
+	if err == nil && c.cfg.Events != nil {
+		for i, r := range reqs {
+			if i < len(out) {
+				c.cfg.Events.enforced(r, out[i])
+			}
+		}
+	}
+	return out, err
+}
+
+func (c *Client) evaluations(ctx context.Context, reqs []Request) ([]Decision, error) {
 	out := make([]Decision, len(reqs))
 	keys := make([]string, len(reqs))
 	var ask []int
@@ -289,7 +317,7 @@ func (c *Client) Evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 		}
 		// A PEP Agent has no batch endpoint: ask one by one.
 		for _, i := range ask {
-			d, err := c.Evaluate(ctx, reqs[i])
+			d, err := c.evaluate(ctx, reqs[i])
 			if err != nil {
 				return nil, fmt.Errorf("evaluations[%d]: %w", i, err)
 			}
@@ -308,7 +336,7 @@ func (c *Client) Evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 				if c.snapshot(entityKeys(reqs[i])) != snaps[j] || c.oldContext(d) {
 					// late: a permit is asked again on its own, nothing is cached
 					if d.Decision {
-						if d2, err := c.Evaluate(ctx, reqs[i]); err == nil {
+						if d2, err := c.evaluate(ctx, reqs[i]); err == nil {
 							d = d2
 						} else {
 							d = c.lateDeny(d)

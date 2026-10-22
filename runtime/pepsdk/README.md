@@ -35,6 +35,18 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
 | 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
 
+## 집행 이벤트 보내기 (F3, 2026-10-22, Go)
+
+`Config.Events`를 주면 `Evaluate`·`Evaluations`가 돌려준 판단마다 PEP Agent와 같은 `kr.ztop.enforcement.v1`(mode online·cache·offline, outcome, reason_codes, 허용이면 obligations_applied, n2sf_grade, decisionid·pepid·sessionid)을 배경에서 묶어 ztop-events(`POST <URL>/events/v1`, `application/cloudevents-batch+json`)로 보냅니다. PEP 인증서(mTLS)가 있어야 합니다. 큐가 차거나 세 번 실패하면 버리고 `Dropped()`로 셉니다(앱을 늦추지 않음, 스풀 없음). 끝낼 때 `Events.Flush(ctx)`.
+
+```go
+ev := &pepsdk.Events{URL: "https://127.0.0.1:8183", Tenant: "default", PepID: "my-app-pep", HTTP: mtlsClient,
+    SkipOnline: true} // PDP가 같은 서버의 PEP Agent면 online 판단은 Agent가 이미 냄 - SDK 캐시·failsafe 판단만
+c, _ := pepsdk.New(pepsdk.Config{PDP: "http://127.0.0.1:8280", Events: ev})
+```
+
+실서버 확인: 테넌트 PDP에 직접 묻는 SDK 앱의 O 허용(online)·같은 요청(cache)·C 거부(online, `DENY_GRADE`)가 ztop-events `enforcement`에 판단 id·세션 id와 함께 들어감. 같은 서버 PEP Agent의 로컬 명령 경로로 SOAR `reevaluate`가 SDK 앱 `OnReevaluate`까지 옴(`context_revision`, 조치 applied).
+
 ## PEP Agent의 재평가 받기 (로컬 명령 경로)
 
 같은 호스트의 PEP Agent에 붙은 앱은 Agent가 받은 F5 `reevaluate`(대상 사용자·서비스·기기·세션의 컨텍스트가 바뀜, 예: 위험 점수 상승)를 받아 자기 캐시에서도 그 대상의 결정을 버려야 합니다. `Listen`이 Agent의 로컬 명령 경로(`GET /pep/v1/local/commands?caps=reevaluate`)를 긴 폴링해 다음을 합니다.
@@ -102,6 +114,6 @@ if ((await new Enforcer({ watermark: addWatermark }).enforce(d)).ok) { /* 통과
 
 ## 아직 없는 것 (다음)
 
-- F5 등록·제어 연결을 SDK가 직접 하기(지금은 PEP Agent의 `connect`, 앱은 Agent의 로컬 명령 경로로 받음), F3 집행 이벤트 보내기
+- F5 등록·제어 연결을 SDK가 직접 하기(지금은 PEP Agent의 `connect`, 앱은 Agent의 로컬 명령 경로로 받음). Java·TypeScript SDK의 F3 보내기(Go만 됨)
 - Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)
 - 결정 토큰을 받아 F1을 건너뛰는 흐름의 묶음 헬퍼

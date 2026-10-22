@@ -14,6 +14,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -89,6 +91,22 @@ func show(ctx context.Context, label string, d pepsdk.Decision) bool {
 	return true
 }
 
+// mtlsClient is an HTTP client with the PEP certificate for ztop-events (internal CA).
+func mtlsClient(cert, key, ca string) (*http.Client, error) {
+	kp, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(ca) //nolint:gosec // the operator names the CA file
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(b)
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		Certificates: []tls.Certificate{kp}, RootCAs: pool, MinVersion: tls.VersionTLS12}}}, nil
+}
+
 func fakeToken(base, sub, acr string) string {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/fake/token?sub="+sub+"&acr="+acr, nil)
 	if err != nil {
@@ -117,10 +135,30 @@ func main() {
 		os.Exit(2)
 	}
 	// 실제 설치: PDP 주소 + PEP 인증서(mTLS) HTTP 클라이언트, 또는 같은 서버의 PEP Agent 주소.
-	c, err := pepsdk.New(pepsdk.Config{PDP: base, Failsafe: env("ZTOP_FAILSAFE", pepsdk.FailDeny)})
+	cfg := pepsdk.Config{PDP: base, Failsafe: env("ZTOP_FAILSAFE", pepsdk.FailDeny)}
+	// 선택: 집행 이벤트(F3)를 ztop-events로 - 판단마다 kr.ztop.enforcement.v1(online·cache·offline). PEP 인증서(mTLS)가
+	// 있어야 한다. 같은 서버의 PEP Agent에 물으면 Agent가 online 판단을 이미 내므로 SDK의 캐시·failsafe 판단만 보낸다.
+	if u := os.Getenv("ZTOP_EVENTS_URL"); u != "" {
+		hc, err := mtlsClient(os.Getenv("ZTOP_CERT"), os.Getenv("ZTOP_KEY"), os.Getenv("ZTOP_CA"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ZTOP_EVENTS_URL:", err)
+			os.Exit(2)
+		}
+		cfg.Events = &pepsdk.Events{URL: u, Tenant: env("ZTOP_TENANT", "default"), PepID: env("ZTOP_PEP_ID", "pep-caller-sdk-go"), HTTP: hc,
+			SkipOnline: env("ZTOP_EVENTS_SKIP_ONLINE", "true") == "true"}
+	}
+	exit := func(code int) {
+		if cfg.Events != nil { // send the last events before the process ends
+			fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			cfg.Events.Flush(fctx)
+			cancel()
+		}
+		os.Exit(code)
+	}
+	c, err := pepsdk.New(cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		exit(1)
 	}
 	ctx := context.Background()
 	// PEP Agent의 로컬 명령 경로: Agent가 F5 reevaluate(위험 상승 등)를 받으면 SDK가 그 사용자의 캐시를 비우고
@@ -135,7 +173,7 @@ func main() {
 		d, err := c.Evaluate(ctx, request(t, g))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "판단 요청 실패:", err)
-			os.Exit(1)
+			exit(1)
 		}
 		return d
 	}
@@ -160,13 +198,13 @@ func main() {
 	fmt.Printf("③ 차단: 같은 요청(민감 S)을 1초마다 다시 묻습니다(최대 %d초). 허용은 ttl 동안 캐시에서 답합니다\n", wait)
 	if !first.Decision {
 		fmt.Println("   민감(S)이 처음부터 허용되지 않아 차단을 볼 수 없습니다(기기 id ZTOP_DEVICE_ID·인증 수준 확인)")
-		os.Exit(4)
+		exit(4)
 	}
 	for i := 0; i < wait; i++ {
 		d := ask(tokS, "S")
 		if !d.Decision {
 			show(ctx, "민감(S)", d)
-			return
+			exit(0)
 		}
 		// 캐시는 위의 Listen이 Agent 알림으로 비운다. 시험용 가짜 플랫폼에는 그 경로가 없어 3초마다 비운다.
 		if os.Getenv("ZTOP_FAKE") == "1" && i%3 == 2 {
@@ -175,5 +213,5 @@ func main() {
 		time.Sleep(time.Second)
 	}
 	fmt.Println("   제한 시간 안에 차단되지 않았습니다")
-	os.Exit(3)
+	exit(3)
 }
