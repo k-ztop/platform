@@ -319,6 +319,32 @@ func runContract(t *testing.T, newStore func(t *testing.T) Store) {
 			t.Fatalf("cursor: %d %d", len(all), len(rest))
 		}
 	})
+
+	// A cursor that is not kept cannot be read on from (410 cursor_expired); the last one kept
+	// can, with nothing after it. Before, the memory store began again at the oldest change and
+	// the SQL store found nothing after it, for good.
+	t.Run("a cursor not kept", func(t *testing.T) {
+		s := newStore(t)
+		for i := range 2 {
+			_, _, _ = s.Commit(ctx, commit(obs(t, fmt.Sprintf("e%d", i), 10*i, base.Add(time.Duration(i)*time.Second), nil)))
+		}
+		for _, c := range []string{"0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b", "not-a-cursor"} {
+			if chs, err := s.Changes(ctx, c, 0); !errors.Is(err, ErrCursorExpired) {
+				t.Fatalf("%s: %d events, %v", c, len(chs), err)
+			}
+		}
+		all, _ := s.Changes(ctx, "", 0)
+		last := all[len(all)-1].Cursor
+		chs, err := s.Changes(ctx, last, 0)
+		if err != nil {
+			t.Fatalf("last cursor: %v", err)
+		}
+		for _, ch := range chs {
+			if !ch.Late {
+				t.Fatalf("an event after the last cursor: %s", ch.Cursor)
+			}
+		}
+	})
 }
 
 func jsonHas(b []byte, s string) bool {

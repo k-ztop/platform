@@ -269,10 +269,14 @@ func (m *Memory) Changes(_ context.Context, after string, limit int) ([]Change, 
 	defer m.mu.Unlock()
 	start := 0
 	if after != "" {
+		start = -1
 		for i, ch := range m.outbox {
 			if ch.Cursor == after {
 				start = i + 1
 			}
+		}
+		if start < 0 {
+			return nil, ErrCursorExpired // it used to start again from the oldest
 		}
 	}
 	var out []Change

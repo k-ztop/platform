@@ -87,6 +87,9 @@ var (
 	ErrUnavailable = errors.New("context store unavailable")
 	// ErrNotFound: no such receipt.
 	ErrNotFound = errors.New("not found")
+	// ErrCursorExpired: the change cursor is not kept (past the retention, or never given out):
+	// the changes since cannot be replayed (410 cursor_expired).
+	ErrCursorExpired = errors.New("change cursor not kept")
 )
 
 // Value is one current value with its metadata (a ContextSnapshot value).
@@ -137,6 +140,7 @@ type Store interface {
 	// Changes returns at most limit change events after cursor ("" = from the oldest kept), in
 	// order; the cursor of the last one that is not Late is where to read from next. Before them
 	// may come Late events of the overlap window, which the caller drops when already sent.
+	// A cursor that is not kept answers ErrCursorExpired.
 	Changes(ctx context.Context, after string, limit int) ([]Change, error)
 	// Advance records that consumer has received the change events up to cursor (or only that it
 	// is still there, cursor ""). Receipts use it for propagation.

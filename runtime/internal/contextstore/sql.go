@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -277,6 +278,9 @@ type querier interface {
 
 // propagationOf counts the change consumers (seen within ConsumerIdle) whose cursor is before
 // the change event in the stream order (created_at, id); an unknown cursor counts as before.
+// Stored cursors (text) are compared with the outbox id as uuid, NULL when not one, here and in
+// Advance: comparing id::text read the whole outbox on every commit while a change consumer was
+// registered, no index on id::text (2026-10-22 C4: ingest p50 4.6 s at 100 EPS on dev01).
 func propagationOf(ctx context.Context, q querier, changeID string) (string, error) {
 	if changeID == "" {
 		return PropagationDelivered, nil
@@ -284,7 +288,7 @@ func propagationOf(ctx context.Context, q querier, changeID string) (string, err
 	var behind int
 	err := q.QueryRowContext(ctx, `SELECT count(*) FROM context_consumers c
 		JOIN event_outbox x ON x.id = $1::uuid
-		LEFT JOIN event_outbox e ON c.cursor <> '' AND e.id::text = c.cursor
+		LEFT JOIN event_outbox e ON e.id = (CASE WHEN pg_input_is_valid(c.cursor, 'uuid') THEN c.cursor::uuid END)
 		WHERE c.updated_at > now() - $2::interval AND (e.id IS NULL OR (e.created_at, e.id) < (x.created_at, x.id))`,
 		changeID, fmt.Sprintf("%d seconds", int(ConsumerIdle.Seconds()))).Scan(&behind)
 	if err != nil {
@@ -316,8 +320,8 @@ func (s *SQL) Advance(ctx context.Context, consumer, cursor string) error {
 		ON CONFLICT (consumer_id) DO UPDATE SET updated_at = now(),
 		cursor = CASE WHEN EXCLUDED.cursor = '' THEN context_consumers.cursor
 			WHEN context_consumers.cursor = '' THEN EXCLUDED.cursor
-			WHEN (SELECT (created_at, id) FROM event_outbox WHERE id::text = EXCLUDED.cursor) >
-			     coalesce((SELECT (created_at, id) FROM event_outbox WHERE id::text = context_consumers.cursor), (to_timestamp(0), '00000000-0000-0000-0000-000000000000'::uuid))
+			WHEN (SELECT (created_at, id) FROM event_outbox WHERE id = (CASE WHEN pg_input_is_valid(EXCLUDED.cursor, 'uuid') THEN EXCLUDED.cursor::uuid END)) >
+			     coalesce((SELECT (created_at, id) FROM event_outbox WHERE id = (CASE WHEN pg_input_is_valid(context_consumers.cursor, 'uuid') THEN context_consumers.cursor::uuid END)), (to_timestamp(0), '00000000-0000-0000-0000-000000000000'::uuid))
 			THEN EXCLUDED.cursor ELSE context_consumers.cursor END`,
 		consumer, cursor); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -430,6 +434,9 @@ func (s *SQL) Changes(ctx context.Context, after string, limit int) ([]Change, e
 		limit = 500
 	}
 	var out []Change
+	if after != "" && !uuidText(after) {
+		return nil, ErrCursorExpired
+	}
 	if after != "" {
 		late, err := s.changes(ctx, `SELECT e.id::text, e.doc FROM event_outbox e, event_outbox c
 			WHERE c.id = $1::uuid AND e.doc->>'type' = 'kr.ztop.context.v1'
@@ -441,13 +448,44 @@ func (s *SQL) Changes(ctx context.Context, after string, limit int) ([]Change, e
 		slices.Reverse(late)
 		out = late
 	}
+	// ORDER BY event_outbox.id: a bare id names the text column out, which sorted every page as
+	// text instead of reading the keyset index (management V0012).
 	next, err := s.changes(ctx, `SELECT id::text, doc FROM event_outbox WHERE doc->>'type' = 'kr.ztop.context.v1'
 		AND ($1 = '' OR (created_at, id) > (SELECT created_at, id FROM event_outbox WHERE id = $1::uuid))
-		ORDER BY created_at, id LIMIT $2`, false, after, limit)
+		ORDER BY created_at, event_outbox.id LIMIT $2`, false, after, limit)
 	if err != nil {
 		return nil, err
 	}
+	if after != "" && len(out) == 0 && len(next) == 0 {
+		// nothing around the cursor: it may be gone (outbox rows are purged after delivery and
+		// retention); reading from a missing cursor would find nothing, for good
+		var kept bool
+		if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM event_outbox WHERE id = $1::uuid)`, after).Scan(&kept); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if !kept {
+			return nil, ErrCursorExpired
+		}
+	}
 	return append(out, next...), nil
+}
+
+// uuidText tells whether s is a UUID in text form (a cursor this store gave out).
+func uuidText(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case !strings.ContainsRune("0123456789abcdefABCDEF", c):
+			return false
+		}
+	}
+	return true
 }
 
 func (s *SQL) changes(ctx context.Context, q string, late bool, args ...any) ([]Change, error) {
