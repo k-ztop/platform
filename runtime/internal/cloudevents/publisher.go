@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -42,6 +43,9 @@ type Publisher struct {
 	Log      *slog.Logger
 	seq      atomic.Uint64
 	dropped  atomic.Uint64
+	refused  atomic.Uint64 // events ztop-events took but refused (its rejected list)
+	refLog   time.Time     // last warning about refused events (one every 30 s)
+	refSince uint64
 	queue    chan map[string]any
 	done     chan struct{}
 	once     sync.Once
@@ -96,6 +100,10 @@ func (p *Publisher) Publish(e map[string]any) {
 
 // Dropped returns the number of dropped events.
 func (p *Publisher) Dropped() uint64 { return p.dropped.Load() }
+
+// Refused returns the number of events ztop-events refused (they do not match the spec:
+// envelope rules, data schema, source binding). They are not sent again.
+func (p *Publisher) Refused() uint64 { return p.refused.Load() }
 
 // Captured returns the events kept in memory when URL is empty.
 func (p *Publisher) Captured() []map[string]any {
@@ -180,8 +188,56 @@ func (p *Publisher) post(body []byte) bool {
 	if err != nil {
 		return false
 	}
-	_ = res.Body.Close()
-	return res.StatusCode == http.StatusOK
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return false
+	}
+	// publish_events_response: a refused event comes back in rejected with its problem; it would
+	// be refused again, so it is not retried - but it is counted and told (it used to vanish)
+	var out struct {
+		Rejected []struct {
+			ID      string `json:"id"`
+			Problem struct {
+				Status int    `json:"status"`
+				Detail string `json:"detail"`
+			} `json:"problem"`
+		} `json:"rejected"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out) == nil && len(out.Rejected) > 0 {
+		n := uint64(len(out.Rejected)) //nolint:gosec // G115: a slice length is never negative
+		p.noteRefused(body, n, out.Rejected[0].ID, out.Rejected[0].Problem.Status, out.Rejected[0].Problem.Detail)
+	}
+	return true
+}
+
+// noteRefused counts refused events and warns at most every 30 s with the first one's type.
+func (p *Publisher) noteRefused(body []byte, n uint64, id string, status int, detail string) {
+	p.refused.Add(n)
+	p.mu.Lock()
+	p.refSince += n
+	if time.Since(p.refLog) < 30*time.Second {
+		p.mu.Unlock()
+		return
+	}
+	since := p.refSince
+	p.refLog, p.refSince = time.Now(), 0
+	p.mu.Unlock()
+	typ := ""
+	var batch []struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(body, &batch) == nil {
+		for _, e := range batch {
+			if e.ID == id {
+				typ = e.Type
+			}
+		}
+	}
+	if len(detail) > 300 {
+		detail = detail[:300] + "…"
+	}
+	p.Log.Warn("F3 events refused by ztop-events (not sent again)", "refused_since_last_warning", since, "first_id", id, "first_type", typ, "status", status, "detail", detail)
 }
 
 // NewUUIDv7 returns a new UUIDv7.
