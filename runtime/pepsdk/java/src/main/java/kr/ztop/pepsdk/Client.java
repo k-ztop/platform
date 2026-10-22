@@ -85,8 +85,18 @@ public final class Client {
     // newest context revision per entity given to noteContextRevision: a decision that read an
     // older one (context.context_revisions) is not cached and a permit is asked again
     private final Map<String, Long> minRev = new ConcurrentHashMap<>();
+    private final Events events;
 
     public Client(Config cfg) {
+        this(cfg, null);
+    }
+
+    /**
+     * A client that also sends an enforcement event (F3) for every decision it returns (events
+     * may be null).
+     */
+    public Client(Config cfg, Events events) {
+        this.events = events;
         if (cfg.pdp() == null || cfg.pdp().isEmpty()) {
             throw new IllegalArgumentException("PDP URL is required");
         }
@@ -103,6 +113,14 @@ public final class Client {
      * request the PDP refused; an unavailable PDP gives the failsafe decision (source offline).
      */
     public Decision evaluate(Request req) throws ClientError {
+        Decision d = evaluate0(req);
+        if (events != null) {
+            events.enforced(req, d);
+        }
+        return d;
+    }
+
+    private Decision evaluate0(Request req) throws ClientError {
         String key = cacheKey(req);
         Decision hit = cached(key);
         if (hit != null) {
@@ -139,6 +157,16 @@ public final class Client {
 
     /** Answers a batch (AuthZEN 1.0 7, execute_all) in one call; cached requests are not sent. */
     public List<Decision> evaluations(List<Request> reqs) throws ClientError {
+        List<Decision> out = evaluations0(reqs);
+        if (events != null) {
+            for (int i = 0; i < reqs.size() && i < out.size(); i++) {
+                events.enforced(reqs.get(i), out.get(i));
+            }
+        }
+        return out;
+    }
+
+    private List<Decision> evaluations0(List<Request> reqs) throws ClientError {
         Decision[] out = new Decision[reqs.size()];
         String[] keys = new String[reqs.size()];
         List<Integer> ask = new ArrayList<>();
@@ -165,7 +193,7 @@ public final class Client {
                 }
                 // A PEP Agent has no batch endpoint: ask one by one.
                 for (int i : ask) {
-                    out[i] = evaluate(reqs.get(i));
+                    out[i] = evaluate0(reqs.get(i));
                 }
                 return List.of(out);
             } catch (IOException | RuntimeException e) {
@@ -180,7 +208,7 @@ public final class Client {
                 Decision d = ok ? parseValue(list.get(j)) : null;
                 if (d != null && (!snaps.get(j).equals(snapshot(entityKeys(reqs.get(i)))) || oldContext(d))) {
                     // late: a permit is asked again on its own, nothing is cached
-                    out[i] = d.decision() ? evaluate(reqs.get(i)) : d;
+                    out[i] = d.decision() ? evaluate0(reqs.get(i)) : d;
                 } else if (d != null) {
                     remember(keys[i], reqs.get(i), d);
                     out[i] = d;

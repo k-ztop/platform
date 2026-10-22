@@ -35,7 +35,9 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
 | 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
 
-## 집행 이벤트 보내기 (F3, 2026-10-22, Go)
+## 집행 이벤트 보내기 (F3, 2026-10-22, Go·Java·TypeScript)
+
+**어느 길을 쓰나**: PEP Agent 없이 테넌트 PDP에 직접 묻는 SDK 앱은 아래 `Events`(자기 PEP 인증서로 ztop-events에 직접). 같은 서버의 PEP Agent 뒤에서 묻는 앱은 Agent가 판단(online)을 이미 내므로, 앱이 따로 보낼 것은 Agent의 로컬 이벤트 창구(`POST /pep/v1/local/events`, 로컬 명령 경로와 같은 인증 - 들어오는 대로 SDK가 그 창구를 쓰게 바꿈)로 보낸다.
 
 `Config.Events`를 주면 `Evaluate`·`Evaluations`가 돌려준 판단마다 PEP Agent와 같은 `kr.ztop.enforcement.v1`(mode online·cache·offline, outcome, reason_codes, 허용이면 obligations_applied, n2sf_grade, decisionid·pepid·sessionid)을 배경에서 묶어 ztop-events(`POST <URL>/events/v1`, `application/cloudevents-batch+json`)로 보냅니다. PEP 인증서(mTLS)가 있어야 합니다. 큐가 차거나 세 번 실패하면 버리고 `Dropped()`로 셉니다(앱을 늦추지 않음, 스풀 없음). 끝낼 때 `Events.Flush(ctx)`.
 
@@ -45,7 +47,19 @@ ev := &pepsdk.Events{URL: "https://127.0.0.1:8183", Tenant: "default", PepID: "m
 c, _ := pepsdk.New(pepsdk.Config{PDP: "http://127.0.0.1:8280", Events: ev})
 ```
 
-실서버 확인: 테넌트 PDP에 직접 묻는 SDK 앱의 O 허용(online)·같은 요청(cache)·C 거부(online, `DENY_GRADE`)가 ztop-events `enforcement`에 판단 id·세션 id와 함께 들어감. 같은 서버 PEP Agent의 로컬 명령 경로로 SOAR `reevaluate`가 SDK 앱 `OnReevaluate`까지 옴(`context_revision`, 조치 applied).
+Java·TypeScript도 같은 계약이다:
+
+```java
+Events ev = new Events(Events.Config.of("https://127.0.0.1:8183", "default", "my-app-pep", mtlsHttpClient));
+Client c = new Client(Client.Config.of(pdpUrl, mtlsHttpClient), ev);   // 끝낼 때 ev.flush(Duration.ofSeconds(5))
+```
+
+```ts
+const events = new Events({ url: "https://127.0.0.1:8183", tenant: "default", pepId: "my-app-pep", fetch: mtlsFetch });
+const c = new Client({ pdp: pdpUrl, fetch: mtlsFetch, events });      // 끝낼 때 await events.flush(); events.close()
+```
+
+실서버 확인(dev01, 설치기판, Go): 테넌트 PDP에 직접 묻는 SDK 앱의 O 허용(online)·같은 요청(cache)·C 거부(online, `DENY_GRADE`)가 ztop-events `enforcement`에 판단 id·세션 id와 함께 들어감. 같은 서버 PEP Agent의 로컬 명령 경로로 SOAR `reevaluate`가 SDK 앱 `OnReevaluate`까지 옴(`context_revision`, 조치 applied).
 
 ## PEP Agent의 재평가 받기 (로컬 명령 경로)
 
@@ -114,6 +128,6 @@ if ((await new Enforcer({ watermark: addWatermark }).enforce(d)).ok) { /* 통과
 
 ## 아직 없는 것 (다음)
 
-- F5 등록·제어 연결을 SDK가 직접 하기(지금은 PEP Agent의 `connect`, 앱은 Agent의 로컬 명령 경로로 받음). Java·TypeScript SDK의 F3 보내기(Go만 됨)
+- F5 등록·제어 연결을 SDK가 직접 하기(지금은 PEP Agent의 `connect`, 앱은 Agent의 로컬 명령 경로로 받음). Agent 뒤 앱의 F3를 Agent 로컬 이벤트 창구로(ztop-rbi가 만드는 창구가 들어온 뒤)
 - Envoy·게이트웨이용 헬퍼(PEP Agent `extauthz` 사용)
 - 결정 토큰을 받아 F1을 건너뛰는 흐름의 묶음 헬퍼

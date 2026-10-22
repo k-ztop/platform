@@ -17,6 +17,8 @@
 //    out.
 // No dependencies. It moves to k-ztop/sdk when that repository opens.
 
+import type { Events } from "./events.ts";
+
 export type Failsafe = "deny" | "allow" | "cache";
 
 export const DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
@@ -105,6 +107,8 @@ export interface Config {
   noCache?: boolean;
   /** Bounds the cache (default 10000). */
   maxEntries?: number;
+  /** When set, an enforcement event (F3) for every decision returned. */
+  events?: Events;
 }
 
 interface Entry {
@@ -132,8 +136,10 @@ export class Client {
   // newest context revision per entity given to noteContextRevision: a decision that read an
   // older one is not cached and a permit is asked again
   private minRev = new Map<string, number>();
+  private readonly events?: Events;
 
   constructor(cfg: Config) {
+    this.events = cfg.events;
     if (!cfg.pdp) throw new Error("PDP URL is required");
     const mode = cfg.failsafe ?? "deny";
     if (!["deny", "allow", "cache"].includes(mode)) throw new Error(`failsafe ${mode}: want deny, allow or cache`);
@@ -150,6 +156,12 @@ export class Client {
    * request the PDP refused (ClientError); an unavailable PDP gives the failsafe decision.
    */
   async evaluate(req: Request): Promise<Decision> {
+    const d = await this.evaluate0(req);
+    this.events?.enforced(req, d);
+    return d;
+  }
+
+  private async evaluate0(req: Request): Promise<Decision> {
     const key = cacheKey(req);
     const hit = this.cached(key);
     if (hit) return hit;
@@ -176,6 +188,12 @@ export class Client {
 
   /** Answers a batch (AuthZEN 1.0 7, execute_all) in one call; cached requests are not sent. */
   async evaluations(reqs: Request[]): Promise<Decision[]> {
+    const out = await this.evaluations0(reqs);
+    if (this.events) reqs.forEach((r, i) => this.events?.enforced(r, out[i]));
+    return out;
+  }
+
+  private async evaluations0(reqs: Request[]): Promise<Decision[]> {
     const out: Decision[] = new Array(reqs.length);
     const keys = reqs.map(cacheKey);
     const ask: number[] = [];
@@ -193,7 +211,7 @@ export class Client {
       if (e instanceof ClientError) {
         if (e.status !== 404 && e.status !== 405) throw e;
         // A PEP Agent has no batch endpoint: ask one by one.
-        for (const i of ask) out[i] = await this.evaluate(reqs[i]);
+        for (const i of ask) out[i] = await this.evaluate0(reqs[i]);
         return out;
       }
     }
@@ -213,7 +231,7 @@ export class Client {
         out[i] = this.failsafe(reqs[i]);
       }
     });
-    for (const i of late) out[i] = await this.evaluate(reqs[i]);
+    for (const i of late) out[i] = await this.evaluate0(reqs[i]);
     return out;
   }
 
@@ -442,4 +460,5 @@ export function stepUp(d: Decision): Obligation | undefined {
 }
 
 export * as dtoken from "./dtoken.ts";
+export { Events, uuid7, type EventsConfig } from "./events.ts";
 export { listen, handleCommand, contextRevision, type Command, type CommandResult, type ListenConfig, type Listener, type CommandCache } from "./local.ts";

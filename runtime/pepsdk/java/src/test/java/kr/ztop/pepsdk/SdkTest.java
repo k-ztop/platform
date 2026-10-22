@@ -327,6 +327,73 @@ public final class SdkTest {
         check(Json.write(Json.parse("{\"s\":\"a\\\"b\\u00e9\",\"n\":[1,2.5,true,null]}"), true).equals("{\"n\":[1,2.5,true,null],\"s\":\"a\\\"bé\"}"), "json round trip");
     }
 
+    // F3: every decision returned is one kr.ztop.enforcement.v1 (online, cache, deny, failsafe offline)
+    @SuppressWarnings("unchecked")
+    static void events() throws Exception {
+        java.util.List<Map<String, Object>> got = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.concurrent.atomic.AtomicBoolean down = new java.util.concurrent.atomic.AtomicBoolean();
+        HttpServer ev = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        ev.createContext("/events/v1", ex -> {
+            check("application/cloudevents-batch+json".equals(ex.getRequestHeaders().getFirst("Content-Type")), "content type");
+            for (Object o : (java.util.List<Object>) Json.parse(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))) {
+                got.add((Map<String, Object>) o);
+            }
+            ex.sendResponseHeaders(200, -1);
+            ex.close();
+        });
+        ev.start();
+        try (Fake f = new Fake((path, body) -> {
+            if (down.get()) {
+                return new Answer(503, "down");
+            }
+            boolean read = "read".equals(((Map<String, Object>) body.get("action")).get("name"));
+            return read ? new Answer(200, "{\"decision\":true,\"context\":{\"decision_id\":\"d-1\",\"ttl\":60,\"obligations\":[{\"type\":\"watermark\"}]}}")
+                : new Answer(200, "{\"decision\":false,\"context\":{\"decision_id\":\"d-2\",\"reason_codes\":[\"DENY_GRADE\"]}}");
+        })) {
+            Events e = new Events(Events.Config.of("http://127.0.0.1:" + ev.getAddress().getPort(), "default", "pep-app-1", null));
+            Client c = new Client(Client.Config.of(f.url(), null), e);
+            c.evaluate(req("u-1", "S"));
+            c.evaluate(req("u-1", "S"));
+            Request w = new Request(new Entity("user", "u-1"), new Entity("web_page", "/doc", Map.of("n2sf_grade", "O")), new Action("write"),
+                Map.of("session_id", "s-1"));
+            c.evaluate(w);
+            down.set(true);
+            c.evaluate(new Request(new Entity("user", "u-1"), new Entity("web_page", "/doc2"), new Action("write"), Map.of()));
+            e.flush(java.time.Duration.ofSeconds(5));
+            check(got.size() == 4 && e.dropped() == 0, "4 events, got " + got.size());
+            String[][] want = {{"online", "allow"}, {"cache", "allow"}, {"online", "deny"}, {"offline", "deny"}};
+            for (int i = 0; i < 4; i++) {
+                Map<String, Object> d = (Map<String, Object>) got.get(i).get("data");
+                check("kr.ztop.enforcement.v1".equals(got.get(i).get("type")) && "pep-app-1".equals(got.get(i).get("pepid"))
+                    && want[i][0].equals(d.get("mode")) && want[i][1].equals(d.get("outcome")) && "enforced".equals(d.get("result")),
+                    "event " + i + " " + got.get(i));
+                check(String.valueOf(got.get(i).get("id")).matches("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"), "uuid7");
+            }
+            Map<String, Object> first = (Map<String, Object>) got.get(0).get("data");
+            check("d-1".equals(got.get(0).get("decisionid")) && "s-1".equals(got.get(0).get("sessionid")) && "S".equals(first.get("n2sf_grade"))
+                && java.util.List.of("watermark").equals(first.get("obligations_applied")), "permit event " + got.get(0));
+            check(java.util.List.of("DENY_GRADE").equals(((Map<String, Object>) got.get(2).get("data")).get("reason_codes")), "deny reasons");
+            // through the local PEP Agent (it reports what the PDP answered): only the SDK's own
+            got.clear();
+            down.set(false);
+            Events s = new Events(Events.Config.of("http://127.0.0.1:" + ev.getAddress().getPort(), "default", "p", null).withSkipOnline(true));
+            Client c2 = new Client(Client.Config.of(f.url(), null), s);
+            c2.evaluate(req("u-2", "O"));
+            c2.evaluate(req("u-2", "O"));
+            s.flush(java.time.Duration.ofSeconds(5));
+            check(got.size() == 1 && "cache".equals(((Map<String, Object>) got.get(0).get("data")).get("mode")), "skip online: " + got);
+            boolean refused = false;
+            try {
+                new Events(Events.Config.of("http://x", "", "p", null));
+            } catch (IllegalArgumentException ex) {
+                refused = true;
+            }
+            check(refused, "events without tenant accepted");
+        } finally {
+            ev.stop(0);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         cacheAndInvalidate();
         latePermit();
@@ -338,6 +405,7 @@ public final class SdkTest {
         clientError();
         batch();
         enforcer();
+        events();
         DecisionTokenTest.run();
         System.out.println("pepsdk java: all tests passed");
     }
