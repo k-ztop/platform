@@ -23,13 +23,17 @@ import (
 // Command is an F5 command the local PEP Agent hands to the application (its local command
 // path, GET /pep/v1/local/commands).
 type Command struct {
-	ID         string         `json:"command_id"`
-	Type       string         `json:"type"` // reevaluate, revoke_session, block_subject, quarantine_device
-	TargetType string         `json:"target_type"`
-	TargetID   string         `json:"target_id"`
-	ControlID  string         `json:"control_id,omitempty"`
-	ExpiresAt  time.Time      `json:"expires_at,omitzero"`
-	Params     map[string]any `json:"params,omitempty"`
+	ID         string `json:"command_id"`
+	Type       string `json:"type"` // reevaluate, revoke_session, block_subject, quarantine_device
+	TargetType string `json:"target_type"`
+	TargetID   string `json:"target_id"`
+	ControlID  string `json:"control_id,omitempty"`
+	// ControlRevision and EffectExpiresAt: the control in force and the end of a lease, for an
+	// application that keeps its own control (block_subject until then, release_control lifts it).
+	ControlRevision int64          `json:"control_revision,omitempty"`
+	EffectExpiresAt time.Time      `json:"effect_expires_at,omitzero"`
+	ExpiresAt       time.Time      `json:"expires_at,omitzero"`
+	Params          map[string]any `json:"params,omitempty"`
 }
 
 // ContextRevision is the target's context revision a reevaluate command names
@@ -67,7 +71,8 @@ type ListenConfig struct {
 	OnReevaluate func(ctx context.Context, cmd Command)
 	// Ends lists the session-ending commands the application takes (revoke_session,
 	// block_subject, quarantine_device); OnCommand ends its sessions and answers. The target's
-	// cached decisions are dropped first. Without Ends only reevaluate is taken.
+	// cached decisions are dropped first. Without Ends only reevaluate is taken. release_control
+	// may be listed too by an application that keeps its own control: OnCommand lifts it.
 	Ends      []string
 	OnCommand func(ctx context.Context, cmd Command) CommandResult
 	// Wait is the long-poll time (default 5 s, the agent keeps at most 8 s).
@@ -136,6 +141,11 @@ func (c *Client) HandleCommand(ctx context.Context, cfg ListenConfig, cmd Comman
 		c.Invalidate(cmd.TargetType, cmd.TargetID)
 		if cfg.OnCommand == nil {
 			return CommandResult{OK: true, Detail: "cached decisions dropped"}
+		}
+		return cfg.OnCommand(ctx, cmd)
+	case "release_control":
+		if cfg.OnCommand == nil {
+			return CommandResult{OK: true, Detail: "no control kept here"}
 		}
 		return cfg.OnCommand(ctx, cmd)
 	}

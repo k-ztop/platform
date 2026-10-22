@@ -157,6 +157,11 @@ func TestListenSessionCommands(t *testing.T) {
 	if a := <-ag.answers; a["ok"] != false || a["error_code"] != "unsupported_capability" {
 		t.Fatalf("unknown command: %v", a)
 	}
+	// release_control reaches OnCommand with the control it lifts (an application keeping its own)
+	ag.send(Command{ID: "c-4", Type: "release_control", ControlID: "ctl-1", ControlRevision: 2})
+	if a := <-ag.answers; a["ok"] != true {
+		t.Fatalf("release_control: %v", a)
+	}
 	ag.mu.Lock()
 	caps := ag.caps
 	ag.mu.Unlock()

@@ -50,7 +50,8 @@ go c.Listen(ctx, pepsdk.ListenConfig{
     OnReevaluate: func(ctx context.Context, cmd pepsdk.Command) {
         log.Printf("reevaluate %s/%s revision %d", cmd.TargetType, cmd.TargetID, cmd.ContextRevision())
     },
-    // 세션을 끝내는 명령도 받으려면(선택): Ends에 이름, OnCommand가 세션을 끝내고 답함
+    // 세션을 끝내는 명령도 받으려면(선택): Ends에 이름, OnCommand가 세션을 끝내고 답함.
+    // 자기 차단을 따로 두는 앱은 "release_control"도 적어 해제를 받는다(Command.ControlID·ControlRevision·EffectExpiresAt)
     Ends:      []string{"revoke_session"},
     OnCommand: func(ctx context.Context, cmd pepsdk.Command) pepsdk.CommandResult { return pepsdk.CommandResult{OK: true, Ended: endSessions(cmd.TargetID)} },
 })
