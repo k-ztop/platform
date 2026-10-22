@@ -27,7 +27,7 @@ const ForwardedHeader = "X-Forwarded-Tls-Client-Cert"
 // address is a trusted proxy, and only when it verifies against Roots (validity included).
 // A direct mTLS certificate always wins. A certificate Revoked lists counts as none.
 type Forwarded struct {
-	Trusted []string // proxy IP addresses (e.g. 127.0.0.1)
+	Trusted []string // proxy IP addresses (e.g. 127.0.0.1) or networks (CIDR, the cluster's pod network)
 	Roots   *x509.CertPool
 	Revoked *Revoked // nil = no revocation list
 }
@@ -70,7 +70,11 @@ func (f *Forwarded) Cert(r *http.Request) *x509.Certificate {
 		host = r.RemoteAddr
 	}
 	if ip := net.ParseIP(host); ip == nil || !slices.ContainsFunc(f.Trusted, func(t string) bool {
-		tip := net.ParseIP(strings.TrimSpace(t))
+		t = strings.TrimSpace(t)
+		if _, n, err := net.ParseCIDR(t); err == nil {
+			return n.Contains(ip)
+		}
+		tip := net.ParseIP(t)
 		return tip != nil && tip.Equal(ip)
 	}) {
 		return nil // the header of an untrusted address is ignored

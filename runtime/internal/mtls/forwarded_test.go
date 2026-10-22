@@ -40,6 +40,16 @@ func TestForwarded(t *testing.T) {
 	if c := f.Cert(r); c != nil {
 		t.Fatal("untrusted address accepted")
 	}
+	// a network (the cluster's pod network: Traefik's pod address changes)
+	fn := &Forwarded{Trusted: []string{"127.0.0.1", " 10.42.0.0/16"}, Roots: roots}
+	r.RemoteAddr = "10.42.3.7:40000"
+	if c := fn.Cert(r); c == nil {
+		t.Fatal("address in a trusted network refused")
+	}
+	r.RemoteAddr = "10.43.0.1:40000"
+	if c := fn.Cert(r); c != nil {
+		t.Fatal("address outside the trusted network accepted")
+	}
 	r.RemoteAddr = "127.0.0.1:40000"
 	// Traefik 3.7 form: the DER base64 as it is, '+' and '/' not escaped (a '+' must not
 	// become a space); issue until the base64 has a '+'
