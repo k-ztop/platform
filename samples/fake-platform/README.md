@@ -13,8 +13,8 @@ Fake K-ZTOP platform for testing the caller and feed samples
 | NGINX auth_request (P6) | `GET /auth_request` + `X-Original-URI` → 204·401(`WWW-Authenticate`, RFC 9470)·403 |
 | gRPC AccessService (P7) | `-grpc-listen` |
 | PIP 내부 수집 | `POST /pip/v1/ingest` (CloudEvents 배열) |
-| PIP REST (I2) | `POST /pip/v1/sources/{source}/events` (SIEM 레코드 또는 CloudEvents 배열) → 202 받은 수·버린 수·이유 |
-| PIP 묶음 (I3) | `POST /pip/v1/sources/{source}/bulk` (NDJSON, gzip, 10 MB·1만 줄) → 줄마다 결과, `Idempotency-Key` 같으면 같은 답 |
+| PIP REST (I2) | `POST /context/v1/sources/{source}/records` 또는 옛 `POST /pip/v1/sources/{source}/events` (SIEM 레코드 또는 CloudEvents 배열) → 202 받은 수·버린 수·이유 |
+| PIP 묶음 (I3) | `POST /context/v1/sources/{source}/records:bulk` 또는 옛 `POST /pip/v1/sources/{source}/bulk` (NDJSON, gzip, 10 MB·1만 줄) → 줄마다 결과, `Idempotency-Key` 같으면 같은 답 |
 | syslog (I1) | `-syslog-listen` (RFC 5425 길이 앞머리, 줄바꿈 구분도 받음, CEF·JSON) |
 | Kafka (I4) | `-kafka-brokers`·`-kafka-topic` 구독, 처리 뒤 위치 기록 |
 | F5 Connect (실제 PEP Agent용) | `POST /pep/v1/registrations`, `POST …/peps/{id}/status`, `GET …/config`, `GET …/commands?wait=&after_seq=`(긴 폴링), `POST …/commands/{cid}/ack` - PEP Agent `-pdp-url`·`-f5-url`을 이 주소로 두면 등록·명령·응답이 된다. 모르는 `pep_id`(Agent가 상태 폴더에 기억한 것)도 받아 주고, 명령 순번은 시각을 따라 늘어 가짜 플랫폼을 다시 켜도 이어진다 |

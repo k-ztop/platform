@@ -35,6 +35,8 @@ func (p *Platform) Handler() http.Handler {
 	mux.HandleFunc("POST /pip/v1/ingest", p.ingest)
 	mux.HandleFunc("POST /pip/v1/sources/{source}/events", p.sourceEvents)
 	mux.HandleFunc("POST /pip/v1/sources/{source}/bulk", p.bulk)
+	mux.HandleFunc("POST /context/v1/sources/{source}/records", p.sourceEvents) // the same feeds in the new contract
+	mux.HandleFunc("POST /context/v1/sources/{source}/records:bulk", p.bulk)
 	mux.HandleFunc("GET /fake/token", func(w http.ResponseWriter, r *http.Request) {
 		acr := r.URL.Query().Get("acr")
 		if acr == "" {
