@@ -71,6 +71,23 @@ func freePort(t *testing.T) string {
 	return "127.0.0.1:" + strconv.Itoa(p)
 }
 
+// waitListen waits until the provider started in a goroutine accepts connections: a gRPC
+// dial before that backs off for a second and the checks below ran out (flaky under -race).
+func waitListen(t *testing.T, addr string) {
+	d := net.Dialer{Timeout: time.Second}
+	for i := 0; ; i++ {
+		c, err := d.DialContext(t.Context(), "tcp", addr)
+		if err == nil {
+			_ = c.Close()
+			return
+		}
+		if i >= 250 {
+			t.Fatalf("provider not listening on %s: %v", addr, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // RT-20: a provider serves Describe/Configure/Health over mTLS; Configure checks the config
 // schema of the manifest first; a caller without a certificate of the CA cannot talk to it.
 func TestProvider(t *testing.T) {
@@ -112,6 +129,7 @@ spec:
 		})
 	}()
 	core.ServerName = "provider.test"
+	waitListen(t, addr)
 	conn, err := Dial(addr, core)
 	if err != nil {
 		t.Fatal(err)
