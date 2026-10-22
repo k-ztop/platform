@@ -6,7 +6,7 @@
 # Purpose: Sample manifest for the OPA-compatible PEP caller sample.
 
 # 샘플 매니페스트 (sample_manifest.v1 [draft], 매니페스트 v0.2). 샘플은 플랫폼 구성요소가 아님.
-# 호출 샘플(P3): 서비스 없이 실행하는 예제 - 설치기는 파일만 두고, 세 기능 흐름은 README대로 실행한다.
+# 호출 샘플(P3): 서비스 없이 실행하는 예제 - 설치 대상이 아니다(설치기가 읽지 않음, 설치된 소스 트리에서 README대로 실행).
 apiVersion: kr.ztop/v1
 kind: SampleManifest
 metadata: { name: pep-caller-opa-compat, version: 0.9.0 }
