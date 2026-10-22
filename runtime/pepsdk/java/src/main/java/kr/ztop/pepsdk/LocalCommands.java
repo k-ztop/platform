@@ -60,29 +60,38 @@ public final class LocalCommands implements AutoCloseable {
 
     /** Where the agent is and what the application does with the commands. */
     public record Config(String agent, String app, HttpClient http, Consumer<Command> onReevaluate, Set<String> ends,
-            Function<Command, Result> onCommand, Duration pollWait) {
+            Function<Command, Result> onCommand, Duration pollWait, String localToken) {
         /** The agent's loopback base URL (e.g. http://127.0.0.1:8280) and the application name (1-64 characters). */
         public static Config of(String agent, String app) {
-            return new Config(agent, app, null, null, Set.of(), null, Duration.ofSeconds(5));
+            return new Config(agent, app, null, null, Set.of(), null, Duration.ofSeconds(5), null);
         }
 
         /** Called after the target's cached decisions were dropped (its context changed). */
         public Config withOnReevaluate(Consumer<Command> f) {
-            return new Config(agent, app, http, f, ends, onCommand, pollWait);
+            return new Config(agent, app, http, f, ends, onCommand, pollWait, localToken);
         }
 
         /** The session-ending commands the application takes and how it ends its sessions. */
         public Config withSessionCommands(Set<String> types, Function<Command, Result> f) {
-            return new Config(agent, app, http, onReevaluate, Set.copyOf(types), f, pollWait);
+            return new Config(agent, app, http, onReevaluate, Set.copyOf(types), f, pollWait, localToken);
         }
 
         public Config withHttp(HttpClient h) {
-            return new Config(agent, app, h, onReevaluate, ends, onCommand, pollWait);
+            return new Config(agent, app, h, onReevaluate, ends, onCommand, pollWait, localToken);
+        }
+
+        /**
+         * The agent's local application secret, sent as Authorization Bearer on the local paths: an
+         * installed agent (-local-token-file) refuses them without it (401). The installer gives it to
+         * its samples as a credential file (ZTOP_PEP_LOCAL_TOKEN_FILE).
+         */
+        public Config withLocalToken(String token) {
+            return new Config(agent, app, http, onReevaluate, ends, onCommand, pollWait, token);
         }
 
         /** Long-poll time in whole seconds (at least 1, the agent keeps at most 8). */
         public Config withPollWait(Duration w) {
-            return new Config(agent, app, http, onReevaluate, ends, onCommand, w);
+            return new Config(agent, app, http, onReevaluate, ends, onCommand, w, localToken);
         }
     }
 
@@ -143,7 +152,7 @@ public final class LocalCommands implements AutoCloseable {
         URI poll = URI.create(base + "/pep/v1/local/commands?app=" + enc(cfg.app()) + "&caps=" + enc(String.join(",", caps)) + "&wait=" + wait);
         while (running) {
             try {
-                HttpResponse<String> res = http.send(HttpRequest.newBuilder(poll).timeout(Duration.ofSeconds(wait + 5)).GET().build(),
+                HttpResponse<String> res = http.send(req(poll).timeout(Duration.ofSeconds(wait + 5)).GET().build(),
                         HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (res.statusCode() != 200) {
                     Thread.sleep(2000);
@@ -202,9 +211,18 @@ public final class LocalCommands implements AutoCloseable {
         if (r.ended() > 0) {
             m.put("ended", (long) r.ended());
         }
-        http.send(HttpRequest.newBuilder(URI.create(base + "/pep/v1/local/commands/" + enc(id) + "/result")).timeout(Duration.ofSeconds(5))
+        http.send(req(URI.create(base + "/pep/v1/local/commands/" + enc(id) + "/result")).timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(Json.write(m, false), StandardCharsets.UTF_8)).build(),
                 HttpResponse.BodyHandlers.discarding());
+    }
+
+    /** A request to the agent's local paths, with the local secret when there is one. */
+    private HttpRequest.Builder req(URI u) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(u);
+        if (cfg.localToken() != null && !cfg.localToken().isEmpty()) {
+            b.header("Authorization", "Bearer " + cfg.localToken());
+        }
+        return b;
     }
 
     /** Stops polling and tells the agent not to wait for this application any more. */
@@ -215,7 +233,7 @@ public final class LocalCommands implements AutoCloseable {
             thread.interrupt();
         }
         try {
-            http.send(HttpRequest.newBuilder(URI.create(base + "/pep/v1/local/apps/" + enc(cfg.app()))).timeout(Duration.ofSeconds(2)).DELETE().build(),
+            http.send(req(URI.create(base + "/pep/v1/local/apps/" + enc(cfg.app()))).timeout(Duration.ofSeconds(2)).DELETE().build(),
                     HttpResponse.BodyHandlers.discarding());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

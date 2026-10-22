@@ -77,6 +77,17 @@ type ListenConfig struct {
 	OnCommand func(ctx context.Context, cmd Command) CommandResult
 	// Wait is the long-poll time (default 5 s, the agent keeps at most 8 s).
 	Wait time.Duration
+	// LocalToken is the agent's local application secret, sent as Authorization Bearer on the
+	// local paths: an installed agent (-local-token-file) refuses them without it (401). The
+	// installer gives it to its samples as a credential (ZTOP_PEP_LOCAL_TOKEN_FILE); "" = none.
+	LocalToken string
+}
+
+// localAuth adds the local application secret to a request on the agent's local paths.
+func localAuth(cfg ListenConfig, req *http.Request) {
+	if cfg.LocalToken != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.LocalToken)
+	}
 }
 
 // Listen takes F5 commands from the local PEP Agent until ctx ends: reevaluate drops the
@@ -159,6 +170,7 @@ func pollCommands(ctx context.Context, cfg ListenConfig, poll string) ([]Command
 	if err != nil {
 		return nil, err
 	}
+	localAuth(cfg, req)
 	res, err := cfg.HTTP.Do(req) //nolint:gosec // the agent URL is the application's configuration
 	if err != nil {
 		return nil, err
@@ -185,6 +197,7 @@ func answer(ctx context.Context, cfg ListenConfig, base, id string, r CommandRes
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	localAuth(cfg, req)
 	if res, err := cfg.HTTP.Do(req); err == nil { //nolint:gosec // the agent URL is the application's configuration
 		_ = res.Body.Close()
 	}
@@ -198,6 +211,7 @@ func leave(cfg ListenConfig, base string) {
 	if err != nil {
 		return
 	}
+	localAuth(cfg, req)
 	if res, err := cfg.HTTP.Do(req); err == nil { //nolint:gosec // the agent URL is the application's configuration
 		_ = res.Body.Close()
 	}

@@ -56,6 +56,12 @@ export interface ListenConfig {
   onCommand?: (cmd: Command) => CommandResult | Promise<CommandResult>;
   /** Long-poll time in whole seconds (default 5, at least 1; the agent keeps at most 8). */
   waitSeconds?: number;
+  /**
+   * The agent's local application secret, sent as Authorization Bearer on the local paths: an
+   * installed agent (-local-token-file) refuses them without it (401). The installer gives it to
+   * its samples as a credential file (ZTOP_PEP_LOCAL_TOKEN_FILE).
+   */
+  localToken?: string;
 }
 
 /** The target's context revision a reevaluate names (params.context_revision), 0 when none. */
@@ -98,6 +104,7 @@ export function listen(cache: CommandCache, cfg: ListenConfig): Listener {
   const wait = Math.max(1, Math.floor(cfg.waitSeconds ?? 5));
   const caps = ["reevaluate", ...(cfg.ends ?? [])].join(",");
   const poll = `${base}/pep/v1/local/commands?app=${encodeURIComponent(cfg.app)}&caps=${encodeURIComponent(caps)}&wait=${wait}`;
+  const auth: Record<string, string> = cfg.localToken ? { Authorization: `Bearer ${cfg.localToken}` } : {};
   const stopper = new AbortController();
   const pause = (ms: number) =>
     new Promise<void>((r) => {
@@ -107,7 +114,7 @@ export function listen(cache: CommandCache, cfg: ListenConfig): Listener {
   const done = (async () => {
     while (!stopper.signal.aborted) {
       try {
-        const res = await f(poll, { signal: AbortSignal.any([stopper.signal, AbortSignal.timeout((wait + 5) * 1000)]) });
+        const res = await f(poll, { headers: auth, signal: AbortSignal.any([stopper.signal, AbortSignal.timeout((wait + 5) * 1000)]) });
         if (res.status !== 200) {
           await res.body?.cancel();
           await pause(2000);
@@ -123,7 +130,7 @@ export function listen(cache: CommandCache, cfg: ListenConfig): Listener {
           }
           const ans = await f(`${base}/pep/v1/local/commands/${encodeURIComponent(cmd.command_id)}/result`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...auth },
             body: JSON.stringify({ app: cfg.app, ...r }),
             signal: AbortSignal.timeout(5000),
           });
@@ -140,7 +147,7 @@ export function listen(cache: CommandCache, cfg: ListenConfig): Listener {
       stopper.abort();
       await done;
       try {
-        const res = await f(`${base}/pep/v1/local/apps/${encodeURIComponent(cfg.app)}`, { method: "DELETE", signal: AbortSignal.timeout(2000) });
+        const res = await f(`${base}/pep/v1/local/apps/${encodeURIComponent(cfg.app)}`, { method: "DELETE", headers: auth, signal: AbortSignal.timeout(2000) });
         await res.body?.cancel();
       } catch {
         // the agent forgets the application after 30 s anyway
