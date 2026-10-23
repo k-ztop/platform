@@ -101,6 +101,11 @@ type Input struct {
 	Missing map[string]string
 	// EntityMissing gives the reasons per entity ("subject", "device") for names not in Entities.
 	EntityMissing map[string]map[string]string
+	// DeviceAssurance is how the subject's device was identified: "" by its id (a
+	// certificate, the Agent, a gateway header), DeviceAssuranceLow by a MAC found among the managed
+	// devices (meets the device condition up to S, never for C: DEVICE_ID_WEAK), DeviceUnmanaged
+	// for a MAC no managed device has (no device: DEVICE_NOT_MANAGED).
+	DeviceAssurance string
 	// Capabilities are the obligation types the calling PEP can carry out (Pep.spec.capabilities);
 	// nil = unknown, not checked. With a policy model, a permit carrying another type is a deny.
 	Capabilities []string
@@ -199,8 +204,8 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	}
 	if grade == "C" {
 		// the top grade needs a compliant device; a trust exception does not waive it
-		if code := deviceCheck(req, in, &Device{Trust: "compliant"}); code != "" {
-			return deny(res, code), nil
+		if code, why := deviceCheck(req, in, &Device{Trust: "compliant"}); code != "" {
+			return denyMissing(res, code, why), nil
 		}
 	}
 	// A trust exception may waive the risk stage (risk_threshold), never the grade.

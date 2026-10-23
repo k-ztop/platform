@@ -31,9 +31,15 @@ import (
 
 // More reason codes of the formula (data-model/catalog/reason_codes.yaml).
 const (
-	AllowRestricted           = "ALLOW_RESTRICTED" // permitted with the cell's restricted-access obligations
-	DenyCell                  = "DENY_CELL"
-	DenyDevice                = "DENY_DEVICE"
+	AllowRestricted = "ALLOW_RESTRICTED" // KR-35: permitted with the cell's restricted-access obligations
+	DenyCell        = "DENY_CELL"
+	DenyDevice      = "DENY_DEVICE"
+	// DeviceNotManaged and DeviceIDWeak follow DENY_DEVICE for a device known by its MAC.
+	DeviceNotManaged = "DEVICE_NOT_MANAGED"
+	DeviceIDWeak     = "DEVICE_ID_WEAK"
+	// Input.DeviceAssurance values.
+	DeviceAssuranceLow        = "low"
+	DeviceUnmanaged           = "unmanaged"
 	DenyNetwork               = "DENY_NETWORK"
 	DenyConcurrency           = "DENY_CONCURRENCY"
 	DenyObligationUnsupported = "DENY_OBLIGATION_UNSUPPORTED"
@@ -119,13 +125,14 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		}
 	}
 	action := str(path(req, "action", "name"))
-	restrictedBy := "" // the deny code restricted access replaced
+	restrictedBy := ""  // the deny code restricted access replaced
+	restrictedWhy := "" // what more it said (DEVICE_NOT_MANAGED of a MAC, D175)
 	if cell.Device != nil && cell.Device.Trust != "none" && !skipDevice {
-		if code := deviceCheck(req, in, cell.Device); code != "" {
+		if code, why := deviceCheck(req, in, cell.Device); code != "" {
 			if code != DenyDevice || !cell.restrictedFor("device", action) {
-				return stop(stageOf(code), code)
+				return withWhy(stop(stageOf(code), code), why)
 			}
-			restrictedBy = DenyDevice
+			restrictedBy, restrictedWhy = DenyDevice, why
 		}
 	}
 	if cell.Network != nil {
@@ -262,11 +269,11 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		// restricted access needs a PEP that can carry it out; otherwise the condition denies
 		ro := cell.Restricted.Obligations
 		if in.Capabilities == nil {
-			return stop(StageResult, restrictedBy)
+			return withWhy(stop(StageResult, restrictedBy), restrictedWhy)
 		}
 		for _, t := range obligationTypes(ro) {
 			if !slices.Contains(in.Capabilities, t) {
-				return stop(StageResult, restrictedBy)
+				return withWhy(stop(StageResult, restrictedBy), restrictedWhy)
 			}
 		}
 		obl = mergeObligations(obl, ro)
@@ -288,6 +295,9 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 	}
 	if restrictedBy != "" {
 		res.ReasonCodes = union(res.ReasonCodes, []string{AllowRestricted})
+		if restrictedWhy != "" {
+			res.ReasonCodes = union(res.ReasonCodes, []string{restrictedWhy})
+		}
 	}
 	res.Obligations = obl
 	ttl := rule.ttl
@@ -343,16 +353,39 @@ func clearanceRank(m *Model, cl string) int {
 	return -1
 }
 
+// withWhy adds the detail of a deny (DEVICE_NOT_MANAGED, DEVICE_ID_WEAK) after its code.
+func withWhy(out Result, why string) Result {
+	if why != "" {
+		out.ReasonCodes = append(out.ReasonCodes, why)
+		out.Stages[len(out.Stages)-1].Reasons = append(out.Stages[len(out.Stages)-1].Reasons, why)
+	}
+	return out
+}
+
 // deviceCheck returns "" when the subject's device meets the requirement, DENY_DEVICE when it
-// does not or no device was presented, and EVAL_* when the posture is unknown.
-func deviceCheck(req map[string]any, in Input, d *Device) string {
+// does not or no device was presented, and EVAL_* when the posture is unknown. The second value
+// says more about a DENY_DEVICE of a device known by its MAC: DEVICE_NOT_MANAGED, or
+// DEVICE_ID_WEAK on a C resource (a MAC can be forged: low assurance meets the device condition
+// up to S only).
+func deviceCheck(req map[string]any, in Input, d *Device) (string, string) {
 	dev := str(path(req, "subject", "properties", "device_id"))
 	if str(path(req, "subject", "type")) == "device" {
 		dev = str(path(req, "subject", "id"))
 	}
-	if dev == "" {
-		return DenyDevice
+	switch {
+	case dev == "":
+		return DenyDevice, ""
+	case in.DeviceAssurance == DeviceUnmanaged:
+		return DenyDevice, DeviceNotManaged
+	case in.DeviceAssurance == DeviceAssuranceLow && str(path(req, "resource", "properties", "n2sf_grade")) == "C":
+		return DenyDevice, DeviceIDWeak
 	}
+	code := devicePosture(in, d)
+	return code, ""
+}
+
+// devicePosture checks the device's posture against the requirement.
+func devicePosture(in Input, d *Device) string {
 	p, ok := in.Attributes[AttrPosture].(map[string]any)
 	if !ok {
 		return unknown(in.Missing[AttrPosture])

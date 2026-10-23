@@ -66,7 +66,11 @@ func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2
 	maxAge := map[string]int{}
 	ents := make([]any, 0, len(ls))
 	for _, l := range ls {
-		ents = append(ents, map[string]any{"type": l.Type, "id": l.ID})
+		e := map[string]any{"type": l.Type, "id": l.ID}
+		if l.Kind != "" {
+			e["authority"] = l.Kind
+		}
+		ents = append(ents, e)
 		for _, n := range l.Names {
 			if askers[n] == 0 {
 				names = append(names, n)

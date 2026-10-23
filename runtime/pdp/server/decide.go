@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/k-ztop/platform/runtime/internal/macaddr"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
@@ -53,7 +54,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 				var err error
 				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Entities: a.entities, Contract: s.cfg.Peps.Contract(pep),
 					AttributesUntil: a.until, Missing: a.missing, EntityMissing: a.entityMissing, RiskIncomplete: a.riskIncomplete, Verified: verified,
-					Capabilities: s.cfg.Peps.Capabilities(pep)})
+					Capabilities: s.cfg.Peps.Capabilities(pep), DeviceAssurance: a.deviceAssurance})
 				if err != nil {
 					return nil, err
 				}
@@ -128,6 +129,8 @@ type attrSet struct {
 	until          time.Time
 	missing        map[string]string
 	riskIncomplete string
+	// deviceAssurance is how the device was identified (policy.Input.DeviceAssurance, D175).
+	deviceAssurance string
 	// snapshot and revisions of the entities read (policy context query only).
 	snapshot  string
 	revisions []entityRevision
@@ -138,6 +141,7 @@ type entityRevision struct {
 	EntityType string `json:"entity_type"`
 	EntityID   string `json:"entity_id"`
 	Revision   int64  `json:"revision"`
+	kind       string // the alias kind it was asked by (mac, D175): the check asks the same way
 }
 
 // attributes reads the subject's F2 values the fixed stages and the policies use, the earliest
@@ -159,12 +163,12 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	var revisions []entityRevision
 	// absorb takes one entity's answer: its revision, the earliest end of validity, and the
 	// reasons of the missing ones into target.
-	absorb := func(et, id string, r F2Result, err error, target map[string]string) map[string]any {
+	absorb := func(l EntityLookup, r F2Result, err error, target map[string]string) map[string]any {
 		if err == nil && r.Revision >= 0 {
 			if snapshot == "" {
 				snapshot = r.SnapshotID
 			}
-			revisions = append(revisions, entityRevision{EntityType: et, EntityID: id, Revision: r.Revision})
+			revisions = append(revisions, entityRevision{EntityType: l.Type, EntityID: l.ID, Revision: r.Revision, kind: l.Kind})
 		}
 		for _, t := range r.Until {
 			if until.IsZero() || t.Before(until) {
@@ -191,7 +195,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		} else {
 			r, err = ds.Lookup(ctx, l.Type, l.ID, l.Names)
 		}
-		return absorb(l.Type, l.ID, r, err, target), err
+		return absorb(l, r, err, target), err
 	}
 	st, sid := str(path(req, "subject", "type")), str(path(req, "subject", "id"))
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.PIPTimeout)
@@ -204,10 +208,22 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	if g := str(path(req, "resource", "properties", "n2sf_grade")); (g == "C" || g == "S") && !slices.Contains(contract, "subject.properties.device_id") {
 		dev = ""
 	}
+	devKind := ""
+	if dev != "" && str(path(req, "subject", "properties", "device_id_kind")) == "mac" {
+		// A MAC the PEP saw (RADIUS Calling-Station-Id, D175): found among the managed devices
+		// (device.posture mac_addresses) = that device with low assurance, else no device.
+		devKind = "mac"
+		if dev = macaddr.Normalize(dev); dev == "" {
+			devKind = "unmanaged"
+		}
+	}
 	if st == "device" {
-		dev = sid
+		dev, devKind = sid, ""
 	}
 	devl := EntityLookup{Type: "device", ID: dev, Names: append([]string{policy.AttrPosture, policy.AttrRisk}, policy.ResponseAttributes...)}
+	if devKind == "mac" {
+		devl.Kind = "mac"
+	}
 	for _, r := range required { // the bundle's required_context (RFC 0001 3.14, design 01 7)
 		if r.View == policy.ViewAttributes || r.View == policy.ViewSubject {
 			subj.ask(r)
@@ -225,8 +241,8 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		if e != nil {
 			err, devErr = e, e
 		} else {
-			vals = absorb(st, sid, rs[0], nil, missing)
-			dv = absorb("device", dev, rs[1], nil, devMissing)
+			vals = absorb(subj, rs[0], nil, missing)
+			dv = absorb(devl, rs[1], nil, devMissing)
 		}
 	} else {
 		vals, err = read(subj, missing)
@@ -293,7 +309,17 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 			delete(missing, n) // a value of the subject or its device is there
 		}
 	}
-	return attrSet{values: vals, entities: entities, entityMissing: entityMissing, until: until, missing: missing, riskIncomplete: riskIncomplete, snapshot: snapshot, revisions: revisions}
+	assurance := ""
+	switch {
+	case devKind == "unmanaged":
+		assurance = policy.DeviceUnmanaged
+	case devKind == "mac" && devErr == nil && dv[policy.AttrPosture] != nil:
+		assurance = policy.DeviceAssuranceLow
+	case devKind == "mac" && devErr == nil && devMissing[policy.AttrPosture] != "SOURCE_UNAVAILABLE":
+		assurance = policy.DeviceUnmanaged // the PCH answered: no managed device has this MAC (or two have)
+	}
+	return attrSet{values: vals, entities: entities, entityMissing: entityMissing, until: until, missing: missing, riskIncomplete: riskIncomplete,
+		deviceAssurance: assurance, snapshot: snapshot, revisions: revisions}
 }
 
 // revisionsChanged reports whether any entity's context revision moved since a was read (a
@@ -308,7 +334,7 @@ func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
 	if ms, ok := s.cfg.PIP.(ManySource); ok && len(a.revisions) > 1 {
 		ls := make([]EntityLookup, 0, len(a.revisions))
 		for _, r := range a.revisions {
-			ls = append(ls, EntityLookup{Type: r.EntityType, ID: r.EntityID, Names: []string{policy.AttrRisk}})
+			ls = append(ls, EntityLookup{Type: r.EntityType, ID: r.EntityID, Kind: r.kind, Names: []string{policy.AttrRisk}})
 		}
 		now, err := ms.LookupMany(ctx, ls) // one query for all
 		if err != nil {

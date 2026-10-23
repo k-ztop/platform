@@ -137,6 +137,7 @@ var (
 	reSource    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	reAttribute = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 	reSchemaRef = regexp.MustCompile(`^kr\.ztop\.attribute\.[a-z][a-z0-9_]*\.[0-9]+$`)
+	reMAC       = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 	reExtension = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z0-9_-]+)+$`)
 )
 
@@ -390,6 +391,17 @@ func checkValue(a Attribute, raw json.RawMessage, lo, hi float64) *Problem {
 			s, _ := c.(string)
 			if s != "compliant" && s != "noncompliant" && s != "not-compliant" && s != "unknown" {
 				return bad("compliance must be compliant, noncompliant or unknown")
+			}
+		}
+		if ma, ok := m["mac_addresses"]; ok { // D175: the managed device list RADIUS MACs are looked up in
+			l, isList := ma.([]any)
+			if !isList || len(l) > 32 {
+				return bad("mac_addresses is a list of at most 32 MAC addresses")
+			}
+			for _, x := range l {
+				if s, _ := x.(string); !reMAC.MatchString(s) {
+					return bad("mac_addresses are lower case with colons, e.g. aa:bb:cc:dd:ee:ff")
+				}
 			}
 		}
 		if mg, ok := m["managed"]; ok {

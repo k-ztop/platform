@@ -50,7 +50,11 @@ type DetailedSource interface {
 // EntityLookup is one entity of a ManySource lookup and the names asked for it.
 type EntityLookup struct {
 	Type, ID string
-	Names    []string
+	// Kind is the alias kind of ID when it is not the canonical id: "mac" for a device the PEP
+	// knows only by its MAC. The policy context query sends it as the entity authority,
+	// which the PCH resolves through its alias table; other sources do not resolve it.
+	Kind  string
+	Names []string
 	// MaxAge per name the policies declared (required_context max_age_seconds); the shorter of
 	// it and the client's own wins.
 	MaxAge map[string]int
