@@ -243,7 +243,7 @@ func run(args []string, stdout io.Writer) int {
 		if *tokenURL != "" {
 			cc := &oauth.ClientCredentials{TokenURL: *tokenURL, ClientID: *clientID, SecretFile: *clientSecret,
 				HTTP: &http.Client{Timeout: 10 * time.Second}}
-			f.Token = cc.Token
+			f.Token, f.Forget = cc.Token, cc.Forget
 		} else if *bundleToken != "" {
 			tf := *bundleToken
 			f.Token = func(context.Context) (string, error) {

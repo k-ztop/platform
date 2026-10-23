@@ -120,3 +120,24 @@ func TestSecretFile(t *testing.T) {
 		}
 	}
 }
+
+// C4-12: the management server's 401 or 403 drops the cached token (the next round asks again).
+func TestForgetOnRefusal(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+		forgot := 0
+		c := &Client{Base: srv.URL, HTTP: srv.Client(), Token: func(context.Context) (string, error) { return "t", nil },
+			Forget: func() { forgot++ }}
+		if _, err := c.List(context.Background(), "Source"); err == nil {
+			t.Errorf("%d: no error", code)
+		}
+		want := 0
+		if code != http.StatusInternalServerError {
+			want = 1
+		}
+		if forgot != want {
+			t.Errorf("%d: forgot %d, want %d", code, forgot, want)
+		}
+		srv.Close()
+	}
+}

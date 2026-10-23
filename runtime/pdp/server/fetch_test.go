@@ -141,3 +141,19 @@ func TestEmptyPepsFile(t *testing.T) {
 		t.Fatalf("empty peps file: %v", err)
 	}
 }
+
+// C4-12: a 401 or 403 drops the cached runtime token, so a token taken before the management
+// server registered the client is not kept until it expires.
+func TestBundleFetchForgetsRefusedToken(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+		var forgot atomic.Int64
+		f := &server.BundleFetcher{Base: ts.URL, PolicySet: fixtures.PolicySet, HTTP: http.DefaultClient, Log: slog.Default(),
+			Token:  func(context.Context) (string, error) { return "t", nil },
+			Forget: func() { forgot.Add(1) }}
+		if err := f.Once(context.Background(), server.New(server.Config{Tenant: "default"})); err == nil || forgot.Load() != 1 {
+			t.Errorf("%d: err %v, forgot %d (want 1)", code, err, forgot.Load())
+		}
+		ts.Close()
+	}
+}

@@ -46,6 +46,11 @@ func TestClientCredentials(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("%d token requests, want 1 (cached)", calls.Load())
 	}
+	// C4-12: after a 401/403 the caller forgets the token, the next Token asks again
+	cc.Forget()
+	if tok, err := cc.Token(context.Background()); err != nil || tok != "tok-1" || calls.Load() != 2 {
+		t.Fatalf("after Forget: %q %v, %d requests (want 2)", tok, err, calls.Load())
+	}
 	bad := &oauth.ClientCredentials{TokenURL: ts.URL, ClientID: "other", SecretFile: file, HTTP: ts.Client()}
 	if _, err := bad.Token(context.Background()); err == nil {
 		t.Fatal("refused client got a token")

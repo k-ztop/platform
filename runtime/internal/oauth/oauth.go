@@ -38,6 +38,15 @@ type ClientCredentials struct {
 	expiry time.Time
 }
 
+// Forget drops the cached token: the next Token asks the IdP again. For a 401 or 403 from
+// the server the token is for - on a first start a token taken before the management server
+// registered the client lacks its tenant and would be refused until it expired (C4-12).
+func (c *ClientCredentials) Forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token = ""
+}
+
 // Token returns a valid access token, refreshing 30 s before expiry.
 func (c *ClientCredentials) Token(ctx context.Context) (string, error) {
 	c.mu.Lock()

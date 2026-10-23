@@ -52,7 +52,8 @@ func (f *Flags) Client() *Client {
 	hc := &http.Client{Timeout: 20 * time.Second}
 	c := &Client{Base: *f.URL, HTTP: hc}
 	if *f.ClientID != "" {
-		c.Token = (&oauth.ClientCredentials{TokenURL: *f.TokenURL, ClientID: *f.ClientID, SecretFile: *f.SecretFile, HTTP: hc}).Token
+		cc := &oauth.ClientCredentials{TokenURL: *f.TokenURL, ClientID: *f.ClientID, SecretFile: *f.SecretFile, HTTP: hc}
+		c.Token, c.Forget = cc.Token, cc.Forget
 	}
 	return c
 }

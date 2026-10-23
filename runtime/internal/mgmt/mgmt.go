@@ -50,6 +50,8 @@ type Client struct {
 	Base  string // management server base URL (tenant admin host)
 	HTTP  *http.Client
 	Token func(ctx context.Context) (string, error) // runtime role token; nil = mTLS only
+	// Forget drops a cached token after a 401 or 403 (nil = none)
+	Forget func()
 }
 
 // Plural is the path name of a kind (kebab-case plural, SP-16).
@@ -125,6 +127,9 @@ func (c *Client) get(ctx context.Context, hc *http.Client, u string, out any) er
 		return err
 	}
 	defer res.Body.Close()
+	if (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) && c.Forget != nil {
+		c.Forget() // a fresh token on the next round
+	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("management server answered %d", res.StatusCode)
 	}

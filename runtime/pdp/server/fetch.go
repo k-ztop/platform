@@ -37,6 +37,7 @@ type BundleFetcher struct {
 	PolicySet string
 	HTTP      *http.Client
 	Token     func(ctx context.Context) (string, error) // runtime role token (Bundle:get); nil = mTLS only
+	Forget    func()                                    // drops a cached token after 401/403 (nil = none)
 	Trusted   map[string]*ecdsa.PublicKey               // kid -> bundle signing key
 	// AllowStub accepts the management server's test signature (stub-hs256) without checking.
 	// Development only, never with real policies.
@@ -129,6 +130,11 @@ func (f *BundleFetcher) Once(ctx context.Context, srv *Server) error {
 	case http.StatusNotModified:
 		return nil
 	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		if f.Forget != nil {
+			f.Forget() // a fresh token on the next round
+		}
+		return fmt.Errorf("bundle server answered %d", res.StatusCode)
 	default:
 		return fmt.Errorf("bundle server answered %d", res.StatusCode)
 	}
