@@ -10,6 +10,8 @@ package mtls
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -90,4 +92,74 @@ func TestForwarded(t *testing.T) {
 	if nilF.Cert(r) != direct {
 		t.Fatal("nil Forwarded must still return the direct certificate")
 	}
+}
+
+// Require with Forwarded: a PEP outside the server reaches F3 through the entry point (Traefik
+// passTLSClientCert) - the forwarded certificate counts only from a trusted direct peer, never
+// by X-Forwarded-For; the handler sees it through ClientCert.
+func TestRequireForwarded(t *testing.T) {
+	p, caFile := newPKI(t)
+	cf, _ := p.issue(t, "pep-out", "urn:ztop:pep:pep-out", false)
+	pemBytes, _ := os.ReadFile(cf) //nolint:gosec // test file
+	roots, err := Pool(caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen *x509.Certificate
+	h := Require(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen = ClientCert(r) }),
+		Policy{AllowPEP: true, Paths: []string{"/events/v1"}, Forwarded: &Forwarded{Trusted: []string{"127.0.0.1"}, Roots: roots}})
+	header := strings.NewReplacer("-----BEGIN CERTIFICATE-----", "", "-----END CERTIFICATE-----", "", "\n", "").Replace(string(pemBytes))
+	call := func(peer string, xff string) int {
+		seen = nil
+		r := httptest.NewRequest("POST", "/events/v1", nil) //nolint:noctx // test request
+		r.RemoteAddr = peer
+		r.Header.Set(ForwardedHeader, header)
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := call("127.0.0.1:41000", ""); code != 200 || seen == nil || seen.URIs[0].String() != "urn:ztop:pep:pep-out" {
+		t.Fatalf("through the proxy: %d %v", code, seen)
+	}
+	if code := call("10.0.0.9:41000", "127.0.0.1"); code != 401 || seen != nil {
+		t.Fatalf("forged header from another address (X-Forwarded-For 127.0.0.1): %d", code)
+	}
+	// without Forwarded the header counts for nothing
+	plain := Require(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), Policy{AllowPEP: true, Paths: []string{"/events/v1"}})
+	r := httptest.NewRequest("POST", "/events/v1", nil) //nolint:noctx // test request
+	r.RemoteAddr = "127.0.0.1:41000"
+	r.Header.Set(ForwardedHeader, header)
+	w := httptest.NewRecorder()
+	plain.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatalf("no Forwarded: %d", w.Code)
+	}
+	// a direct certificate wins over a header
+	dc, _ := p.issue(t, "ztop-pip", "", false)
+	db, _ := os.ReadFile(dc) //nolint:gosec // test file
+	direct := mustParse(t, db)
+	r = httptest.NewRequest("POST", "/events/v1", nil) //nolint:noctx // test request
+	r.RemoteAddr = "127.0.0.1:41000"
+	r.Header.Set(ForwardedHeader, header)
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{direct}, VerifiedChains: [][]*x509.Certificate{{direct}}}
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if seen == nil || seen.Subject.CommonName != "ztop-pip" {
+		t.Fatalf("direct certificate: %v", seen)
+	}
+}
+
+func mustParse(t *testing.T, pemBytes []byte) *x509.Certificate {
+	t.Helper()
+	b, _ := pem.Decode(pemBytes)
+	if b == nil {
+		t.Fatal("no PEM")
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

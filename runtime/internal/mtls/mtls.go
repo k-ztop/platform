@@ -47,6 +47,25 @@ type Policy struct {
 	AllowPEP bool     // PEP certificates (urn:ztop:pep:) too, e.g. F3 for PEP Agent events
 	Paths    []string // path prefixes that need a certificate; empty = every path but GET /healthz
 	Except   []string // path prefixes inside Paths that check their callers themselves (PIP feeds)
+	// Forwarded takes a client certificate a trusted TLS-terminating proxy forwarded (Traefik
+	// passTLSClientCert, IN-01) when the caller shows none of its own: trusted by the address of
+	// the direct peer only, never by X-Forwarded-For; nil = direct mTLS only.
+	Forwarded *Forwarded
+}
+
+type certKey struct{}
+
+// ClientCert is the request's client certificate as Require took it (the direct TLS peer
+// certificate or the one a trusted proxy forwarded), else the TLS peer certificate; nil when
+// there is none.
+func ClientCert(r *http.Request) *x509.Certificate {
+	if c, ok := r.Context().Value(certKey{}).(*x509.Certificate); ok {
+		return c
+	}
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 { // the TLS layer verified it (ServerTLS)
+		return r.TLS.PeerCertificates[0]
+	}
+	return nil
 }
 
 // Require answers 401 (RFC 9457) to a request without a verified client certificate and 403
@@ -57,15 +76,22 @@ func Require(next http.Handler, p Policy) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+		var c *x509.Certificate
+		switch {
+		case r.TLS != nil && len(r.TLS.VerifiedChains) > 0:
+			c = r.TLS.PeerCertificates[0]
+		case p.Forwarded != nil && (r.TLS == nil || len(r.TLS.PeerCertificates) == 0):
+			c = p.Forwarded.Cert(r) // nil for a header from an untrusted address or a certificate that does not verify
+		}
+		if c == nil {
 			problem.Write(w, r, http.StatusUnauthorized, "unauthenticated", "client certificate required")
 			return
 		}
-		if !p.AllowPEP && IsPEP(r.TLS.PeerCertificates[0]) {
+		if !p.AllowPEP && IsPEP(c) {
 			problem.Write(w, r, http.StatusForbidden, "forbidden", "PEP certificates may not call this service")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), certKey{}, c)))
 	})
 }
 
@@ -140,6 +166,9 @@ func DialVia(hc *http.Client, addr string) *http.Client {
 	c.Transport = tr
 	return &c
 }
+
+// Pool reads the PEM certificates of file into a pool (e.g. the roots of Forwarded).
+func Pool(file string) (*x509.CertPool, error) { return pool(file) }
 
 func pool(file string) (*x509.CertPool, error) {
 	b, err := os.ReadFile(file) //nolint:gosec // operator's configuration
