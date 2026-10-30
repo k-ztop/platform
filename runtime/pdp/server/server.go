@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -191,15 +192,16 @@ func (s *Server) authenticate(r *http.Request, claimed string) (caller, int, str
 			return caller{}, http.StatusForbidden, "context.pep_id does not match the client certificate"
 		}
 		// A PEP certificate (urn:ztop:pep:, enrolment or the tenant PEP CA) counts only for a PEP
-		// registered with the tenant whose enrollment is not revoked; component certificates
-		// (internal CA, no PEP URI) are the platform's own callers.
+		// enrolled with the tenant with this certificate pinned (the management server's rule
+		// for F5 calls); component certificates (internal CA, no PEP URI) are the platform's
+		// own callers.
+		sum := sha256.Sum256(cert.Raw)
 		if s.cfg.Peps != nil && mtls.IsPEP(cert) {
-			if ok, _ := s.cfg.Peps.Registered(r.Context(), id); !ok {
-				s.cfg.Log.Warn("PEP not registered", "pep_id", id)
-				return caller{}, http.StatusForbidden, "the PEP is not registered with the tenant (or its enrollment is revoked)"
+			if ok, _ := s.cfg.Peps.Registered(r.Context(), id, "sha256:"+hex.EncodeToString(sum[:])); !ok {
+				s.cfg.Log.Warn("PEP not enrolled with this certificate", "pep_id", id)
+				return caller{}, http.StatusForbidden, "the PEP is not enrolled with the tenant with this certificate (not registered, enrollment re-issued or revoked)"
 			}
 		}
-		sum := sha256.Sum256(cert.Raw)
 		return caller{pepID: id, x5t: base64.RawURLEncoding.EncodeToString(sum[:])}, 0, ""
 	}
 	if s.cfg.Insecure {

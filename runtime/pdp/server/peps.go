@@ -30,7 +30,7 @@ type PepRegistry struct {
 	mu        sync.RWMutex
 	contracts map[string][]string
 	caps      map[string][]string // Pep.spec.capabilities (obligation and command types from Hello)
-	known     map[string]bool     // registered PEPs whose enrollment is not revoked
+	known     map[string]pepState // registered PEPs (enrollment, pinned certificate)
 	loaded    bool                // a list was read (from the management API or a file)
 
 	// refresh reads the list again at once (PepFetcher.Run sets it), at most every
@@ -43,11 +43,19 @@ type PepRegistry struct {
 
 // NewPepRegistry returns an empty registry.
 func NewPepRegistry() *PepRegistry {
-	return &PepRegistry{contracts: map[string][]string{}, known: map[string]bool{}, refreshEvery: 5 * time.Second}
+	return &PepRegistry{contracts: map[string][]string{}, known: map[string]pepState{}, refreshEvery: 5 * time.Second}
 }
 
-// revokedEnrollment: Pep.spec.enrollment of a PEP whose enrollment was taken back.
-const revokedEnrollment = "revoked"
+// pepState: Pep.spec.enrollment and Pep.spec.cert_fingerprint of one PEP.
+type pepState struct{ enrollment, fingerprint string }
+
+// allows is the management server's rule for F5 calls: the PEP finished enrollment and the
+// certificate is the pinned one (none pinned: any certificate of the PEP). An enrollment
+// re-issued (issued, pin dropped), pending or revoked, or a deleted Pep, is refused. An entry
+// without an enrollment (a development -peps-file) is taken.
+func (p pepState) allows(fingerprint string) bool {
+	return (p.enrollment == "enrolled" || p.enrollment == "") && (p.fingerprint == "" || p.fingerprint == fingerprint)
+}
 
 // Set replaces the list: [{name, attribute_contract: [{name, source}]}].
 func (r *PepRegistry) Set(doc []byte) error {
@@ -58,17 +66,16 @@ func (r *PepRegistry) Set(doc []byte) error {
 		} `json:"attribute_contract"`
 		Capabilities *[]string `json:"capabilities"`
 		Enrollment   string    `json:"enrollment"`
+		Fingerprint  string    `json:"cert_fingerprint"`
 	}
 	if len(bytes.TrimSpace(doc)) > 0 {
 		if err := json.Unmarshal(doc, &peps); err != nil {
 			return err
 		}
 	}
-	m, caps, known := map[string][]string{}, map[string][]string{}, map[string]bool{}
+	m, caps, known := map[string][]string{}, map[string][]string{}, map[string]pepState{}
 	for _, p := range peps {
-		if p.Enrollment != revokedEnrollment {
-			known[p.Name] = true
-		}
+		known[p.Name] = pepState{p.Enrollment, p.Fingerprint}
 		for _, c := range p.Contract {
 			m[p.Name] = append(m[p.Name], c.Name)
 		}
@@ -80,20 +87,23 @@ func (r *PepRegistry) Set(doc []byte) error {
 	return nil
 }
 
-func (r *PepRegistry) replace(m, caps map[string][]string, known map[string]bool) {
+func (r *PepRegistry) replace(m, caps map[string][]string, known map[string]pepState) {
 	r.mu.Lock()
 	r.contracts, r.caps, r.known, r.loaded = m, caps, known, true
 	r.mu.Unlock()
 }
 
-// Registered reports whether a PEP may ask for decisions: registered with the tenant and its
-// enrollment not revoked. Until a first list is read every PEP is taken (the PDP keeps deciding
-// while the management server is not reachable yet, B8), and the second result is false then.
-// A PEP not in the list makes the registry read the list again at once (at most every
-// refreshEvery) before it is refused.
-func (r *PepRegistry) Registered(ctx context.Context, pep string) (ok, loaded bool) {
+// Registered reports whether a PEP may ask for decisions with the certificate of that
+// fingerprint (sha256:<hex of the DER>): enrolled with the tenant with this certificate pinned
+// (pepState.allows). Until a first list is read every PEP is taken (the PDP keeps deciding while
+// the management server is not reachable yet, B8), and the second result is false then. A PEP
+// that is not allowed makes the registry read the list again at once (at most every
+// refreshEvery) before it is refused, so an enrollment or a renewed certificate a moment ago
+// need not wait for the next interval.
+func (r *PepRegistry) Registered(ctx context.Context, pep, fingerprint string) (ok, loaded bool) {
 	r.mu.RLock()
-	ok, loaded, refresh := r.known[pep], r.loaded, r.refresh
+	st, found := r.known[pep]
+	ok, loaded, refresh := found && st.allows(fingerprint), r.loaded, r.refresh
 	r.mu.RUnlock()
 	if ok || !loaded || refresh == nil {
 		return ok || !loaded, loaded
@@ -108,7 +118,8 @@ func (r *PepRegistry) Registered(ctx context.Context, pep string) (ok, loaded bo
 	r.refreshMu.Unlock()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.known[pep], true
+	st, found = r.known[pep]
+	return found && st.allows(fingerprint), true
 }
 
 // Len returns the number of PEPs with a contract.
@@ -165,7 +176,7 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	m, caps, known := map[string][]string{}, map[string][]string{}, map[string]bool{}
+	m, caps, known := map[string][]string{}, map[string][]string{}, map[string]pepState{}
 	token := ""
 	for page := 0; page < 100; page++ {
 		u := strings.TrimRight(f.Base, "/") + "/mgmt/v1/peps?page_size=200"
@@ -203,6 +214,7 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 					} `json:"attribute_contract"`
 					Capabilities *[]string `json:"capabilities"`
 					Enrollment   string    `json:"enrollment"`
+					Fingerprint  string    `json:"cert_fingerprint"`
 				} `json:"spec"`
 			} `json:"items"`
 			Next string `json:"next_page_token"`
@@ -219,9 +231,7 @@ func (f *PepFetcher) Once(ctx context.Context, reg *PepRegistry) error {
 			return err
 		}
 		for _, p := range list.Items {
-			if p.Spec.Enrollment != revokedEnrollment {
-				known[p.Metadata.Name] = true
-			}
+			known[p.Metadata.Name] = pepState{p.Spec.Enrollment, p.Spec.Fingerprint}
 			m[p.Metadata.Name] = []string{}
 			for _, c := range p.Spec.Contract {
 				m[p.Metadata.Name] = append(m[p.Metadata.Name], c.Name)
