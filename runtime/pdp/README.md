@@ -32,6 +32,8 @@ make image C=runtime/pdp       # (보류) 컨테이너 이미지
 - 결정 토큰: 허용 + 클라이언트 인증서가 있을 때만, 의무는 종류(`obl`)와 params(`ztop_obl`)를 함께 담음, ES256 인스턴스 키(결정 전 임시), `cnf.x5t#S256` = PEP 인증서.
 - 토큰 폐기: PDP는 발급한 토큰(jti·sub·sid·만료)을 만료까지 기억하고, 폐기 요청에 맞는 미만료 토큰을 `token_revocations`에 기록(`-revocation-dsn-file`, 없으면 메모리). 새 폐기 세대(`rev_gen`)를 이후 토큰에 넣고 5초마다 표의 최신 세대(관리 서버가 쓴 것 포함)를 읽음. 토큰에 `auth_time`(F1 `subject.properties.auth_time`이 있을 때). 인스턴스가 여럿이면 기억은 인스턴스별이라 폐기 요청을 모든 인스턴스에 보내야 함(다음: 공유 표에서 jti 찾기).
 - F2: `-pip-url`(위험점수 `risk.score`, 인가 등급 `n2sf.clearance`), F3: `-events-url`로 `kr.ztop.decision.v1`(상관키 requestid·decisionid·policyrev·pepid).
+- 판단 이벤트 요약: `-decision-events`(`ZTOP_PDP_DECISION_EVENTS`) 기본 `aggregate`면 같은 주체·자원·동작·결과·정책 판·PEP·세션의 O 등급 단순 허용은 창(`-decision-window`, 기본 1분)마다 첫 판단만 전부 남기고 나머지는 세어, 창이 끝날 때 `aggregate {count, first_time, last_time, window_s}`를 단 이벤트 하나로 남김. 거부·step_up·조건부 허용·신뢰 예외·C·S 등급은 언제나 하나씩. `all`이면 모든 판단을 하나씩(판단 하나에 events 표 약 2KB). 설치 답변 `decisionEvents`로 정함.
+- 결정 토큰: 요청에 `subject.properties.issuer`가 없으면 허용에 결정 토큰을 붙이지 않음(정상 응답). PEP마다 처음 한 번만 정보 로그를 남김.
 - 설정: 플래그 또는 `ZTOP_PDP_<이름>` 환경 변수. `-listen`이 없으면 예전 껍데기처럼 포트 없이 대기(설치기 호환).
 - 시험: `server/conformance_test.go`가 testkit T-AZN·T-TOK·T-PERF를 mTLS로 돌림.
 - 번들 받기: `-bundle-url`·`-policy-set`이면 관리 서버 `GET /bundles/v1/{set}/latest`를 `If-None-Match`로 주기 조회(10초)하고, `X-Ztop-Bundle-Signatures`를 `-bundle-keys`(PEM 공개키) 키로 검증·본문 digest = ETag 확인 뒤 바꿔 끼움. 실패하면 이전 번들 유지. `stub-hs256`은 `-bundle-allow-stub`(개발용)에서만. 토큰은 `-bundle-token-file`(runtime 역할).

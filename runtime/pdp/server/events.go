@@ -8,16 +8,31 @@
 package server
 
 import (
+	"context"
+	"sync"
 	"time"
 
 	"github.com/k-ztop/platform/runtime/internal/cloudevents"
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
-// Publisher writes kr.ztop.decision.v1 events.
-type Publisher struct{ *cloudevents.Publisher }
+// Publisher writes kr.ztop.decision.v1 events. Aggregate > 0 sums repeated plain
+// permits per window (aggregate.go); 0 writes every decision.
+type Publisher struct {
+	*cloudevents.Publisher
+	Aggregate time.Duration
 
-// Decisions sampling is not implemented: every decision is recorded.
+	once sync.Once
+	agg  *aggregator
+}
+
+// Close writes the open windows, then flushes the queue.
+func (p *Publisher) Close(ctx context.Context) {
+	if p.agg != nil {
+		p.agg.close()
+	}
+	p.Publisher.Close(ctx)
+}
 
 type decisionMeta struct {
 	id, rev, pep, requestID, jti string
@@ -71,9 +86,18 @@ func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMe
 		}
 		data["stages"] = stages
 	}
-	p.Publish(p.Event("decision", data, map[string]string{
+	ext := map[string]string{
 		"subject": str(path(req, "resource", "id")), "requestid": m.requestID,
 		"sessionid": str(path(req, "context", "session_id")), "decisionid": m.id,
 		"policyrev": m.rev, "pepid": m.pep,
-	}))
+	}
+	if p.Aggregate > 0 && aggregable(data) {
+		p.once.Do(func() {
+			p.agg = newAggregator(p.Aggregate, func(d map[string]any, x map[string]string) { p.Publish(p.Event("decision", d, x)) })
+		})
+		if p.agg.add(data, ext) {
+			return
+		}
+	}
+	p.Publish(p.Event("decision", data, ext))
 }

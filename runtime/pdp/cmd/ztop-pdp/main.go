@@ -84,6 +84,9 @@ func run(args []string, stdout io.Writer) int {
 	unknownQuality := fs.String("pip-context-unknown-quality", env("PIP_CONTEXT_UNKNOWN_QUALITY", "missing"), "with -pip-context-api, a value without quality evidence (quality unknown: written by the older /pip/v1 paths, feeds, the response engine): missing = not used (QUALITY_INSUFFICIENT), use = used as F2 does")
 	staleMissing := fs.Bool("stale-as-missing", env("STALE_AS_MISSING", "true") != "false", "F2 values marked stale count as missing (STALE), not as current (D140)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
+	// EV-1: repeated plain permits summed per window; all = every decision one by one
+	decisionEvents := fs.String("decision-events", env("DECISION_EVENTS", "aggregate"), "decision events: aggregate (repeated plain permits per window) or all")
+	decisionWindow := fs.Duration("decision-window", envDur("DECISION_WINDOW", time.Minute), "decision events: aggregation window")
 	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
@@ -144,6 +147,18 @@ func run(args []string, stdout io.Writer) int {
 	if *eventsURL != "" {
 		evHTTP, _ := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 5*time.Second)
 		cfg.Events = &server.Publisher{Publisher: cloudevents.New(*eventsURL, *tenant, "pdp", *instance, evHTTP, log)}
+		switch *decisionEvents {
+		case "aggregate":
+			if *decisionWindow < time.Second || *decisionWindow > time.Hour {
+				log.Error("decision window from 1s to 1h", "window", *decisionWindow)
+				return 2
+			}
+			cfg.Events.Aggregate = *decisionWindow
+		case "all":
+		default:
+			log.Error("decision events: aggregate or all", "value", *decisionEvents)
+			return 2
+		}
 	}
 	if *pepsFile != "" {
 		if err := cfg.Peps.LoadFile(*pepsFile); err != nil {

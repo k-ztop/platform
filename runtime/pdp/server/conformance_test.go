@@ -177,6 +177,45 @@ func TestDecisionEvents(t *testing.T) {
 	}
 }
 
+// TestDecisionEventsAggregate: the window's event of repeated permits also meets the spec
+// (envelope rules: a decision event names a decision id; decision.v1 data).
+func TestDecisionEventsAggregate(t *testing.T) {
+	env, pub := startPDP(t)
+	pub.Aggregate = time.Minute
+	req, _ := json.Marshal(fixtures.Request("alice", "public", "read", true))
+	for range 3 {
+		hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/evaluation", strings.NewReader(string(req)))
+		res, err := env.HTTP.Do(hreq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pub.Close(ctx)
+	evs := pub.Captured()
+	if len(evs) != 2 {
+		t.Fatalf("%d events, want the first and the window's", len(evs))
+	}
+	sum := evs[1]
+	a, _ := sum["data"].(map[string]any)["aggregate"].(map[string]any)
+	if a["count"] != 2 || sum["decisionid"] != evs[0]["decisionid"] {
+		t.Fatalf("window event: %v", sum)
+	}
+	if env.Spec == nil {
+		t.Skip("no spec checkout")
+	}
+	doc, _ := json.Marshal(sum)
+	if err := env.Spec.Validate("events/rules.v1.schema.json", doc); err != nil {
+		t.Errorf("envelope: %v", err)
+	}
+	data, _ := json.Marshal(sum["data"])
+	if err := env.Spec.Validate("events/decision.v1.schema.json", data); err != nil {
+		t.Errorf("data: %v", err)
+	}
+}
+
 // TestPepIDMustMatchCertificate checks the mTLS identity rule (403).
 func TestPepIDMustMatchCertificate(t *testing.T) {
 	env, _ := startPDP(t)
