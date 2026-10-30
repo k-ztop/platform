@@ -17,7 +17,7 @@ Default policy models, allow policies and response rules
 | `response/response_rules.yaml` | 0.9 대응 규칙 RR-3·RR-4(가장 높은 등급·두 번째 등급)·RR-6a·RR-6b |
 | `response/playbooks.yaml` | 표준 플레이북 PB-1~PB-9(+ 세션 재평가). PB-6·PB-8·PB-9는 승인 실행·기본 꺼짐 |
 | `response/risk_rules.yaml` | 기본 위험 규칙: 로그인한 사용자·상태가 알려진 기기에 기준 점수 0(위험 점수 없음 = 거부를 막음), 기기 비준수 +60, 상태 모름 +20 |
-| `identity/loa_mapping.yaml` | 기본 인증 수준 대응 `builtin`(내장 IdP): hwk → loa3, pwd+otp·pwd+swk → loa2, pwd → loa1, SMS 안 씀, 단계 인증 5분 |
+| `identity/loa_mapping.yaml` | 기본 인증 수준 대응 `builtin`(내장 IdP): hwk → loa3, pwd+otp·pwd+swk·mfa(Casdoor) → loa2, pwd → loa1, SMS 안 씀, 단계 인증 5분 |
 | `catalog/attributes.yaml` | 기본 속성 카탈로그: 위험·기기 자세·인가 등급·인사 부서·로그인 주소·인증 수준·세션 수·대응 엔진 상태. 빈 카탈로그로 수집 값이 버려지는 설치를 막음. 테넌트가 더하거나 고칠 수 있음 |
 
 - 값은 모두 [선택] K-ZTOP 초기 설정값이고, 각 값의 근거 성격(required·recommended·choice)은 모델의 `mapping`(표준 대응표)에 있습니다.
