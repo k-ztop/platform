@@ -50,6 +50,7 @@ const (
 	TargetTool     = "tool"     // Go policy tool (validate, simulate, build; MS-6), run by a hook
 	TargetCrypto   = "crypto"   // ztop-crypto internal API
 	TargetLDAP     = "ldap"     // ztop-ldap, URL ldap:// or ldaps://
+	TargetTLS      = "tls"      // every configured HTTPS target (TLS key exchange), no URL of its own
 )
 
 // Case is one conformance test.
@@ -248,7 +249,7 @@ func runOne(env *Env, c *Case) Result {
 	case c.Target == TargetTool && env.Hooks.PolicyTool == nil:
 		t.status = Skip
 		t.msgs = []string{"SKIP: no policy tool (-policytool <binary> or the PolicyTool hook)"}
-	case c.Target != TargetSpec && c.Target != TargetPEPAgent && c.Target != TargetTool && env.URL(c.Target) == "":
+	case c.Target != TargetSpec && c.Target != TargetPEPAgent && c.Target != TargetTool && c.Target != TargetTLS && env.URL(c.Target) == "":
 		t.status = Skip
 		t.msgs = []string{"SKIP: target " + c.Target + " is not configured"}
 	default:

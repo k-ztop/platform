@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ type Resp struct {
 	Status int
 	Header http.Header
 	Body   []byte
+	TLS    *tls.ConnectionState // nil over plain HTTP
 }
 
 // JSON decodes the body into v and fails the case when it is not JSON.
@@ -123,7 +125,7 @@ func (t *T) DoURL(url, target string, r Req) *Resp {
 	if err != nil {
 		t.Fatalf("read response: %v", err)
 	}
-	out := &Resp{Status: res.StatusCode, Header: res.Header, Body: b}
+	out := &Resp{Status: res.StatusCode, Header: res.Header, Body: b, TLS: res.TLS}
 	if !r.Raw && (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed ||
 		res.StatusCode == http.StatusNotImplemented) {
 		t.NotImplf("%s %s: %d (endpoint not implemented)", method, r.Path, res.StatusCode)
