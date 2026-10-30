@@ -82,9 +82,16 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 		}
 		var err error
 		token, jti, err = s.cfg.Signer.Issue(s.issuer(), req, res, id, rev, c.x5t, res.Acr, gen)
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrNoIssuer):
+			// once per PEP: it does not send the issuer, so its permits carry no token (a warning on
+			// every permit buried the other warnings under load, PCH measurement 2026-10-30)
+			if _, seen := s.noIssuer.LoadOrStore(pep, true); !seen {
+				s.cfg.Log.Info("permits without a decision token: the PEP sends no subject.properties.issuer", "pep", pep)
+			}
+		case err != nil:
 			s.cfg.Log.Warn("decision token not issued", "err", err)
-		} else if s.rev != nil {
+		case s.rev != nil:
 			s.rev.issued(IssuedToken{JTI: jti, Subject: str(path(req, "subject", "id")),
 				Session: str(path(req, "context", "session_id")), Exp: time.Now().Add(time.Duration(res.TTL) * time.Second)})
 		}

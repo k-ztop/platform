@@ -51,12 +51,17 @@ func (t *TokenSigner) JWK() map[string]any {
 		"x": base64.RawURLEncoding.EncodeToString(b[1:33]), "y": base64.RawURLEncoding.EncodeToString(b[33:65])}
 }
 
+// ErrNoIssuer: the request names no IdP (subject.properties.issuer), so the permit gets no
+// decision token (ztop_idp is a required claim). A PEP that does not use decision tokens sends
+// such requests on every decision: a normal answer, not a failure.
+var ErrNoIssuer = errors.New("subject.properties.issuer missing: no ztop_idp for the token")
+
 // Issue signs the token of a permit. It returns the token and its jti.
 // revGen is the current revocation generation.
 func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, decisionID, rev, x5t, acr string, revGen int64) (string, string, error) {
 	idp := str(path(req, "subject", "properties", "issuer"))
 	if idp == "" {
-		return "", "", errors.New("subject.properties.issuer missing: no ztop_idp for the token")
+		return "", "", ErrNoIssuer
 	}
 	now := t.now().Unix()
 	amr := []string{}

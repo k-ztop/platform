@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -78,6 +79,8 @@ type Server struct {
 	rev    *revocations
 	mDec   *metrics.Counter
 	mLat   *metrics.Histogram
+	// noIssuer: PEPs already told about (their permits carry no decision token)
+	noIssuer sync.Map
 }
 
 // New builds the server. Load a bundle with SetBundle before serving decisions.
