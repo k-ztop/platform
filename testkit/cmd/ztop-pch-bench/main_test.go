@@ -88,6 +88,40 @@ func TestLoadOpenRate(t *testing.T) {
 	}
 }
 
+func TestDecideCountsOutcomes(t *testing.T) {
+	var mu sync.Mutex
+	sessions := map[string]bool{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		sid, _ := q["context"].(map[string]any)["session_id"].(string)
+		mu.Lock()
+		sessions[sid] = true
+		k := len(sessions)
+		mu.Unlock()
+		if r.URL.Path != "/access/v1/evaluation" || q["subject"].(map[string]any)["id"] != "u-1" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if k%2 == 0 {
+			_, _ = w.Write([]byte(`{"decision":false,"context":{"reason_codes":["DENY_DEVICE","X"]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"decision":true,"context":{"reason_codes":[],"context_snapshot_id":"s-1"}}`))
+	}))
+	defer ts.Close()
+	c := config{Mode: "decide", URL: ts.URL, Rate: 200, Duration: 500 * time.Millisecond, MaxInflight: 100,
+		Request: map[string]any{"subject": map[string]any{"type": "user", "id": "u-1"}, "context": map[string]any{"pep_id": "p"}}}
+	r := load(context.Background(), c, ts.Client().Do, request(c))
+	if r.OK != 100 || r.Outcomes["permit"] == 0 || r.Outcomes["deny:DENY_DEVICE"] == 0 || r.Outcomes["permit"]+r.Outcomes["deny:DENY_DEVICE"] != 100 ||
+		r.NoContext != r.Outcomes["deny:DENY_DEVICE"] {
+		t.Fatalf("result: %+v", r)
+	}
+	if len(sessions) != 50 {
+		t.Fatalf("sessions: %d", len(sessions))
+	}
+}
+
 func TestReportSaysMeasuredOnly(t *testing.T) {
 	var out bytes.Buffer
 	c := config{Mode: "query", Rate: 1000, Duration: time.Second, PerRequest: 10, Attributes: []string{"risk.score"}}

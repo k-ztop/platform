@@ -87,6 +87,16 @@ go build -o ztop-pch-bench ./cmd/ztop-pch-bench
 - 대상 이름은 `-entity-prefix`(기본 `u-bench-`)로 실제 사용자와 겹치지 않게 한다. 넣는 위험 점수는 0~29이고 5분 뒤 만료된다.
 - `-json`은 조건과 결과를 JSON으로 낸다. 결과 문서에는 "측정값(조건)"으로 적는다.
 
+PDP 판단(F1) 지연도 같은 열린 부하로 잰다. PDP가 F2를 읽든 PCH 조회를 하든 같은 요청으로 비교할 수 있다. 요청마다 `context.session_id`만 `bench-s-<i % 50>`로 바뀐다.
+
+```bash
+# 판단: PEP 인증서로 PDP에, request.json의 F1 요청을 초당 1,000건 30초
+./ztop-pch-bench decide -url https://127.0.0.1:8181 -cert pep.crt -key pep.key -ca ca.crt -request request.json -rate 1000 -duration 30s
+```
+
+- 결과의 "판단"은 permit 수와 거부 수(`deny:<첫 이유 코드>`)다. 부하가 판단을 바꾸지 않았는지(예: `POLICY_CONTEXT_INCOMPLETE`) 함께 본다.
+- 요청에 `subject.properties.issuer`가 없으면 permit마다 PDP가 "decision token not issued" 경고를 남긴다. 실제 PEP 요청에 가깝게 재려면 issuer를 넣는다.
+
 ## 구현 순서 (2026-10-18)
 
 뼈대 런타임(포트 없음)에 처음 돌린 결과: **PASS 3 · NOTIMPL 66 · SKIP 5**. 그 목록 순서(pdp → pip → events → tool → adapter → pepagent → mgmt)대로 구현했고, 지금은 각 구성요소 `go test`에서:

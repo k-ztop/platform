@@ -548,6 +548,16 @@ func TestSQLSnapshotOneTransaction(t *testing.T) {
 	if vals, rev, err := s.Values(ctx, "user", "u-2048", []string{"risk.score"}); err != nil || rev != 2 || !jsonHas(vals[0].Value, `"score":90`) {
 		t.Fatalf("after: %+v %d %v", vals, rev, err)
 	}
+	// an entity with no value: its revision, no values
+	if l, err := s.Snapshot(ctx, []EntityKey{{"user", "u-none"}, {"user", "u-2048"}}, nil); err != nil || len(l) != 2 || l[0].Revision != 0 || len(l[0].Values) != 0 || l[1].Revision != 2 {
+		t.Fatalf("no value: %+v %v", l, err)
+	}
+	// a caller already gone is not read for
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.Snapshot(gone, []EntityKey{{"user", "u-2048"}}, nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled: %v", err)
+	}
 }
 
 func TestSQLPropagation(t *testing.T) {

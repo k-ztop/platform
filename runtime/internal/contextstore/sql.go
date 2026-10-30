@@ -355,49 +355,58 @@ func (s *SQL) Values(ctx context.Context, typ, id string, names []string) ([]Val
 	return l[0].Values, l[0].Revision, nil
 }
 
-// Snapshot implements Store: one read-only repeatable read transaction, so every entity is read
-// from the same snapshot (a commit between two entities is either seen for both or for none).
+// snapshotQuery reads the revision and the values of names (empty: all) of every entity asked,
+// in one statement: PostgreSQL runs a statement on one snapshot, so a commit is either seen for
+// every entity or for none, without a transaction of its own. One row per value, or one row with
+// no value for an entity that has none; n is the entity's place in the request (1-based).
+const snapshotQuery = `SELECT k.n, coalesce(e.revision, 0), a.name, a.source, a.value, a.observed_at, coalesce(a.effective_expires_at, a.expires_at),
+	a.quality, a.provenance, coalesce(a.revision, 0)
+	FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS k(entity_type, entity_id, n)
+	LEFT JOIN context_entities e ON e.entity_type = k.entity_type AND e.entity_id = k.entity_id
+	LEFT JOIN pip_attributes a ON a.entity_type = k.entity_type AND a.entity_id = k.entity_id
+		AND (cardinality($3::text[]) = 0 OR a.name = ANY($3::text[]))
+	ORDER BY k.n, a.name, a.source`
+
+// Snapshot implements Store: one statement, so every entity is read from the same snapshot (a
+// commit between two entities is either seen for both or for none) in one round trip (D148: a
+// read transaction per query was most of the policy context query's cost).
 func (s *SQL) Snapshot(ctx context.Context, entities []EntityKey, names []string) ([]EntityValues, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}) // one snapshot
+	types, ids := make([]string, len(entities)), make([]string, len(entities))
+	for i, e := range entities {
+		types[i], ids[i] = e.Type, e.ID
+	}
+	if names == nil {
+		names = []string{} // all of them: a nil slice would be NULL, not empty
+	}
+	rows, err := s.DB.QueryContext(ctx, snapshotQuery, types, ids, names)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	defer tx.Rollback() //nolint:errcheck // read only
-	out := make([]EntityValues, 0, len(entities))
-	for _, e := range entities {
-		vals, rev, err := readValues(ctx, tx, e.Type, e.ID, names)
-		if err != nil {
+	defer rows.Close()
+	out := make([]EntityValues, len(entities))
+	last := int64(0)
+	for rows.Next() {
+		var n, rev int64
+		var name, source sql.NullString
+		v := Value{}
+		var observed, exp sql.NullTime
+		var value, quality, prov []byte
+		if err := rows.Scan(&n, &rev, &name, &source, &value, &observed, &exp, &quality, &prov, &v.Revision); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
-		out = append(out, EntityValues{Values: vals, Revision: rev})
-		if s.afterEntity != nil {
+		if n < 1 || n > int64(len(entities)) {
+			return nil, fmt.Errorf("%w: entity %d of %d", ErrUnavailable, n, len(entities))
+		}
+		if n != last && last != 0 && s.afterEntity != nil {
 			s.afterEntity()
 		}
-	}
-	return out, nil
-}
-
-// readValues reads one entity's revision and current values inside tx.
-func readValues(ctx context.Context, tx *sql.Tx, typ, id string, names []string) ([]Value, int64, error) {
-	var rev int64
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT revision FROM context_entities WHERE entity_type = $1 AND entity_id = $2), 0)`, typ, id).Scan(&rev); err != nil {
-		return nil, 0, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT name, source, value, observed_at, coalesce(effective_expires_at, expires_at), quality, provenance, coalesce(revision, 0)
-		FROM pip_attributes WHERE entity_type = $1 AND entity_id = $2 AND (cardinality($3::text[]) = 0 OR name = ANY($3::text[])) ORDER BY name, source`,
-		typ, id, textArray(names))
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var out []Value
-	for rows.Next() {
-		v := Value{EntityType: typ, EntityID: id}
-		var exp sql.NullTime
-		var quality, prov []byte
-		if err := rows.Scan(&v.Name, &v.Source, &v.Value, &v.ObservedAt, &exp, &quality, &prov, &v.Revision); err != nil {
-			return nil, 0, err
+		last = n
+		e := &out[n-1]
+		e.Revision = rev
+		if !name.Valid {
+			continue // the entity has no value
 		}
+		v.EntityType, v.EntityID, v.Name, v.Source, v.Value, v.ObservedAt = entities[n-1].Type, entities[n-1].ID, name.String, source.String, value, observed.Time
 		if exp.Valid {
 			v.EffectiveExpiresAt = exp.Time
 		}
@@ -411,9 +420,12 @@ func readValues(ctx context.Context, tx *sql.Tx, typ, id string, names []string)
 		}
 		_ = json.Unmarshal(prov, &p)
 		v.EvidenceRefs = p.EvidenceRefs
-		out = append(out, v)
+		e.Values = append(e.Values, v)
 	}
-	return out, rev, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return out, nil
 }
 
 // ChangeOverlap is how far before the cursor's time Changes reads again: a transaction that

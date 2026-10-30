@@ -3,7 +3,7 @@
 //
 // Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-21
-// Purpose: Baseline measurement of the PCH policy context API: ContextQuery and durable ingest latency at a fixed rate.
+// Purpose: Baseline measurement of the PCH policy context API: ContextQuery, durable ingest and PDP decision latency at a fixed rate.
 
 // Command ztop-pch-bench measures the PCH (ztop-pip /context/v1) at a fixed request rate, the
 // conditions of the PCH acceptance tests 5 (ContextQuery, single durable ingest):
@@ -13,6 +13,9 @@
 //	ingest  POST /context/v1/observations, one observation of about -size bytes per request, each
 //	        committed to the database before the answer (a sender certificate of -source)
 //	seed    one observation per entity, to warm the store before query
+//	decide  POST /access/v1/evaluation to the PDP with the F1 request of -request (a PEP
+//	        certificate): the decision latency with whatever attribute source the PDP reads
+//	        (F2 or the PCH policy context query), counted by outcome and first reason code
 //
 // The load is open: request i is due at start + i/rate whether or not earlier answers came back,
 // so a slow server shows as latency instead of a lower rate (no coordinated omission). Latency is
@@ -30,6 +33,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -40,8 +44,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || !slices.Contains([]string{"query", "ingest", "seed"}, os.Args[1]) {
-		fmt.Fprintln(os.Stderr, "usage: ztop-pch-bench query|ingest|seed [flags] (-h for flags)")
+	if len(os.Args) < 2 || !slices.Contains([]string{"query", "ingest", "seed", "decide"}, os.Args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: ztop-pch-bench query|ingest|seed|decide [flags] (-h for flags)")
 		os.Exit(2)
 	}
 	if err := run(context.Background(), os.Args[1], os.Args[2:], os.Stdout); err != nil {
@@ -72,11 +76,13 @@ type config struct {
 	Conns       int           `json:"connections"`
 	RunID       string        `json:"run_id"`
 	Epoch       int64         `json:"source_epoch,omitempty"`
+	// Request is the F1 request of decide; each one gets context.session_id bench-s-<i % 50>.
+	Request map[string]any `json:"request,omitempty"`
 }
 
 func run(ctx context.Context, mode string, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet(mode, flag.ContinueOnError)
-	url := fs.String("url", "https://127.0.0.1:8182", "PCH base URL (ztop-pip)")
+	url := fs.String("url", "https://127.0.0.1:8182", "PCH base URL (ztop-pip); decide: the PDP, e.g. https://127.0.0.1:8181")
 	tenant := fs.String("tenant", "default", "tenant id")
 	cert := fs.String("cert", "", "client certificate (PEM): a K-ZTOP component for query, a sender of -source for ingest and seed")
 	key := fs.String("key", "", "its key (PEM)")
@@ -94,6 +100,7 @@ func run(ctx context.Context, mode string, args []string, out io.Writer) error {
 	size := fs.Int("size", 1024, "ingest: observation size in bytes (padded with evidence references)")
 	inflight := fs.Int("max-inflight", 4096, "most requests waiting for an answer; due requests beyond it count as errors")
 	conns := fs.Int("connections", 64, "most connections to the PCH")
+	reqFile := fs.String("request", "", "decide: file holding the F1 request (JSON)")
 	jsonOut := fs.Bool("json", false, "print the result as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -126,6 +133,15 @@ func run(ctx context.Context, mode string, args []string, out io.Writer) error {
 		if mode == "seed" {
 			c.Rate, c.Warmup, c.Duration, c.Size = 50, 0, 0, 0
 		}
+	case "decide":
+		b, err := os.ReadFile(*reqFile) //nolint:gosec // operator's file
+		if err == nil {
+			err = json.Unmarshal(b, &c.Request)
+		}
+		if err != nil {
+			return fmt.Errorf("-request: %w", err)
+		}
+		c.EntityType, c.EntityIDs, c.Entities, c.Size, c.Source, c.Attribute = "", nil, 1, 0, "", ""
 	}
 	if c.Rate <= 0 || c.Entities <= 0 {
 		return errors.New("-rate and -entity-count must be positive")
@@ -182,6 +198,22 @@ func request(c config) func(i int, now time.Time) (*http.Request, error) {
 		return func(int, time.Time) (*http.Request, error) {
 			return newPost(c.URL+"/context/v1/query", body)
 		}
+	case "decide":
+		// the bodies differ only by the session id: built once
+		bodies := make([][]byte, 50)
+		for k := range bodies {
+			r := maps.Clone(c.Request)
+			cx := map[string]any{}
+			if old, ok := c.Request["context"].(map[string]any); ok {
+				cx = maps.Clone(old)
+			}
+			cx["session_id"] = fmt.Sprintf("bench-s-%d", k)
+			r["context"] = cx
+			bodies[k], _ = json.Marshal(r)
+		}
+		return func(i int, _ time.Time) (*http.Request, error) {
+			return newPost(c.URL+"/access/v1/evaluation", bodies[i%len(bodies)])
+		}
 	default:
 		return func(i int, now time.Time) (*http.Request, error) {
 			body := observation(c, i, now)
@@ -229,6 +261,8 @@ func observation(c config, i int, now time.Time) []byte {
 type result struct {
 	Sent      int            `json:"sent"`
 	States    map[string]int `json:"receipt_states,omitempty"`
+	Outcomes  map[string]int `json:"outcomes,omitempty"` // decide: permit, or deny:<first reason code>
+	NoContext int            `json:"no_context"`         // decide: answers without context_snapshot_id
 	OK        int            `json:"ok"`
 	Errors    map[string]int `json:"errors"`
 	FirstErr  string         `json:"first_error,omitempty"`
@@ -255,7 +289,8 @@ func load(ctx context.Context, c config, do func(*http.Request) (*http.Response,
 		status          int
 		err             string
 		bytes           int
-		state           string // receipt state (ingest)
+		state           string // receipt state (ingest), outcome (decide)
+		noContext       bool   // decide: no context_snapshot_id (F2, or the policy context query failed)
 	}
 	samples := make([]sample, total)
 	var inflight atomic.Int64
@@ -291,13 +326,22 @@ func load(ctx context.Context, c config, do func(*http.Request) (*http.Response,
 				res, err = do(req)
 				if err == nil {
 					var rc struct {
-						State string `json:"state"`
+						State    string `json:"state"`
+						Decision bool   `json:"decision"`
+						Context  struct {
+							ReasonCodes []string `json:"reason_codes"`
+							Snapshot    string   `json:"context_snapshot_id"`
+						} `json:"context"`
 					}
 					b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 					_ = res.Body.Close()
 					s.status = res.StatusCode
 					if c.Mode != "query" && json.Unmarshal(b, &rc) == nil {
 						s.state = rc.State
+						if c.Mode == "decide" {
+							s.state = outcome(rc.Decision, rc.Context.ReasonCodes)
+							s.noContext = rc.Context.Snapshot == ""
+						}
 					}
 				}
 			}
@@ -310,7 +354,7 @@ func load(ctx context.Context, c config, do func(*http.Request) (*http.Response,
 	}
 	wg.Wait()
 	want := http.StatusOK
-	if c.Mode != "query" {
+	if c.Mode == "ingest" {
 		want = http.StatusAccepted
 	}
 	r := result{Errors: map[string]int{}}
@@ -342,7 +386,16 @@ func load(ctx context.Context, c config, do func(*http.Request) (*http.Response,
 			continue
 		}
 		r.OK++
-		if s.state != "" {
+		switch {
+		case c.Mode == "decide":
+			if r.Outcomes == nil {
+				r.Outcomes = map[string]int{}
+			}
+			r.Outcomes[s.state]++
+			if s.noContext {
+				r.NoContext++
+			}
+		case s.state != "":
 			if r.States == nil {
 				r.States = map[string]int{}
 			}
@@ -359,6 +412,17 @@ func load(ctx context.Context, c config, do func(*http.Request) (*http.Response,
 	}
 	r.Latency, r.Service = quantilesOf(lat), quantilesOf(svc)
 	return r
+}
+
+// outcome names a decision: permit, or deny:<first reason code>.
+func outcome(allow bool, reasons []string) string {
+	switch {
+	case allow:
+		return "permit"
+	case len(reasons) > 0:
+		return "deny:" + reasons[0]
+	}
+	return "deny"
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
@@ -408,6 +472,8 @@ func report(out io.Writer, c config, r result, asJSON bool) error {
 	}
 	fmt.Fprintf(out, "측정값 (목표 판정 아님)\n")
 	switch c.Mode {
+	case "decide":
+		fmt.Fprintf(out, "  조건: F1 판단(PDP), 요청 %d바이트, 초당 %.0f건, 측정 %s(예열 %s), 연결 최대 %d\n", r.BodyBytes, c.Rate, c.Duration, c.Warmup, c.Conns)
 	case "query":
 		fmt.Fprintf(out, "  조건: ContextQuery, 요청마다 %d대상 x %d속성 %v, 초당 %.0f건, 측정 %s(예열 %s), 연결 최대 %d\n",
 			c.PerRequest, len(c.Attributes), c.Attributes, c.Rate, c.Duration, c.Warmup, c.Conns)
@@ -418,6 +484,9 @@ func report(out io.Writer, c config, r result, asJSON bool) error {
 	fmt.Fprintf(out, "  보냄 %d, 성공 %d, 실패 %v (첫 실패: %s), 달성 초당 %.0f건\n", r.Sent, r.OK, r.Errors, r.FirstErr, r.Achieved)
 	if len(r.States) > 0 {
 		fmt.Fprintf(out, "  receipt 상태: %v\n", r.States)
+	}
+	if len(r.Outcomes) > 0 {
+		fmt.Fprintf(out, "  판단: %v, 문맥 없이 판단(context_snapshot_id 없음: F2 모드이거나 PCH 조회 실패) %d\n", r.Outcomes, r.NoContext)
 	}
 	fmt.Fprintf(out, "  지연(예정 시각부터) ms: p50 %.2f, p95 %.2f, p99 %.2f, 최대 %.2f, 평균 %.2f\n", r.Latency.P50, r.Latency.P95, r.Latency.P99, r.Latency.Max, r.Latency.Mean)
 	fmt.Fprintf(out, "  응답 시간(보낸 때부터) ms: p50 %.2f, p95 %.2f, p99 %.2f, 최대 %.2f\n", r.Service.P50, r.Service.P95, r.Service.P99, r.Service.Max)
