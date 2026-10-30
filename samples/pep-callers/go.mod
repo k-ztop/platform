@@ -9,7 +9,7 @@ require (
 	github.com/k-ztop/platform/samples/fake-platform v0.0.0
 	github.com/k-ztop/spec/gen/go v0.0.0
 	github.com/open-policy-agent/opa v1.21.2
-	google.golang.org/grpc v1.84.0
+	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 )
 
