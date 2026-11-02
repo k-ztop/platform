@@ -94,6 +94,15 @@ PDP 판단(F1) 지연도 같은 열린 부하로 잰다. PDP가 F2를 읽든 PCH
 ./ztop-pch-bench decide -url https://127.0.0.1:8181 -cert pep.crt -key pep.key -ca ca.crt -request request.json -rate 1000 -duration 30s
 ```
 
+이벤트(F3) 접수량은 `events` 모드로 잰다. PEP Agent가 보내는 `kr.ztop.enforcement.v1`과 같은 모양을 요청 하나에 `-batch`개 묶어 보낸다(PEP 인증서, source `/ztop/<테넌트>/pep-agent/bench-<실행>`).
+
+```bash
+# 이벤트: 요청 초당 50건 x 묶음 200개 = 초당 이벤트 10,000건, 진입점 이름은 그대로 두고 연결만 대상 주소로
+./ztop-pch-bench events -url https://default.ztop.example -dial 192.0.2.10:443 -cert pep.crt -key pep.key -ca ca.crt -batch 200 -rate 50 -duration 30s
+```
+
+여러 단계·시나리오를 묶은 성능 벤치마크 스위트(성과지표 측정 절차)는 [bench/README.md](bench/README.md)에 있다.
+
 - 결과의 "판단"은 permit 수와 거부 수(`deny:<첫 이유 코드>`)다. 부하가 판단을 바꾸지 않았는지(예: `POLICY_CONTEXT_INCOMPLETE`) 함께 본다.
 - 요청에 `subject.properties.issuer`가 없으면 permit마다 PDP가 "decision token not issued" 경고를 남긴다. 실제 PEP 요청에 가깝게 재려면 issuer를 넣는다.
 

@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,7 +111,7 @@ func TestDecideCountsOutcomes(t *testing.T) {
 		_, _ = w.Write([]byte(`{"decision":true,"context":{"reason_codes":[],"context_snapshot_id":"s-1"}}`))
 	}))
 	defer ts.Close()
-	c := config{Mode: "decide", URL: ts.URL, Rate: 200, Duration: 500 * time.Millisecond, MaxInflight: 100,
+	c := config{Mode: "decide", URL: ts.URL, Rate: 200, Duration: 500 * time.Millisecond, MaxInflight: 100, Sessions: 50,
 		Request: map[string]any{"subject": map[string]any{"type": "user", "id": "u-1"}, "context": map[string]any{"pep_id": "p"}}}
 	r := load(context.Background(), c, ts.Client().Do, request(c))
 	if r.OK != 100 || r.Outcomes["permit"] == 0 || r.Outcomes["deny:DENY_DEVICE"] == 0 || r.Outcomes["permit"]+r.Outcomes["deny:DENY_DEVICE"] != 100 ||
@@ -119,6 +120,43 @@ func TestDecideCountsOutcomes(t *testing.T) {
 	}
 	if len(sessions) != 50 {
 		t.Fatalf("sessions: %d", len(sessions))
+	}
+}
+
+func TestEventsBatch(t *testing.T) {
+	c := config{Mode: "events", Tenant: "default", RunID: "r1", Batch: 3, PepID: "builtin-default", evSeq: &atomic.Int64{}, evBase: newUUID()[:24]}
+	var a, b []map[string]any
+	_ = json.Unmarshal(enforcementBatch(c, 0, time.Now()), &a)
+	_ = json.Unmarshal(enforcementBatch(c, 1, time.Now()), &b)
+	if len(a) != 3 || a[0]["id"] == a[1]["id"] || a[2]["sequence"].(string) >= b[0]["sequence"].(string) || a[0]["source"] != "/ztop/default/pep-agent/bench-r1" {
+		t.Fatalf("events: %v %v", a, b)
+	}
+	if spec := kit.FindSpec(""); spec != nil {
+		raw, _ := json.Marshal(a[0]["data"])
+		if err := spec.Validate("events/enforcement.v1.schema.json", raw); err != nil {
+			t.Fatalf("enforcement.v1: %v", err)
+		}
+		env, _ := json.Marshal(a[0])
+		if err := spec.Validate("events/envelope.v1.schema.json", env); err != nil {
+			t.Fatalf("envelope.v1: %v", err)
+		}
+	} else {
+		t.Log("no spec checkout: schema not checked")
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var evs []any
+		_ = json.NewDecoder(r.Body).Decode(&evs)
+		if r.URL.Path != "/events/v1" || r.Header.Get("Content-Type") != "application/cloudevents-batch+json" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"accepted":2,"rejected":[{"id":"x"}]}`))
+	}))
+	defer ts.Close()
+	c.URL, c.Rate, c.Duration, c.MaxInflight = ts.URL, 100, 500*time.Millisecond, 100
+	r := load(context.Background(), c, ts.Client().Do, request(c))
+	if r.OK != 50 || r.Events != 100 || r.EventsRefused != 50 || r.EventsPerSecond < 100 {
+		t.Fatalf("result: %+v", r)
 	}
 }
 
