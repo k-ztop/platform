@@ -10,6 +10,6 @@ name: ztop-toolchain
 title: 정책 검증·번들 도구 (M5 검증·M6 시뮬레이션 위임 대상, B2)
 title_en: Policy toolchain (validate, bundle)
 kind: go-library
-maturity: development  # development | alpha | beta | stable
+maturity: beta  # development | alpha | beta | stable
 wave: 1  # 차년도 (1 = 2026)
 owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게

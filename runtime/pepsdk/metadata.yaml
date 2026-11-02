@@ -10,6 +10,6 @@ name: ztop-pepsdk
 title: PEP SDK (Go·Java·TypeScript) - AuthZEN 클라이언트·결정 캐시·failsafe·결정 토큰 검증·의무
 title_en: PEP SDK for Go, Java and TypeScript
 kind: go-library
-maturity: development  # development | alpha | beta | stable
+maturity: alpha  # development | alpha | beta | stable
 wave: 1  # 차년도 (1 = 2026)
 owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게

@@ -10,6 +10,6 @@ name: ztop-providerkit
 title: Provider 프레임워크 (gRPC·mTLS, Describe·Configure·Health)
 title_en: Provider framework
 kind: go-library
-maturity: development  # development | alpha | beta | stable
+maturity: alpha  # development | alpha | beta | stable
 wave: 1  # 차년도 (1 = 2026)
 owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게

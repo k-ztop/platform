@@ -10,7 +10,7 @@ name: ztop-pdp
 title: 정책 결정 지점 (OPA 내장, F1 AuthZEN)
 title_en: Policy Decision Point
 kind: go-service
-maturity: development  # development | alpha | beta | stable
+maturity: beta  # development | alpha | beta | stable
 wave: 1  # 차년도 (1 = 2026)
 owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게
 image: ztop-pdp

@@ -10,6 +10,6 @@ name: ztop-runtime-internal
 title: 런타임 공통 라이브러리 (버전 정보·껍데기 실행·DB 연결 자리)
 title_en: Shared runtime library
 kind: go-library
-maturity: development  # development | alpha | beta | stable
+maturity: beta  # development | alpha | beta | stable
 wave: 1  # 차년도 (1 = 2026)
 owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게
