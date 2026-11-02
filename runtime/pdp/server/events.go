@@ -17,19 +17,19 @@ import (
 )
 
 // Publisher writes kr.ztop.decision.v1 events. Aggregate > 0 sums repeated plain
-// permits per window (aggregate.go); 0 writes every decision.
+// permits per window (aggregate.go, cloudevents.Aggregator); 0 writes every decision.
 type Publisher struct {
 	*cloudevents.Publisher
 	Aggregate time.Duration
 
 	once sync.Once
-	agg  *aggregator
+	agg  *cloudevents.Aggregator
 }
 
 // Close writes the open windows, then flushes the queue.
 func (p *Publisher) Close(ctx context.Context) {
 	if p.agg != nil {
-		p.agg.close()
+		p.agg.Close()
 	}
 	p.Publisher.Close(ctx)
 }
@@ -93,9 +93,15 @@ func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMe
 	}
 	if p.Aggregate > 0 && aggregable(data) {
 		p.once.Do(func() {
-			p.agg = newAggregator(p.Aggregate, func(d map[string]any, x map[string]string) { p.Publish(p.Event("decision", d, x)) })
+			p.agg = cloudevents.NewAggregator(p.Aggregate, func(d map[string]any, x map[string]string) {
+				// one decision's token and request are not the window's; decisionid (required on
+				// decision events, rules.v1) stays the first decision's, whose data this repeats
+				delete(d, "decision_token_jti")
+				delete(x, "requestid")
+				p.Publish(p.Event("decision", d, x))
+			})
 		})
-		if p.agg.add(data, ext) {
+		if p.agg.Add(aggKey(data, ext), data, ext) {
 			return
 		}
 	}

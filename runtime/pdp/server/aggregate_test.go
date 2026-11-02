@@ -9,7 +9,6 @@ package server
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -67,42 +66,5 @@ func TestDecisionAggregate(t *testing.T) {
 	}
 	if len(sums) != 1 || sums[0]["count"] != 4 || sums[0]["window_s"] != 60 {
 		t.Fatalf("sums: %v", sums)
-	}
-}
-
-// A window ends: its count is written, and the next decision opens a new window (also when the
-// tick has not come yet).
-func TestAggregatorWindows(t *testing.T) {
-	var mu sync.Mutex
-	var out []map[string]any
-	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-	a := &aggregator{window: time.Minute, open: map[string]*aggEntry{}, now: func() time.Time { return now },
-		emit: func(d map[string]any, _ map[string]string) { mu.Lock(); out = append(out, d); mu.Unlock() }}
-	data := map[string]any{"outcome": "allow", "result": "permit", "actor": map[string]any{"type": "user", "id": "u"}}
-	if a.add(data, nil) || !a.add(data, nil) || !a.add(data, nil) {
-		t.Fatal("first written, the next two counted")
-	}
-	now = now.Add(61 * time.Second)
-	if a.add(data, nil) {
-		t.Fatal("after the window: written again")
-	}
-	a.flush(false)
-	if len(out) != 1 || out[0]["aggregate"].(map[string]any)["count"] != 2 {
-		t.Fatalf("ended window: %v", out)
-	}
-	now = now.Add(61 * time.Second)
-	a.flush(false)
-	if len(out) != 1 {
-		t.Errorf("a window without repeats writes nothing more: %v", out)
-	}
-	old := maxOpenWindows
-	maxOpenWindows = 1
-	defer func() { maxOpenWindows = old }()
-	other := map[string]any{"outcome": "allow", "result": "permit", "actor": map[string]any{"type": "user", "id": "v"}}
-	a.add(data, nil)
-	for range 2 {
-		if a.add(other, nil) {
-			t.Error("beyond the open windows: written in full")
-		}
 	}
 }
