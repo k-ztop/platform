@@ -398,6 +398,10 @@ func TestResponseState(t *testing.T) {
 	if r.Outcome() != "pending" || r.Obligations[0]["params"].(map[string]any)["max_age"] != 10 {
 		t.Fatalf("PB-4: %s %v", r.Outcome(), r.Obligations)
 	}
+	a[AttrRespReauthAfter] = float64(now.Unix() - 60) // revoked in the second of the sign-in: sign in again
+	if r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a}); r.Outcome() != "pending" {
+		t.Fatalf("PB-4 in the sign-in's second: %s %v", r.Outcome(), r.ReasonCodes)
+	}
 	a[AttrRespReauthAfter] = float64(now.Unix() - 120) // signed in again after it
 	if r := decideIn(t, b, Input{Request: request("S", "read", "loa2"), Attributes: a}); !r.Allow {
 		t.Fatalf("PB-4 after a new sign-in: %v", r.ReasonCodes)

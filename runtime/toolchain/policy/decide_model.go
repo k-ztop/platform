@@ -250,7 +250,10 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		}
 	}
 	forceAge := false
-	if after, ok := num(in.Attributes[AttrRespReauthAfter]); ok && (!haveAuth || authTime < after) {
+	// Both are whole seconds: a sign-in in the second of the revocation cannot be told to be after
+	// it, so it signs in again too (final test 2026-11-02: PAM sign-in and PB-4 in one second kept
+	// the open session)
+	if after, ok := num(in.Attributes[AttrRespReauthAfter]); ok && (!haveAuth || authTime <= after) {
 		need, maxAge, forceAge = or(need, or(cell.MinLoa, or(acr, "loa1"))), max(int(now.Unix()-int64(after)), 0), true
 	}
 	if need != "" {
