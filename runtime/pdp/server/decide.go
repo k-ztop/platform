@@ -275,7 +275,8 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 		}
 	}
 	if err != nil {
-		s.cfg.Log.Warn("F2 attributes unavailable", "err", err)
+		s.pipWarn.note(s.cfg.Log, err)
+		s.mPIPErr.Inc()
 		vals = map[string]any{}
 	}
 	if vals == nil {

@@ -81,6 +81,35 @@ type Server struct {
 	mLat   *metrics.Histogram
 	// noIssuer: PEPs already told about (their permits carry no decision token)
 	noIssuer sync.Map
+	pipWarn  warnEvery
+	mPIPErr  *metrics.Counter
+}
+
+// ContextWarnEvery bounds the "F2 attributes unavailable" warnings (PF-3: under overload every
+// decision past the PIP time limit wrote one, hundreds a second, and the journal's rate limit
+// then dropped the other warnings with them).
+var ContextWarnEvery = time.Minute
+
+// warnEvery writes the first warning, then at most one per ContextWarnEvery with how many
+// happened since the last one and the latest error.
+type warnEvery struct {
+	mu   sync.Mutex
+	last time.Time
+	n    int
+}
+
+func (w *warnEvery) note(log *slog.Logger, err error) {
+	now := time.Now()
+	w.mu.Lock()
+	w.n++
+	if !w.last.IsZero() && now.Sub(w.last) < ContextWarnEvery {
+		w.mu.Unlock()
+		return
+	}
+	n := w.n
+	w.last, w.n = now, 0
+	w.mu.Unlock()
+	log.Warn("F2 attributes unavailable", "err", err, "unavailable_since_last_warning", n)
 }
 
 // New builds the server. Load a bundle with SetBundle before serving decisions.
@@ -104,6 +133,7 @@ func New(cfg Config) *Server {
 	if cfg.Metrics != nil {
 		s.mDec = cfg.Metrics.Counter("ztop_pdp_decisions_total", "PDP decisions by outcome and first reason code.")
 		s.mLat = cfg.Metrics.Histogram("ztop_pdp_decision_seconds", "Time to decide one request.", nil)
+		s.mPIPErr = cfg.Metrics.Counter("ztop_pdp_context_unavailable_total", "Decisions whose attributes could not be read (PIP or PCH error or time limit).")
 		s.mux.Handle("GET /metrics", cfg.Metrics.Handler())
 		if ev := cfg.Events; ev != nil && ev.Publisher != nil {
 			// decision events are access records: a loss must show
