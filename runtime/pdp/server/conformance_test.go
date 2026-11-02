@@ -413,7 +413,7 @@ func TestSubjectToken(t *testing.T) {
 // RT-28: with the metrics profile on, decisions are counted by outcome and reason.
 func TestMetrics(t *testing.T) {
 	srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true,
-		PIP: newSeedPIP(), Metrics: metrics.New()})
+		PIP: newSeedPIP(), Metrics: metrics.New(), Events: &server.Publisher{Publisher: cloudevents.New("", fixtures.Tenant, "pdp", "pdp-test", nil, nil)}})
 	content, _ := json.Marshal(fixtures.BundleContent())
 	b, _ := policy.Load(context.Background(), fixtures.Revision, content)
 	srv.SetBundle(b)
@@ -433,7 +433,11 @@ func TestMetrics(t *testing.T) {
 	var out strings.Builder
 	_, _ = io.Copy(&out, res.Body)
 	if !strings.Contains(out.String(), `ztop_pdp_decisions_total{outcome="allow",reason="ALLOW_POLICY"} 1`) ||
-		!strings.Contains(out.String(), "ztop_pdp_decision_seconds_count 1") {
+		!strings.Contains(out.String(), "ztop_pdp_decision_seconds_count 1") ||
+		// PF-3: decision events dropped, refused and waiting are seen
+		!strings.Contains(out.String(), "ztop_pdp_decision_events_dropped 0") ||
+		!strings.Contains(out.String(), "ztop_pdp_decision_events_refused 0") ||
+		!strings.Contains(out.String(), "ztop_pdp_decision_events_queued ") {
 		t.Errorf("metrics:\n%s", out.String())
 	}
 }

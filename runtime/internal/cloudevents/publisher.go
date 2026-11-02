@@ -55,6 +55,9 @@ type Publisher struct {
 	spool *spool // undelivered batches (EnableSpool), nil = drop after the retries
 
 	senders atomic.Int32 // batches sent at the same time (SetSenders); 0 or 1 = one after another
+
+	dropRep   time.Time // last look at dropped (reportDropped, loop only)
+	dropSince uint64    // dropped at that look
 }
 
 // SetSenders lets up to n batches be sent at the same time (PF-3: the PDP's decision events
@@ -107,6 +110,28 @@ func (p *Publisher) Publish(e map[string]any) {
 		}
 	}
 }
+
+// DroppedEvery is how often a publisher that dropped events says how many (PF-3: the warning at
+// the first drop of every thousand can be lost to the journal's rate limit under load).
+var DroppedEvery = time.Minute
+
+// reportDropped warns once per DroppedEvery with the events dropped since the last warning.
+func (p *Publisher) reportDropped(now time.Time) {
+	if p.dropRep.IsZero() {
+		p.dropRep = now
+	}
+	if now.Sub(p.dropRep) < DroppedEvery {
+		return
+	}
+	d := p.dropped.Load()
+	if n := d - p.dropSince; n > 0 {
+		p.Log.Warn("events dropped (queue full or F3 publish failed)", "dropped_since_last_warning", n, "dropped_total", d, "source", p.Source)
+	}
+	p.dropRep, p.dropSince = now, d
+}
+
+// Queued returns the number of events waiting to be sent.
+func (p *Publisher) Queued() int { return len(p.queue) }
 
 // Dropped returns the number of dropped events.
 func (p *Publisher) Dropped() uint64 { return p.dropped.Load() }
@@ -173,6 +198,7 @@ func (p *Publisher) loop() {
 			}
 		case <-tick.C:
 			flush()
+			p.reportDropped(time.Now())
 		}
 	}
 }

@@ -105,6 +105,12 @@ func New(cfg Config) *Server {
 		s.mDec = cfg.Metrics.Counter("ztop_pdp_decisions_total", "PDP decisions by outcome and first reason code.")
 		s.mLat = cfg.Metrics.Histogram("ztop_pdp_decision_seconds", "Time to decide one request.", nil)
 		s.mux.Handle("GET /metrics", cfg.Metrics.Handler())
+		if ev := cfg.Events; ev != nil && ev.Publisher != nil {
+			// decision events are access records: a loss must show
+			cfg.Metrics.Gauge("ztop_pdp_decision_events_dropped", "Decision events dropped since start (queue full, or ztop-events did not take the batch after the retries).", func() float64 { return float64(ev.Dropped()) })
+			cfg.Metrics.Gauge("ztop_pdp_decision_events_refused", "Decision events ztop-events refused since start (do not match the spec; not sent again).", func() float64 { return float64(ev.Refused()) })
+			cfg.Metrics.Gauge("ztop_pdp_decision_events_queued", "Decision events waiting to be sent to ztop-events.", func() float64 { return float64(ev.Queued()) })
+		}
 	}
 	s.mux.HandleFunc("POST /access/v1/evaluation", s.evaluation)
 	s.mux.HandleFunc("POST /access/v1/evaluations", s.evaluations)
