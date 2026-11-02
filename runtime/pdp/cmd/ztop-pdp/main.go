@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -87,6 +88,7 @@ func run(args []string, stdout io.Writer) int {
 	// EV-1: repeated plain permits summed per window; all = every decision one by one
 	decisionEvents := fs.String("decision-events", env("DECISION_EVENTS", "aggregate"), "decision events: aggregate (repeated plain permits per window) or all")
 	decisionWindow := fs.Duration("decision-window", envDur("DECISION_WINDOW", time.Minute), "decision events: aggregation window")
+	eventSenders := fs.Int("event-senders", envInt("EVENT_SENDERS", 4), "decision event batches sent to ztop-events at the same time")
 	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
@@ -147,6 +149,7 @@ func run(args []string, stdout io.Writer) int {
 	if *eventsURL != "" {
 		evHTTP, _ := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 5*time.Second)
 		cfg.Events = &server.Publisher{Publisher: cloudevents.New(*eventsURL, *tenant, "pdp", *instance, evHTTP, log)}
+		cfg.Events.SetSenders(*eventSenders)
 		switch *decisionEvents {
 		case "aggregate":
 			if *decisionWindow < time.Second || *decisionWindow > time.Hour {
@@ -402,6 +405,13 @@ func watchBundle(ctx context.Context, srv *server.Server, file string, log *slog
 func envDur(name string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(env(name, "")); err == nil {
 		return d
+	}
+	return def
+}
+
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(env(name, "")); err == nil {
+		return n
 	}
 	return def
 }

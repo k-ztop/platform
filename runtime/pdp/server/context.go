@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"slices"
@@ -40,6 +42,27 @@ type ContextClient struct {
 	noSelector atomic.Bool
 }
 
+// contextQuery is the body of POST /context/v1/query.
+type contextQuery struct {
+	SchemaVersion string           `json:"schema_version"`
+	TenantID      string           `json:"tenant_id"`
+	Consistency   string           `json:"consistency"`
+	Entities      []queryEntity    `json:"entities"`
+	Attributes    []queryAttribute `json:"attributes"`
+}
+
+type queryEntity struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Authority string `json:"authority,omitempty"`
+}
+
+type queryAttribute struct {
+	Name          string   `json:"name"`
+	MaxAgeSeconds int      `json:"max_age_seconds,omitempty"`
+	EntityTypes   []string `json:"entity_types,omitempty"`
+}
+
 // Attributes implements AttributeSource.
 func (c *ContextClient) Attributes(ctx context.Context, et, id string, names []string) (map[string]any, error) {
 	r, err := c.Lookup(ctx, et, id, names)
@@ -64,13 +87,9 @@ func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2
 	types := map[string][]string{} // entity types asking for a name
 	askers := map[string]int{}
 	maxAge := map[string]int{}
-	ents := make([]any, 0, len(ls))
+	ents := make([]queryEntity, 0, len(ls))
 	for _, l := range ls {
-		e := map[string]any{"type": l.Type, "id": l.ID}
-		if l.Kind != "" {
-			e["authority"] = l.Kind
-		}
-		ents = append(ents, e)
+		ents = append(ents, queryEntity{Type: l.Type, ID: l.ID, Authority: l.Kind})
 		for _, n := range l.Names {
 			if askers[n] == 0 {
 				names = append(names, n)
@@ -90,20 +109,16 @@ func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2
 	selected := !c.noSelector.Load()
 	query := func(selectors bool) (*http.Response, bool, error) {
 		used := false
-		attrs := make([]map[string]any, 0, len(names))
+		attrs := make([]queryAttribute, 0, len(names))
 		for _, n := range names {
-			a := map[string]any{"name": n}
-			if m := maxAge[n]; m > 0 {
-				a["max_age_seconds"] = m
-			}
+			a := queryAttribute{Name: n, MaxAgeSeconds: maxAge[n]}
 			if selectors && askers[n] < len(ls) {
-				a["entity_types"] = types[n]
+				a.EntityTypes = types[n]
 				used = true
 			}
 			attrs = append(attrs, a)
 		}
-		body, _ := json.Marshal(map[string]any{"schema_version": "1.0", "tenant_id": c.Tenant, "consistency": "snapshot",
-			"entities": ents, "attributes": attrs})
+		body, _ := json.Marshal(contextQuery{SchemaVersion: "1.0", TenantID: c.Tenant, Consistency: "snapshot", Entities: ents, Attributes: attrs})
 		//nolint:gosec // the PCH URL is the operator's configuration; the request only fills the JSON body
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/context/v1/query", bytes.NewReader(body))
 		if err != nil {
@@ -156,7 +171,9 @@ func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2
 			Reason    string `json:"reason"`
 		} `json:"missing"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&snap); err != nil {
+	// encoding/json/v2 without the v1 case-insensitive member matching (PF-3: reading the answer
+	// was 10% of the PDP's CPU); the PCH writes the member names exactly
+	if err := jsonv2.UnmarshalRead(res.Body, &snap, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)); err != nil {
 		return nil, err
 	}
 	out := make([]F2Result, len(ls))
@@ -171,11 +188,13 @@ func (c *ContextClient) LookupMany(ctx context.Context, ls []EntityLookup) ([]F2
 	}
 	// which request entities an answer item is about (a device subject asks for itself twice);
 	// a single-entity query, or an answer item without its entity, is about the first one
+	var atBuf [4]int
 	at := func(e entity) []int {
 		if len(ls) == 1 || e.Type == "" {
-			return []int{0}
+			atBuf[0] = 0
+			return atBuf[:1]
 		}
-		var is []int
+		is := atBuf[:0]
 		for i, l := range ls {
 			if l.Type == e.Type && l.ID == e.ID {
 				is = append(is, i)

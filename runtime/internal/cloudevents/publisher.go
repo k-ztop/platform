@@ -53,6 +53,16 @@ type Publisher struct {
 	captured []map[string]any // when URL == ""
 
 	spool *spool // undelivered batches (EnableSpool), nil = drop after the retries
+
+	senders atomic.Int32 // batches sent at the same time (SetSenders); 0 or 1 = one after another
+}
+
+// SetSenders lets up to n batches be sent at the same time (PF-3: the PDP's decision events
+// waited for one F3 round trip after another and were dropped under load before the decisions
+// were). Batches may then be stored out of order; each event keeps its sequence. Call it before
+// the first Publish.
+func (p *Publisher) SetSenders(n int) {
+	p.senders.Store(int32(min(max(n, 1), 64))) //nolint:gosec // G115: bounded to 1..64
 }
 
 // New starts a publisher for one component instance.
@@ -127,18 +137,34 @@ func (p *Publisher) loop() {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	var batch []map[string]any
+	var inflight sync.WaitGroup
+	var slots chan struct{}
 	flush := func() {
 		if len(batch) == 0 {
 			return
 		}
-		p.send(batch)
+		b := batch
 		batch = nil
+		n := int(p.senders.Load())
+		if n <= 1 {
+			p.send(b)
+			return
+		}
+		if slots == nil {
+			slots = make(chan struct{}, n)
+		}
+		slots <- struct{}{} // all busy: wait here, the queue takes the rest (and drops when full)
+		inflight.Go(func() {
+			defer func() { <-slots }()
+			p.send(b)
+		})
 	}
 	for {
 		select {
 		case e, ok := <-p.queue:
 			if !ok {
 				flush()
+				inflight.Wait()
 				return
 			}
 			batch = append(batch, e)
