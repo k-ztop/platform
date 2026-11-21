@@ -2,7 +2,7 @@ module github.com/k-ztop/platform/samples/pep-callers
 
 go 1.27
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/k-ztop/platform/runtime/pepsdk v0.0.0

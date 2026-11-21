@@ -26,6 +26,8 @@ cat > "$out/go.mod" <<MOD
 module github.com/k-ztop/spec/gen/go
 
 go 1.27
+
+toolchain go1.27.4
 MOD
 # Lowest versions of indirect modules that govulncheck accepts (2026-10-22:
 # x/net GO-2026-6617·6612·6611·6610·6603 fixed in v0.60.0). tidy alone would
