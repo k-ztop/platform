@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-18
 # Purpose: Default K-ZTA type policy model.
 
-# K-ZTA형 기본 정책 모델 (D129, 정책모델 v0.2 5절). 플랫폼 기본·읽기 전용.
+# K-ZTA형 기본 정책 모델 (절). 플랫폼 기본·읽기 전용.
 # 등급 축은 K-ZTOP이 둔 민감도 3단계이고, 값은 KISA 제로트러스트 가이드라인 2.0 성숙도의 "향상"
 # 단계를 목표로 K-ZTOP이 해석한 것이다(모두 [선택]). 미등록 기기는 낮은 단계부터 제한한다.
 apiVersion: kr.ztop/v1

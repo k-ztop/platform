@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-19
 # Purpose: Default LoaMapping rules that derive the authentication level from IdP amr values.
 
-# 기본 인증 수준 대응 (KR-15, C 허용 경로): 내장 IdP(Keycloak)의 amr로 loa를 정한다. idp를 비워 내장 IdP에 쓴다.
+# 기본 인증 수준 대응 (C 허용 경로): 내장 IdP(Keycloak)의 amr로 loa를 정한다. idp를 비워 내장 IdP에 쓴다.
 # Keycloak의 acr("1"·"2")만으로는 loa가 정해지지 않아, 이 규칙이 없으면 PDP가 C·S 최소 인증 수준을 채울 수 없다.
 # 하드웨어 키(hwk, KC-03 국내 인증 보안 토큰·보안 키)만 loa3, 소프트웨어 키 인증서(swk)는 loa2. 위에서부터 처음 맞는 규칙.
 # mfa(RFC 8176, 여러 요소)는 loa2: Casdoor를 IdP로 쓰면 모든 로그인에 비밀번호와 인증 앱을 받고 amr을 mfa 하나로 준다

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-30
 // Purpose: Which decision events are summed per window and their key (cloudevents.Aggregator).
 
@@ -19,7 +19,7 @@ import "strings"
 // the window's event carries the first decision's id (its data is that decision's, with the count),
 // so the evidence lookup by decision id finds the first one.
 // Measured 2 KB per decision in the events table (dev04 2026-10-30): at 1,000 decisions a second
-// that is 180 GB a day, for the one-year floor of access records (D125).
+// that is 180 GB a day, for the one-year floor of access records.
 
 // aggregable: a plain permit of grade O.
 func aggregable(data map[string]any) bool {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Go PEP SDK client with PDP calls, decision cache and failsafe handling.
 
@@ -14,7 +14,7 @@
 //   - When the PDP cannot answer, the PEP's failsafe applies (Pep.spec.failsafe, basic design
 //     4.7) exactly as in the PEP Agent: deny, allow (never for C and S resources) or cache.
 //   - Enforcer carries out obligations and refuses a permit with an obligation it cannot carry
-//     out; package dtoken verifies decision tokens (D21).
+//     out; package dtoken verifies decision tokens.
 //
 // The SDK depends on the standard library only; Java and TypeScript SDKs follow the same
 // contract. It moves to k-ztop/sdk when that repository opens.
@@ -87,7 +87,7 @@ type DecisionContext struct {
 	PolicyRevision string       `json:"policy_revision,omitempty"`
 	TTL            int          `json:"ttl"`
 	DecisionToken  string       `json:"decision_token,omitempty"`
-	// Result is the four-state outcome (D127): permit, permit_conditional, pending, deny, error.
+	// Result is the four-state outcome: permit, permit_conditional, pending, deny, error.
 	Result string `json:"result,omitempty"`
 	// ContextSnapshotID and ContextRevisions: the PCH(PIP) snapshot the decision read and the
 	// context revision of each entity (RFC 0001 3.14; only when the PDP reads the policy context).
@@ -142,7 +142,7 @@ type Config struct {
 	NoCache bool
 	// MaxEntries bounds the cache (default 10000).
 	MaxEntries int
-	// Events, when set, sends an enforcement event (F3) for every decision returned (안).
+	// Events, when set, sends an enforcement event (F3) for every decision returned.
 	Events *Events
 }
 
@@ -157,7 +157,7 @@ type Client struct {
 	gen   map[string]uint64
 	epoch uint64
 	// newest context revision per entity given to NoteContextRevision: a decision that read an
-	// older one is not cached and a permit is asked again (PCH-T22)
+	// older one is not cached and a permit is asked again
 	minRev map[string]int64
 }
 
@@ -232,7 +232,7 @@ func (c *Client) evaluate(ctx context.Context, req Request) (Decision, error) {
 				if c.snapshot(keys) != snap || c.oldContext(d) {
 					// an Invalidate came while the PDP was deciding, or the PDP read a context
 					// older than a revision given to NoteContextRevision: do not cache, and ask a
-					// permit once more - it may rest on the old context (PCH-T22)
+					// permit once more - it may rest on the old context
 					if d.Decision && try == 0 {
 						continue
 					}
@@ -315,7 +315,7 @@ func (c *Client) evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 		if ce.Status != http.StatusNotFound && ce.Status != http.StatusMethodNotAllowed {
 			return nil, err
 		}
-		// A PEP Agent has no batch endpoint (KR-6): ask one by one.
+		// A PEP Agent has no batch endpoint: ask one by one.
 		for _, i := range ask {
 			d, err := c.evaluate(ctx, reqs[i])
 			if err != nil {
@@ -334,7 +334,7 @@ func (c *Client) evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 			if d, perr := parseDecision(res.Evaluations[j]); perr == nil {
 				d.Source = "online"
 				if c.snapshot(entityKeys(reqs[i])) != snaps[j] || c.oldContext(d) {
-					// late (PCH-T22): a permit is asked again on its own, nothing is cached
+					// late: a permit is asked again on its own, nothing is cached
 					if d.Decision {
 						if d2, err := c.evaluate(ctx, reqs[i]); err == nil {
 							d = d2
@@ -461,7 +461,7 @@ func (c *Client) lateDeny(d Decision) Decision {
 // NoteContextRevision records the newest context revision of an entity, as an F5 reevaluate
 // command names it (params.context_revision, RFC 0001 3.12). Call it before Invalidate: a
 // decision whose ContextRevisions show an older revision of the entity is then not cached, and
-// such a permit is asked once more (PCH-T22). An older revision never lowers a newer one.
+// such a permit is asked once more. An older revision never lowers a newer one.
 func (c *Client) NoteContextRevision(entityType, id string, rev int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -532,7 +532,7 @@ func (c *Client) SetFailsafe(mode string) error {
 
 // failsafe builds the SDK's own decision while the PDP is unavailable. In cache mode the cache
 // was already consulted, so reaching here means no valid entry.
-// DenyContextChanged: the PDP permitted twice on a context that changed while it decided (PCH-T22).
+// DenyContextChanged: the PDP permitted twice on a context that changed while it decided.
 const DenyContextChanged = "POLICY_CONTEXT_INCOMPLETE"
 
 func (c *Client) failsafe(req Request) Decision {

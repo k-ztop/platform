@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Entry point of the policy tool command run by the management server, JSON on stdin and stdout.
 
-// Command ztop-policytool is the Go policy tool run by the management server (MS-6): one
+// Command ztop-policytool is the Go policy tool run by the management server: one
 // JSON document on stdin, one on stdout (package policytool). The bundle signing key is the
 // PEM file named by ZTOP_BUNDLE_SIGNING_KEY until ztop-crypto signs (B6).
 package main

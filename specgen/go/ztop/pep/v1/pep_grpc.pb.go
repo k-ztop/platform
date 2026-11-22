@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-17
 // Purpose: Protobuf and gRPC definition of the streaming connection between a PEP and its provider.
 
-// K-ZTOP F5 Connect — PEP (Agent or device) <-> F5 provider, gRPC binding (D67). [draft]
+// K-ZTOP F5 Connect — PEP (Agent or device) <-> F5 provider, gRPC binding. [draft]
 //
 // One bidirectional stream per PEP and tenant. The REST binding (api/runtime/pep.openapi.yaml)
 // carries the same messages; its JSON schemas live in api/runtime/schemas/pep_*.v1.schema.json and

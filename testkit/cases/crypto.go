@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance cases for the ztop-crypto internal API: profile, keys, JWKS, signing and certificates.
 
@@ -30,9 +30,9 @@ import (
 //	POST /crypto/v1/keys                    {purpose, algorithm} -> key
 //	GET  /crypto/v1/jwks?purpose=…          JWK Set
 //	POST /crypto/v1/keys/{kid}:sign|verify|wrap|unwrap|derive
-//	POST /crypto/v1/certificates            {csr, pep_id} -> {certificate_chain} (MS-27)
+//	POST /crypto/v1/certificates            {csr, pep_id} -> {certificate_chain}
 //
-// Algorithms outside the profile's allow list are refused (M-CRY-01, D92).
+// Algorithms outside the profile's allow list are refused.
 
 type cryptoProfile struct {
 	Profile    string `json:"profile"`

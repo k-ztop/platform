@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Event and SIEM record types and intake logic of the fake platform.
 
@@ -134,7 +134,7 @@ func (p *Platform) Accept(e Event) error {
 	default:
 		return &ErrDropped{"unknown_incident"}
 	}
-	// like the response engine after a signal: the PEPs drop the user's cached decisions (KF-PIP-13)
+	// like the response engine after a signal: the PEPs drop the user's cached decisions
 	p.F5.Send("reevaluate", Target{Type: "user", ID: id}, nil, "siem: "+inc)
 	return nil
 }

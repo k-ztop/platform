@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-20
-// Purpose: The one observation validator used by the PCH path and the PDP direct path (RFC 0001 3.4, D140, D145).
+// Purpose: The one observation validator used by the PCH path and the PDP direct path.
 
 package contextcontract
 
@@ -330,7 +330,7 @@ func LegacyCompliance(raw json.RawMessage) json.RawMessage {
 
 // checkValue applies the catalog value type and the built-in value schemas. Strings are never
 // turned into numbers. A risk.v1 score must be in [lo, hi]: the common scale 0 to 100, or the
-// range of the Source's registered model (PCH-T18).
+// range of the Source's registered model.
 func checkValue(a Attribute, raw json.RawMessage, lo, hi float64) *Problem {
 	t := bytes.TrimSpace(raw)
 	bad := func(msg string) *Problem { return semantic("/value", "value_schema_invalid", msg) }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Client that reads and watches tenant resources from the management API for runtime components.
 
@@ -219,7 +219,7 @@ func Specs[T any](rs []Resource, name func(*T, string)) ([]T, []error) {
 
 var refName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`)
 
-// SecretFile finds the local file of a Secret reference (KR-33 (안)): Secret values are
+// SecretFile finds the local file of a Secret reference: Secret values are
 // write-only in the management API, so a component reads <dir>/<ref>, placed by the operator
 // (ztopctl) or the installer. It fails when the name is not a plain file name or the file is
 // missing.

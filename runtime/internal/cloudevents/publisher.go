@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Builds CloudEvents and publishes them in batches to ztop-events.
 
-// Package cloudevents builds K-ZTOP CloudEvents (basic design 5.1) and publishes them to
+// Package cloudevents builds K-ZTOP CloudEvents and publishes them to
 // ztop-events over F3 (POST /events/v1, application/cloudevents-batch+json) in batches.
 //
 // Every publisher has its own source /ztop/<tenant>/<component>/<instance> and a sequence
@@ -31,7 +31,7 @@ import (
 	"time"
 )
 
-// IDBase is the prefix of dataschema URLs (D113).
+// IDBase is the prefix of dataschema URLs.
 const IDBase = "https://github.com/k-ztop/spec/blob/main/events/"
 
 // Publisher sends events in the background.
@@ -292,7 +292,7 @@ func (p *Publisher) noteRefused(body []byte, n uint64, id string, status int, de
 	p.Log.Warn("F3 events refused by ztop-events (not sent again)", "refused_since_last_warning", since, "first_id", id, "first_type", typ, "status", status, "detail", detail)
 }
 
-// NewUUIDv7 returns a new UUIDv7 (D35).
+// NewUUIDv7 returns a new UUIDv7.
 func NewUUIDv7() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

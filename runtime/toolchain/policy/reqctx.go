@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-21
 // Purpose: required_context of a policy from its Rego AST and metadata, checked against the attribute catalog.
 
@@ -453,7 +453,7 @@ type CatalogEntry struct {
 }
 
 // standardCatalog are the attributes of the spec catalog (data-model/catalog/attributes.yaml)
-// and the PDP state names (KR-28, KR-29): a tenant catalog that does not name them still
+// and the PDP state names: a tenant catalog that does not name them still
 // builds policies that read them (DV-RC4). The tenant's own entry wins.
 var standardCatalog = map[string]CatalogEntry{
 	AttrRisk:              {Name: AttrRisk, EntityType: "user", AllowedEntityTypes: []string{"user", "service", "workload", "device"}, ValueType: "object"},
@@ -473,7 +473,7 @@ var personTypes = []string{"user", "service", "workload"}
 
 // DeviceCombined reports whether the device's value of name also goes into input.attributes
 // (combined with the subject's): posture, risk and the response state. Every other name of the
-// device is read from input.entity_attributes.device only (PCH-T21).
+// device is read from input.entity_attributes.device only.
 func DeviceCombined(name string) bool {
 	return name == AttrPosture || name == AttrRisk || slices.Contains(ResponseAttributes, name)
 }

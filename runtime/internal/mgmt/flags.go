@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Common command-line flags for components that read management resources.
 
@@ -39,7 +39,7 @@ func AddFlags(fs *flag.FlagSet, env func(name, def string) string, kinds string)
 		ClientID:   fs.String("mgmt-client-id", env("MGMT_CLIENT_ID", ""), "runtime ApiClient for -mgmt-url"),
 		SecretFile: fs.String("mgmt-client-secret-file", env("MGMT_CLIENT_SECRET_FILE", ""), "file holding its secret"),
 		Interval:   fs.Duration("mgmt-interval", every, "how often the management resources are read again"),
-		SecretsDir: fs.String("secrets-dir", env("SECRETS_DIR", ""), "directory of Secret files named by secret_ref (KR-33 (안)); default /etc/k-ztop/secrets/<tenant>/refs"),
+		SecretsDir: fs.String("secrets-dir", env("SECRETS_DIR", ""), "directory of Secret files named by secret_ref; default /etc/k-ztop/secrets/<tenant>/refs"),
 	}
 }
 

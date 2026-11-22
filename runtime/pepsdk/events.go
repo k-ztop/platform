@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-22
 // Purpose: Sends enforcement events (F3) for the decisions an application PEP used, in the background.
 
@@ -26,7 +26,7 @@ import (
 // on: mode online (the PDP answered), cache (the SDK cache) or offline (failsafe). Batches go
 // to ztop-events (POST <URL>/events/v1, application/cloudevents-batch+json) with the PEP
 // certificate in the background; a full queue or three failed tries drop events (counted in
-// Dropped), the application is never slowed down. (안)
+// Dropped), the application is never slowed down.
 type Events struct {
 	URL     string       // the tenant's ztop-events base URL, e.g. https://127.0.0.1:8183
 	Tenant  string       // tenant id (tenantid, data.tenant_id)
@@ -192,7 +192,7 @@ func (e *Events) post(body []byte) bool {
 	return res.StatusCode == http.StatusOK
 }
 
-// uuid7 is a UUIDv7 (D35): 48-bit milliseconds, version and variant, random rest.
+// uuid7 is a UUIDv7: 48-bit milliseconds, version and variant, random rest.
 func uuid7() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

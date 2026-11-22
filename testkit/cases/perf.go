@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Basic performance conformance cases that measure round-trip latency and throughput.
 
@@ -19,7 +19,7 @@ import (
 	"github.com/k-ztop/platform/testkit/kit"
 )
 
-// Basic performance suite (RT-30, D40, EX-02): reference values measured on the client side
+// Basic performance suite: reference values measured on the client side
 // (network included) of a running target. The limits are generous ceilings that catch a broken
 // or badly misconfigured installation, not the product targets; the measured values are logged
 // for the report.

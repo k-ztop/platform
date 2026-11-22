@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Registry of PEP attribute contracts and capabilities fed from the management API or a file.
 
@@ -266,7 +266,7 @@ func (r *PepRegistry) Contract(pep string) []string {
 }
 
 // Capabilities returns what a PEP reported it can carry out; nil when unknown (not checked).
-// With a policy model a permit whose obligation the PEP cannot carry out is a deny (D127).
+// With a policy model a permit whose obligation the PEP cannot carry out is a deny.
 func (r *PepRegistry) Capabilities(pep string) []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

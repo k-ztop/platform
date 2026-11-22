@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: PDP HTTP server exposing AuthZEN endpoints, decision tokens and decision events.
 
 // Package server is ztop-pdp: the PDG (F1 AuthZEN 1.0 endpoints) in front of the decision core
-// of runtime/toolchain/policy (Trust Algorithm + OPA), plus decision tokens (D21) and decision
+// of runtime/toolchain/policy (Trust Algorithm + OPA), plus decision tokens and decision
 // events (F3).
 package server
 
@@ -40,10 +40,10 @@ type Config struct {
 	// Forwarded reads the PEP certificate a trusted TLS-terminating proxy forwarded (IN-01:
 	// Traefik passTLSClientCert); a direct mTLS certificate wins. nil = direct mTLS only.
 	Forwarded *mtls.Forwarded
-	// Engines are the external policy engines bundles may use (RT-21); empty = OPA only.
+	// Engines are the external policy engines bundles may use; empty = OPA only.
 	Engines    policy.LoadOptions
 	Tenant     string // tenant ID (D2: default)
-	PublicBase string // tenant host URL, e.g. https://default.ztop.example.org (D34)
+	PublicBase string // tenant host URL, e.g. https://default.ztop.example.org
 	Instance   string // instance name in the event source, e.g. pdp-0
 	// Insecure accepts requests without a client certificate and trusts context.pep_id.
 	// Development and conformance runs only; decision tokens are not issued without a
@@ -53,11 +53,11 @@ type Config struct {
 	Events   *Publisher      // nil: no decision events
 	Peps     *PepRegistry
 	Signer   *TokenSigner
-	// Revocations records revoked decision tokens (RT-02); nil = no revocation endpoint and
+	// Revocations records revoked decision tokens; nil = no revocation endpoint and
 	// rev_gen 0 in every token.
 	Revocations RevocationStore
-	// IDTokens verifies subject tokens (subject.properties.id_token) of the trusted issuers
-	// (RT-25); nil = tokens are not accepted (the property is dropped).
+	// IDTokens verifies subject tokens (subject.properties.id_token) of the trusted issuers;
+	// nil = tokens are not accepted (the property is dropped).
 	IDTokens *idtoken.Verifier
 	// Metrics turns on GET /metrics (RT-28, optional profile); nil = off.
 	Metrics *metrics.Registry
@@ -67,7 +67,7 @@ type Config struct {
 	// ActionCallers are the component certificate names that may ask for action decisions
 	// (the management server's client certificate); empty = any K-ZTOP component, never a PEP.
 	ActionCallers []string
-	// ActionPolicy is the response policy for action requests (RFC 0001 3.8).
+	// ActionPolicy is the response policy for action requests.
 	ActionPolicy ActionPolicy
 }
 
@@ -136,7 +136,7 @@ func New(cfg Config) *Server {
 		s.mPIPErr = cfg.Metrics.Counter("ztop_pdp_context_unavailable_total", "Decisions whose attributes could not be read (PIP or PCH error or time limit).")
 		s.mux.Handle("GET /metrics", cfg.Metrics.Handler())
 		if ev := cfg.Events; ev != nil && ev.Publisher != nil {
-			// decision events are access records: a loss must show (PF-3)
+			// decision events are access records: a loss must show
 			cfg.Metrics.Gauge("ztop_pdp_decision_events_dropped", "Decision events dropped since start (queue full, or ztop-events did not take the batch after the retries).", func() float64 { return float64(ev.Dropped()) })
 			cfg.Metrics.Gauge("ztop_pdp_decision_events_refused", "Decision events ztop-events refused since start (do not match the spec; not sent again).", func() float64 { return float64(ev.Refused()) })
 			cfg.Metrics.Gauge("ztop_pdp_decision_events_queued", "Decision events waiting to be sent to ztop-events.", func() float64 { return float64(ev.Queued()) })
@@ -417,5 +417,5 @@ func (s *Server) Shutdown(ctx context.Context) {
 	}
 }
 
-// Engines returns the external policy engines for loading bundles (RT-21).
+// Engines returns the external policy engines for loading bundles.
 func (s *Server) Engines() policy.LoadOptions { return s.cfg.Engines }

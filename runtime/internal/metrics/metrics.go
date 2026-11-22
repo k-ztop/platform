@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Prometheus text format metrics registry for runtime components.
 
-// Package metrics is the optional /metrics profile of the runtime (RT-28): counters, gauges
+// Package metrics is the optional /metrics profile of the runtime: counters, gauges
 // and histograms in the Prometheus text exposition format (0.0.4), without a client library.
 // Off by default; a component turns it on with -metrics. Labels never carry personal data or
 // identifiers - only small fixed sets (outcome, mode, stream).

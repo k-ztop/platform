@@ -1,18 +1,18 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-20
 // Purpose: The policy context store shared by the PCH and the PDP direct input: one commit per observation (RFC 0001 3.4, 3.13, D145).
 
 // Package contextstore keeps policy context observations for the PCH (formerly PIP) and the PDP
 // direct input: the same tables, the same commit, so one event_id is committed once whichever
-// way it came (RFC 0001, D140, D145). A commit writes, in one transaction, the idempotency row
+// way it came. A commit writes, in one transaction, the idempotency row
 // (pip_ingest_dedupe), the current value (pip_attributes), the entity revision
 // (context_entities), the observation history (context_observations) and the change event
 // (event_outbox); the receipt is answered only after it. Nothing is acknowledged from memory.
 // A value removed (retraction) or purged after expiry leaves a tombstone (context_tombstones) so a
-// late older observation never brings it back (PCH-T12).
+// late older observation never brings it back.
 package contextstore
 
 import (
@@ -143,10 +143,10 @@ type Store interface {
 	// A cursor that is not kept answers ErrCursorExpired.
 	Changes(ctx context.Context, after string, limit int) ([]Change, error)
 	// Advance records that consumer has received the change events up to cursor (or only that it
-	// is still there, cursor ""). Receipts use it for propagation (D147).
+	// is still there, cursor ""). Receipts use it for propagation.
 	Advance(ctx context.Context, consumer, cursor string) error
-	// Retract removes the values a source holds for an entity and leaves their tombstones
-	// (PCH-T12). It returns the names removed and the entity revision (raised when something was
+	// Retract removes the values a source holds for an entity and leaves their tombstones.
+	// It returns the names removed and the entity revision (raised when something was
 	// removed or a named value retracted; a change event with cause retraction goes with it).
 	Retract(ctx context.Context, r Retraction) (names []string, revision int64, err error)
 }
@@ -206,7 +206,7 @@ func tombstoneReason(cause string) string {
 	return ReasonRetracted
 }
 
-// Propagation of a receipt (D147, RFC 0001 3.2): delivered when the change event was handed to
+// Propagation of a receipt: delivered when the change event was handed to
 // every registered change consumer (each one's cursor is at or past it in the change stream's
 // order) or when no consumer is registered (nothing to deliver); else pending. A receipt
 // without a change event (duplicate, superseded) is delivered. A consumer idle for longer than
@@ -290,5 +290,5 @@ func nextSequence() string {
 	return fmt.Sprintf("%020d", n)
 }
 
-// newID is a UUIDv7 (D35).
+// newID is a UUIDv7.
 func newID() string { return cloudevents.NewUUIDv7() }

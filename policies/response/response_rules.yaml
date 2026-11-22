@@ -1,4 +1,4 @@
-# 기본 대응 규칙 (D128, 정책모델 v0.2 4.3 표, 0.9 범위). scope.levels에는 세 기본 모델의 등급 이름을
+# 기본 대응 규칙 (범위). scope.levels에는 세 기본 모델의 등급 이름을
 # 함께 적는다(가장 높은 등급: C·high, 그다음: S·moderate·medium).
 apiVersion: kr.ztop/v1
 kind: ResponseRule

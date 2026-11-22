@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Publishes decision events for each PDP decision.
 
@@ -16,7 +16,7 @@ import (
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
-// Publisher writes kr.ztop.decision.v1 events (TTA-4 5.5.1). Aggregate > 0 sums repeated plain
+// Publisher writes kr.ztop.decision.v1 events. Aggregate > 0 sums repeated plain
 // permits per window (aggregate.go, cloudevents.Aggregator); 0 writes every decision.
 type Publisher struct {
 	*cloudevents.Publisher
@@ -43,7 +43,7 @@ func newUUIDv7() string { return cloudevents.NewUUIDv7() }
 
 // Decision queues one decision event. Only the request summary (types, ids, action, context
 // keys without values that may be personal) goes into the event; pii masking of properties
-// (D80) is added with the masking key (ztop-crypto).
+// is added with the masking key (ztop-crypto).
 func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMeta) {
 	if p == nil || p.Publisher == nil {
 		return
@@ -72,7 +72,7 @@ func (p *Publisher) Decision(req map[string]any, res policy.Result, m decisionMe
 		data["trust_exceptions"] = res.Exceptions
 	}
 	data["result"] = res.Outcome()
-	if res.Model != "" { // policy model decision (D127): where it landed and each formula step
+	if res.Model != "" { // policy model decision: where it landed and each formula step
 		data["model"] = map[string]any{"name": res.Model, "model_version": res.ModelVersion}
 		data["site"] = res.Site
 		data["matrix_cell"] = map[string]any{"subject_classes": res.Classes, "level": res.Level}

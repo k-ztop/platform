@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-18
 # Purpose: Default allow policy set that permits actions based on resource allowed actions.
 
-# 기본 허용 정책 (작업 권한, D127). 기본 모델 3종의 allow.policy_set.
+# 기본 허용 정책 (작업 권한). 기본 모델 3종의 allow.policy_set.
 # 최소 접근 조건(인증 수준·기기·네트워크·위험)은 매트릭스가 판정하므로 여기서는 작업만 본다:
 # 읽기·접속은 누구나, 그 밖의 작업은 자원이 허용한 작업(resource.properties.allowed_actions)일 때만.
 # 해당 없으면 결정이 없어 DENY_NO_POLICY. 테넌트는 복사한 모델의 정책 세트에 자기 정책을 더한다.

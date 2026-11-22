@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-18
 # Purpose: Envoy and Kong OPA plugin configuration examples that point to the PEP Agent OPA-compatible endpoint.
 
@@ -13,7 +13,7 @@
 opa:
   url: http://127.0.0.1:8280/v1/data/ztop/authz   # 예전: http://127.0.0.1:8181/v1/data/envoy/authz/allow
   # 결과 칸: allow(불리언), result(permit·permit_conditional·pending·deny), reason_codes, obligations, decision_id, ttl,
-  #          HTTP 입력이면 http_status(200·401·403)와 headers(x-ztop-decision-id·x-ztop-obligations·x-ztop-step-up·x-ztop-reason)
+  # HTTP 입력이면 http_status(200·401·403)와 headers(x-ztop-decision-id·x-ztop-obligations·x-ztop-step-up·x-ztop-reason)
   allow_path: /v1/data/ztop/allow                  # 불리언만 필요할 때
 ---
 # Kong OPA 플러그인 예 (kong.yml)

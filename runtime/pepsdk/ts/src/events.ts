@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-22
 // Purpose: Sends enforcement events (F3) for the decisions an application PEP used, in the background (same contract as the Go SDK).
 
@@ -28,7 +28,7 @@ export interface EventsConfig {
  * (failsafe), like the PEP Agent's events. Batches go to ztop-events (POST <url>/events/v1,
  * application/cloudevents-batch+json) every second or every 100 events; a full queue or three
  * failed tries drop events (dropped), the application is never slowed down. For an application
- * that asks the tenant PDP directly. (안)
+ * that asks the tenant PDP directly.
  */
 export class Events {
   private readonly cfg: Required<Omit<EventsConfig, "fetch">>;
@@ -127,7 +127,7 @@ export class Events {
   }
 }
 
-/** A UUIDv7 (D35): 48-bit milliseconds, version and variant, random rest. */
+/** A UUIDv7: 48-bit milliseconds, version and variant, random rest. */
 export function uuid7(): string {
   const b = new Uint8Array(16);
   globalThis.crypto.getRandomValues(b);

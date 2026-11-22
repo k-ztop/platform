@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Java PEP SDK client that asks the PDP, caches decisions and applies failsafe.
 
@@ -42,7 +42,7 @@ import kr.ztop.pepsdk.Model.Request;
  * (never for C and S resources) or cache.</li>
  * </ul>
  * No dependencies besides the JDK; thread safe. It moves to k-ztop/sdk when that repository
- * opens (KR-26).
+ * opens.
  */
 public final class Client {
     /** Configuration. */
@@ -83,7 +83,7 @@ public final class Client {
     private final Map<String, Long> gen = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong epoch = new java.util.concurrent.atomic.AtomicLong();
     // newest context revision per entity given to noteContextRevision: a decision that read an
-    // older one (context.context_revisions) is not cached and a permit is asked again (PCH-T22)
+    // older one (context.context_revisions) is not cached and a permit is asked again
     private final Map<String, Long> minRev = new ConcurrentHashMap<>();
     private final Events events;
 
@@ -93,7 +93,7 @@ public final class Client {
 
     /**
      * A client that also sends an enforcement event (F3) for every decision it returns (events
-     * may be null). (안)
+     * may be null).
      */
     public Client(Config cfg, Events events) {
         this.events = events;
@@ -191,7 +191,7 @@ public final class Client {
                 if (e.status() != 404 && e.status() != 405) {
                     throw e;
                 }
-                // A PEP Agent has no batch endpoint (KR-6): ask one by one.
+                // A PEP Agent has no batch endpoint: ask one by one.
                 for (int i : ask) {
                     out[i] = evaluate0(reqs.get(i));
                 }
@@ -207,7 +207,7 @@ public final class Client {
                 int i = ask.get(j);
                 Decision d = ok ? parseValue(list.get(j)) : null;
                 if (d != null && (!snaps.get(j).equals(snapshot(entityKeys(reqs.get(i)))) || oldContext(d))) {
-                    // late (PCH-T22): a permit is asked again on its own, nothing is cached
+                    // late: a permit is asked again on its own, nothing is cached
                     out[i] = d.decision() ? evaluate0(reqs.get(i)) : d;
                 } else if (d != null) {
                     remember(keys[i], reqs.get(i), d);
@@ -224,7 +224,7 @@ public final class Client {
      * Records the newest context revision of an entity, as an F5 reevaluate command names it
      * (params.context_revision, RFC 0001 3.12). Call it before {@link #invalidate}: a decision
      * whose context_revisions show an older revision of the entity is then not cached, and such a
-     * permit is asked once more (PCH-T22). An older revision never lowers a newer one.
+     * permit is asked once more. An older revision never lowers a newer one.
      */
     public void noteContextRevision(String entityType, String id, long rev) {
         if (minRev.size() > 100000) { // bound memory (then only the generation counters guard)
@@ -346,7 +346,7 @@ public final class Client {
     /** A permit is kept at most this long, whatever ttl the PDP gives (policy model v0.2). */
     public static final long MAX_CACHE_TTL_SECONDS = 300;
 
-    /** The deny for a permit decided twice on a context that changed meanwhile (PCH-T22). */
+    /** The deny for a permit decided twice on a context that changed meanwhile. */
     private Decision lateDeny(Decision d) {
         Map<String, Object> cx = new LinkedHashMap<>();
         if (d.context() != null && d.context().get("decision_id") != null) {

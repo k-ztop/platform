@@ -1,4 +1,4 @@
-# 기본 탐지 규칙 (D128, 정책모델 v0.2 4.3, 0.9 범위: RR-3·RR-4·RR-6a/b, 시간 조건 count/within).
+# 기본 탐지 규칙 (범위: RR-3, RR-4, RR-6a/b, 시간 조건 count/within).
 # RR-3(위험 높음)은 탐지 규칙 없이 대응 규칙의 risk_level로 받는다.
 apiVersion: kr.ztop/v1
 kind: DetectionRule

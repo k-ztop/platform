@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Controllable fake external authentication product that answers the reference REST relay protocol.
 
@@ -20,7 +20,7 @@ import (
 
 // FakeMFA is a controllable external authentication product for the Keycloak relay step
 // ztop-external-auth (KC-04, B과제 IT-02). It answers the reference REST protocol (rest adapter,
-// (안) relay v0):
+// relay v0):
 //
 //	POST /v1/transactions      {user_id, username, email?, method, acr?, client_id?, locale?}
 //	  -> 201 {id, message, expires_in}

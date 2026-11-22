@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Fixed trust algorithm stages and reason codes used to decide access requests.
 
@@ -21,7 +21,7 @@ const (
 	DenyRisk     = "DENY_RISK"
 	DenyNoPolicy = "DENY_NO_POLICY"
 	// DenyNoModel: a C or S resource and a bundle without a policy model and without a grade rule
-	// for that grade - the PDP fails closed (KR-38 (안)).
+	// for that grade - the PDP fails closed.
 	DenyNoModel    = "DENY_NO_MODEL"
 	StepUpRequired = "STEP_UP_REQUIRED"
 	// Evaluation errors are denials (policy model v0.2 4.2): an unknown or expired attribute and
@@ -29,7 +29,7 @@ const (
 	EvalAttributeMissing = "EVAL_ATTRIBUTE_MISSING"
 	EvalAttributeExpired = "EVAL_ATTRIBUTE_EXPIRED"
 	EvalPolicyError      = "EVAL_POLICY_ERROR"
-	// DenyTokenInvalid: the subject token the PEP passed does not verify (RT-25).
+	// DenyTokenInvalid: the subject token the PEP passed does not verify.
 	DenyTokenInvalid = "DENY_TOKEN_INVALID" //nolint:gosec // a reason code, not a credential
 )
 
@@ -51,7 +51,7 @@ type Result struct {
 	Matched     []string
 	Exceptions  []string // trust exceptions that covered the request (names)
 	EvalError   string   // why a policy could not be evaluated (EVAL_POLICY_ERROR), for the log
-	// Policy model decisions (D127): where the request landed and each formula step.
+	// Policy model decisions: where the request landed and each formula step.
 	Model        string
 	ModelVersion int
 	Site         string
@@ -86,11 +86,11 @@ type Input struct {
 	Attributes map[string]any // F2 values of the subject by attribute name
 	// Entities are the values per entity as read ("subject", "device"), input.entity_attributes:
 	// a policy that needs one entity's value reads it there, never the other's under the same
-	// name (PCH-T21). Attributes stays the combined view of the fixed stages.
+	// name. Attributes stays the combined view of the fixed stages.
 	Entities map[string]map[string]any
 	// Contract lists the request property paths the calling PEP may supply for C/S decisions
 	// (Pep.spec.attribute_contract names, e.g. "subject.properties.acr"). Properties outside it
-	// are removed before a C or S resource is decided (TTA-2 5.3.2).
+	// are removed before a C or S resource is decided.
 	Contract []string
 	// Now is the decision time for trust exception validity (zero: the current time).
 	Now time.Time
@@ -101,7 +101,7 @@ type Input struct {
 	Missing map[string]string
 	// EntityMissing gives the reasons per entity ("subject", "device") for names not in Entities.
 	EntityMissing map[string]map[string]string
-	// DeviceAssurance is how the subject's device was identified (D175): "" by its id (a
+	// DeviceAssurance is how the subject's device was identified: "" by its id (a
 	// certificate, the Agent, a gateway header), DeviceAssuranceLow by a MAC found among the managed
 	// devices (meets the device condition up to S, never for C: DEVICE_ID_WEAK), DeviceUnmanaged
 	// for a MAC no managed device has (no device: DEVICE_NOT_MANAGED).
@@ -208,7 +208,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 			return denyMissing(res, code, why), nil
 		}
 	}
-	// A trust exception may waive the risk stage (risk_threshold), never the grade (RP-11).
+	// A trust exception may waive the risk stage (risk_threshold), never the grade.
 	score, haveRisk := riskScore(in.Attributes[AttrRisk])
 	skipRisk := skip[StepRiskThreshold]
 	switch {

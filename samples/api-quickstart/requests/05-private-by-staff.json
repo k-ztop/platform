@@ -1,0 +1,5 @@
+{
+  "subject": {"type": "user", "id": "kim", "properties": {"acr": "loa1", "groups": ["staff"]}},
+  "resource": {"type": "document", "id": "/quickstart/private/salary"},
+  "action": {"name": "read"}
+}

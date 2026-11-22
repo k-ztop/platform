@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-30
 // Purpose: Aggregation of repeated events into one event per window (decision and enforcement event volume).
 
@@ -21,7 +21,7 @@ import (
 // (data.aggregate {count, first_time, last_time, window_s}, the first event's data and
 // extensions otherwise). Measured in the events table: 2 KB per decision (dev04 2026-10-30) and
 // 1.2 KB per enforcement (2026-11-02); with both for every request, 1,000 requests a second are
-// about 285 GB a day, for the one-year floor of access records (D125).
+// about 285 GB a day, for the one-year floor of access records.
 
 // aggregateTick: how often finished windows are written.
 var aggregateTick = time.Second

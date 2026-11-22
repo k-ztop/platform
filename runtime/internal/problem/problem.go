@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Writes RFC 9457 Problem Details responses for K-ZTOP REST APIs.
 
-// Package problem writes RFC 9457 Problem Details for the K-ZTOP-defined REST APIs (D35).
-// type = https://github.com/k-ztop/spec/blob/main/problems/<code>.md (D113).
+// Package problem writes RFC 9457 Problem Details for the K-ZTOP-defined REST APIs.
+// type = https://github.com/k-ztop/spec/blob/main/problems/<code>.md.
 package problem
 
 import (

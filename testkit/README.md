@@ -12,19 +12,19 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 |---|---|---|---|
 | T-SCH | spec | 명세 스키마 컴파일, 고정 정책 자료가 스키마·카탈로그에 맞는지 | 3 |
 | T-AZN | pdp | F1 AuthZEN 1.0: 메타데이터·단건·다건·오류(문자열 400)·X-Request-ID·Trust Algorithm 판단 표·step_up·속성 계약·위험 임계치 | 14 |
-| T-PERF | pdp · pip · events | **기본 성능 측정**(RT-30·EX-02 참고값, 클라이언트 측·네트워크 포함): F1 단건 순차 평균, 단건 8개 동시·다건 10건 묶음, F2 조회 4개 동시, F3 50건 묶음 처리량 - p50·p95·p99·최대·초당 처리량을 기록하고 넉넉한 상한(p95 F1 200ms·다건 300ms·F2 100ms·F3 묶음 1초)만 판정 | 5 |
+| T-PERF | pdp · pip · events | **기본 성능 측정**(참고값·클라이언트 측·네트워크 포함): F1 단건 순차 평균, 단건 8개 동시·다건 10건 묶음, F2 조회 4개 동시, F3 50건 묶음 처리량 - p50·p95·p99·최대·초당 처리량을 기록하고 넉넉한 상한(p95 F1 200ms·다건 300ms·F2 100ms·F3 묶음 1초)만 판정 | 5 |
 | T-TOK | pdp | 결정 토큰: JWKS, 서명·클레임·만료, **검증 프로파일 음성 시험**(테넌트·자원·행위·주체·세션·인증서·만료·의무·폐기 세대 바꿔치기, 위조·alg none) | 5 |
 | T-PIP | pip | F2 속성 조회: 형식, NO_SOURCE, risk.score, max_age→stale, 400 Problem | 6 |
-| T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202, 신호로 risk.score·device.posture 갱신(KF-PIP-13) | 9 |
+| T-SSF | pip | F4 SSF 수신: 설정 메타데이터, 미등록 송신자·서명 위조·jti 재전송·오래된 iat·aud 불일치 거부, 정상 202, 신호로 risk.score·device.posture 갱신 | 9 |
 | T-EVT | events | F3 발행: 묶음 접수, 중복 제거, 부분 접수, 유형별 필수 확장·data 스키마, 빈 묶음 400 | 6 |
 | T-DIS | pepagent | **통신 단절 시나리오**: failsafe deny·cache·allow(C·S 금지), 500·지연·복구, ttl 0 캐시 금지 | 8 |
 | T-CNX | pepagent | **F5 Connect 클라이언트**(REST) - 가짜 F5 제공자 상대: 등록(토큰은 헤더만)·상태 주기·설정 ETag 적용·명령 revoke_session(세션·사용자 대상)·block_subject(DENY_BLOCKED)·만료·중복·순번 보고, 보낸 본문의 명세 형식 | 9 |
-| T-CON | tool | **Java↔Go 계약**(MS-6): 정규 JSON 바이트 일치(벡터 파일 공유), 검증·시뮬레이션·번들 생성 | 4 |
+| T-CON | tool | **Java↔Go 계약**: 정규 JSON 바이트 일치(벡터 파일 공유), 검증·시뮬레이션·번들 생성 | 4 |
 | T-KISA | adapter | **B과제 호환 어댑터**: 별칭표, 판단·STEP_UP·신뢰도=100-위험점수·속성·JWKS·이벤트, 미지원·범위 밖·비공개 501, 비밀값 버리기 | 14 |
 | T-PEP · T-MGT | mgmt | F5 REST·관리 API 인증 음성 시험 (관리 서버 세션 몫의 계약 확인) | 6 |
 | T-PRV | spec | Provider 매니페스트 형식·슬롯 이름 | 1 |
-| T-CRY | crypto | ztop-crypto(KR-12): 암호 프로파일 허용 목록, 알고리즘마다 서명·검증 왕복(ML-DSA 포함), 프로파일 밖 알고리즘 거부, 키 감싸기, JWKS·키 목록에 비밀 없음, PEP 인증서 발급(URI SAN·CSR 위조 거부) | 8 |
-| T-NST | pdp · pepagent · tool | **NIST SP 1800-35 시나리오 판단 표**(정책모델 설계 8.5): B-1·D-1 허가, B-8·D-8 민감 자원 추가 인증, F-1~F-4 위험 상승 신호 → 거부, F-5 회복 → 허가(PDP+PIP), F-14~F-17 기기 격리(PB-6) → 거부, B-7·D-7 짧은 ttl 만료 후 재판단, 정책 모델 고정본(`fixtures/model.go`)으로 C-6 개인 기기·H-6 원격 제한 접근(조건부 허용, KR-35)과 C-4 기기 미준수 거부. PB-4 세션 종료는 대응 엔진 시험(`runtime/pip`) | 9 |
+| T-CRY | crypto | ztop-crypto: 암호 프로파일 허용 목록, 알고리즘마다 서명·검증 왕복(ML-DSA 포함), 프로파일 밖 알고리즘 거부, 키 감싸기, JWKS·키 목록에 비밀 없음, PEP 인증서 발급(URI SAN·CSR 위조 거부) | 8 |
+| T-NST | pdp · pepagent · tool | **NIST SP 1800-35 시나리오 판단 표**(정책모델 설계 8.5): B-1·D-1 허가, B-8·D-8 민감 자원 추가 인증, F-1~F-4 위험 상승 신호 → 거부, F-5 회복 → 허가(PDP+PIP), F-14~F-17 기기 격리(PB-6) → 거부, B-7·D-7 짧은 ttl 만료 후 재판단, 정책 모델 고정본(`fixtures/model.go`)으로 C-6 개인 기기·H-6 원격 제한 접근(조건부 허용)과 C-4 기기 미준수 거부. PB-4 세션 종료는 대응 엔진 시험(`runtime/pip`) | 9 |
 | T-LDP | ldap | ztop-ldap: RootDSE, bind 성공·실패·빈 비밀번호 거부, 익명 검색 거부, 사용자·그룹·복합 필터 검색, 쓰기 거부(53), 테넌트 분리 | 7 |
 
 ## 고정 정책 (fixtures/)
@@ -33,13 +33,13 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 
 | 파일 | 내용 | 읽는 쪽 |
 |---|---|---|
-| `conformance.rego` | 정책 규칙(Trust Algorithm ①). 판단 계약 KR-1 | 번들 안 |
-| `ztop-testkit fixture bundle` | 번들 `{revision, engine, content}` - 관리 서버 정책 세트 내용 형식 + `profiles`(KR-2) | `ztop-pdp -bundle-file` |
+| `conformance.rego` | 정책 규칙(Trust Algorithm ①). 판단 계약 | 번들 안 |
+| `ztop-testkit fixture bundle` | 번들 `{revision, engine, content}` - 관리 서버 정책 세트 내용 형식 + `profiles` | `ztop-pdp -bundle-file` |
 | `ztop-testkit fixture attributes` | PIP 씨앗 값(risk.score·n2sf.clearance·hr.department) | `ztop-pip -seed-file` |
 | `ztop-testkit fixture peps` | PEP 속성 계약(Pep.spec.attribute_contract) | `ztop-pdp -peps-file` |
 | `contract/canonical.json` | 정규 JSON 벡터 - 관리 서버 `Canonical`과 Go 정책 도구가 같은 파일로 시험 | Java·Go 양쪽 |
 
-판단 표(fixtures.Expected): 공개 페이지 허용, loa3 필요한 S 페이지 → step_up, C 파일 인가 등급 부족 → DENY_GRADE, **계약 밖 PEP가 보낸 clearance 무시**, 위험점수 90 → DENY_RISK, 정책 없음 → DENY_NO_POLICY 등 13건(위험점수가 없으면 C·S 자원은 평가 오류 `EVAL_ATTRIBUTE_MISSING`으로 닫힘, P-4 (안)·정책모델 v0.2 4.2 포함).
+판단 표(fixtures.Expected): 공개 페이지 허용, loa3 필요한 S 페이지 → step_up, C 파일 인가 등급 부족 → DENY_GRADE, **계약 밖 PEP가 보낸 clearance 무시**, 위험점수 90 → DENY_RISK, 정책 없음 → DENY_NO_POLICY 등 13건(위험점수가 없으면 C·S 자원은 평가 오류 `EVAL_ATTRIBUTE_MISSING`으로 닫힘·P-4·포함).
 
 ## 실행
 
@@ -58,7 +58,7 @@ go run ./cmd/ztop-testkit run -only T-DIS -pepagent ./ztop-pep-agent      # 통�
 
 ### 가짜 외부 인증 제품 (KC-04)
 
-Keycloak 인증 단계 `ztop-external-auth`(rest 어댑터, 참조 규약 (안) v0)를 시험할 때 기관 MFA·푸시 제품 대신 띄웁니다. rest 어댑터는 http를 루프백에서만 받으므로 **Keycloak과 같은 호스트**에서 돌리고, 단계 설정 `endpoint`를 이 주소로 둡니다.
+Keycloak 인증 단계 `ztop-external-auth`(rest 어댑터, 참조 규약 v0)를 시험할 때 기관 MFA·푸시 제품 대신 띄웁니다. rest 어댑터는 http를 루프백에서만 받으므로 **Keycloak과 같은 호스트**에서 돌리고, 단계 설정 `endpoint`를 이 주소로 둡니다.
 
 ```bash
 ztop-testkit fake-mfa -listen 127.0.0.1:18480 -answer approved -amr hwk \
@@ -123,4 +123,4 @@ PDP 판단(F1) 지연도 같은 열린 부하로 잰다. PDP가 F2를 읽든 PCH
 | ldap | T-LDP 7 | PASS | `runtime/ldap` |
 | mgmt | T-PEP 3 · T-MGT 3 | 관리 서버(mgmt-dev)에서 실행 예정 | 관리 서버 세션 |
 
-남은 순서: 설치 환경(VM)에서 전 구간 `ztop-testkit run`, PDP 토큰 서명을 ztop-crypto로(RP-02 결정 후), LDAP bind 확인 Keycloak 확장(KR-14, 관리 서버 세션), T-PRV-02(Provider SPI `Describe`·`Health`).
+남은 순서: 설치 환경(VM)에서 전 구간 `ztop-testkit run`, PDP 토큰 서명을 ztop-crypto로(결정 후), LDAP bind 확인 Keycloak 확장(관리 서버 세션), T-PRV-02(Provider SPI `Describe`·`Health`).

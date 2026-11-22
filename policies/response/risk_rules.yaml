@@ -1,4 +1,4 @@
-# 기본 위험 규칙 (RT-09, KR-30 안, ztop-pip -risk-rules 또는 관리 API RiskRule). 값은 모두 [선택] K-ZTOP 초기 설정값.
+# 기본 위험 규칙 (ztop-pip -risk-rules 또는 관리 API RiskRule). 값은 모두 [선택] K-ZTOP 초기 설정값.
 # risk.score(출처 risk-rules) = 일치한 규칙의 score_delta x weight 합(0~100), 출처 사이에서는 최댓값.
 # 기본 정책 모델은 위험 40 이상 추가 인증, 70 이상 거부이고, 위험 점수가 없으면 risk_unavailable(거부)이다.
 # 그래서 기준 규칙(0점)이 로그인·기기 상태가 들어올 때 점수를 만들어 두고, 다른 규칙이 그 위에 더한다.

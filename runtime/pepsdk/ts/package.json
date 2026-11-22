@@ -1,7 +1,7 @@
 {
   "name": "@k-ztop/pepsdk",
   "version": "0.9.0-dev",
-  "description": "K-ZTOP PEP SDK for TypeScript: AuthZEN F1 client, decision cache, failsafe, obligations (RT-29, same contract as the Go SDK)",
+  "description": "K-ZTOP PEP SDK for TypeScript: AuthZEN F1 client, decision cache, failsafe, obligations (same contract as the Go SDK)",
   "license": "Apache-2.0",
   "type": "module",
   "exports": "./dist/index.js",

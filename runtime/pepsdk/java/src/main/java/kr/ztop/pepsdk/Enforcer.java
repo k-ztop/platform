@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Obligation enforcer for the Java PEP SDK.
 
@@ -18,7 +18,7 @@ import kr.ztop.pepsdk.Model.Obligation;
 
 /**
  * Turns a decision into allow or deny at the PEP: a permit is used only when every obligation
- * it carries has a handler here and the handler succeeds (KR-27). Types in ignore are skipped.
+ * it carries has a handler here and the handler succeeds. Types in ignore are skipped.
  */
 public final class Enforcer {
     /** Carries out one obligation; an exception means it could not (the request is denied). */

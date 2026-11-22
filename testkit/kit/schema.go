@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Spec checkout locator and JSON schema validation helpers for the testkit.
 
@@ -20,7 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// IDBase is the prefix of every spec $id (D61, D113).
+// IDBase is the prefix of every spec $id.
 const IDBase = "https://github.com/k-ztop/spec/blob/main/"
 
 // Spec is a k-ztop/spec checkout used for schema checks and catalogs.

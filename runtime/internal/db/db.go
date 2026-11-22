@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Opens PostgreSQL connections with pool limits and a connection check.
 
@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver for database/sql (D23)
+	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver for database/sql
 )
 
 // MaxOpen is the most connections one pool opens.

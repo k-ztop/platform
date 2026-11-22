@@ -1,0 +1,7 @@
+# request	decision	reason_code	why
+01-read-notice	true	ALLOW_POLICY	read is allowed to everyone (default policy ztop-base-actions)
+02-approve-by-approver	true	ALLOW_POLICY	approve is allowed to the approvers group (quickstart rule 1)
+03-approve-by-staff	false	DENY_NO_POLICY	no rule allows approve for staff
+04-private-by-intern	false	DENY_GROUP	interns may not use /quickstart/private/ (quickstart rule 2 overrides the default read)
+05-private-by-staff	true	ALLOW_POLICY	read is allowed; rule 2 is only for interns
+06-delete-by-approver	false	DENY_NO_POLICY	delete is not allowed by any rule

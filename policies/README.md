@@ -9,7 +9,7 @@ Default policy models, allow policies and response rules
 
 | 경로 | 내용 |
 |---|---|
-| `models/n2sf.yaml` | N2SF형: 등급 C·S·O, 주체 유형 4종(일반·관리자·외부·워크로드), 정책모델 v0.2 4.1 표 |
+| `models/n2sf.yaml` | N2SF형: 등급 C·S·O, 주체 유형 4종(일반·관리자·외부·워크로드) |
 | `models/nist.yaml` | NIST형: 영향도 high·moderate·low, 800-63-4 인증 수준 출발점·세션 값 |
 | `models/kzta.yaml` | K-ZTA형: 민감도 high·medium·low, KISA 2.0 성숙도 "향상" 단계 목표(K-ZTOP 해석) |
 | `allow/ztop-base.yaml` | 기본 허용 정책 세트 `ztop-base`: 읽기·접속은 누구나, 그 밖의 작업은 자원의 `allowed_actions`일 때만 |

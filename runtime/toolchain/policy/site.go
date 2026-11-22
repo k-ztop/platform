@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Site specification type and handling: resources, PEPs, model and stricter overrides.
 
@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// Site is Site.spec (D127): resources, PEPs, model, allow policy set and stricter overrides.
+// Site is Site.spec: resources, PEPs, model, allow policy set and stricter overrides.
 type Site struct {
 	Default   bool `json:"default,omitempty"`
 	Resources struct {

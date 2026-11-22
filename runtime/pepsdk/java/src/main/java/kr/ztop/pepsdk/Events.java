@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-22
 // Purpose: Sends enforcement events (F3) for the decisions an application PEP used, in the background (same contract as the Go SDK).
 
@@ -33,7 +33,7 @@ import kr.ztop.pepsdk.Model.Request;
  * ({@code POST <url>/events/v1}, application/cloudevents-batch+json) with the PEP certificate on a
  * daemon thread; a full queue or three failed tries drop events (counted in {@link #dropped}), the
  * application is never slowed down. For an application that asks the tenant PDP directly - one
- * behind the local PEP Agent sends through the agent instead. (안)
+ * behind the local PEP Agent sends through the agent instead.
  */
 public final class Events {
     /** Where and as whom the events go; skipOnline leaves out what the PDP answered. */
@@ -189,7 +189,7 @@ public final class Events {
         dropped.addAndGet(n);
     }
 
-    /** A UUIDv7 (D35): 48-bit milliseconds, version and variant, random rest. */
+    /** A UUIDv7: 48-bit milliseconds, version and variant, random rest. */
     static String uuid7() {
         byte[] b = new byte[16];
         RANDOM.nextBytes(b);

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Case catalog aggregation and shared decision helpers for the conformance testkit.
 
 // Package cases holds the conformance cases. All() returns every case; the IDs are stable
-// (D76) and listed in testkit/CASES.md (`ztop-testkit list -md`).
+// and listed in testkit/CASES.md (`ztop-testkit list -md`).
 package cases
 
 import (
@@ -39,7 +39,7 @@ type Decision struct {
 		PolicyRevision string           `json:"policy_revision"`
 		TTL            *int             `json:"ttl"`
 		DecisionToken  string           `json:"decision_token"`
-		Result         string           `json:"result"` // four-state outcome (D127)
+		Result         string           `json:"result"` // four-state outcome
 	} `json:"context"`
 }
 
@@ -56,7 +56,7 @@ func (d Decision) ObligationTypes() []string {
 
 var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// IsUUIDv7 reports a lower-case UUIDv7 (D35).
+// IsUUIDv7 reports a lower-case UUIDv7.
 func IsUUIDv7(s string) bool { return uuidV7.MatchString(s) }
 
 func has(list []string, s string) bool {

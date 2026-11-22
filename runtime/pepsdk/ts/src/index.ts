@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: TypeScript PEP SDK client with PDP calls, decision cache, failsafe and obligation enforcer.
 
@@ -14,15 +14,15 @@
 //  - When the PDP cannot answer, the PEP's failsafe applies (Pep.spec.failsafe) exactly as in
 //    the PEP Agent: deny, allow (never for C and S resources) or cache.
 //  - Enforcer carries out obligations and refuses a permit with an obligation it cannot carry
-//    out (KR-27).
-// No dependencies. It moves to k-ztop/sdk when that repository opens (KR-26).
+//    out.
+// No dependencies. It moves to k-ztop/sdk when that repository opens.
 
 import type { Events } from "./events.ts";
 
 export type Failsafe = "deny" | "allow" | "cache";
 
 export const DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
-/** A permit decided twice on a context that changed meanwhile is not used (PCH-T22). */
+/** A permit decided twice on a context that changed meanwhile is not used. */
 export const POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";
 /** A permit is kept at most this long (seconds), whatever ttl the PDP gives (policy model v0.2). */
 export const MAX_CACHE_TTL = 300;
@@ -61,7 +61,7 @@ export interface DecisionContext {
   policy_revision?: string;
   ttl: number;
   decision_token?: string;
-  /** Four-state outcome (D127): permit, permit_conditional, pending, deny, error. */
+  /** Four-state outcome: permit, permit_conditional, pending, deny, error. */
   result?: string;
   /** PCH(PIP) snapshot the decision read (RFC 0001 3.14; only when the PDP reads the policy context). */
   context_snapshot_id?: string;
@@ -107,7 +107,7 @@ export interface Config {
   noCache?: boolean;
   /** Bounds the cache (default 10000). */
   maxEntries?: number;
-  /** When set, an enforcement event (F3) for every decision returned (안). */
+  /** When set, an enforcement event (F3) for every decision returned. */
   events?: Events;
 }
 
@@ -134,7 +134,7 @@ export class Client {
   private gen = new Map<string, number>();
   private epoch = 0;
   // newest context revision per entity given to noteContextRevision: a decision that read an
-  // older one is not cached and a permit is asked again (PCH-T22)
+  // older one is not cached and a permit is asked again
   private minRev = new Map<string, number>();
   private readonly events?: Events;
 
@@ -210,7 +210,7 @@ export class Client {
     } catch (e) {
       if (e instanceof ClientError) {
         if (e.status !== 404 && e.status !== 405) throw e;
-        // A PEP Agent has no batch endpoint (KR-6): ask one by one.
+        // A PEP Agent has no batch endpoint: ask one by one.
         for (const i of ask) out[i] = await this.evaluate0(reqs[i]);
         return out;
       }
@@ -221,7 +221,7 @@ export class Client {
     ask.forEach((i, j) => {
       const d = ok ? parseDecision(list[j]) : undefined;
       if (d && (snaps[j] !== this.snapshot(entityKeys(reqs[i])) || this.oldContext(d))) {
-        // late (PCH-T22): a permit is asked again on its own, nothing is cached
+        // late: a permit is asked again on its own, nothing is cached
         out[i] = d;
         if (d.decision) late.push(i);
       } else if (d) {
@@ -239,7 +239,7 @@ export class Client {
    * Records the newest context revision of an entity, as an F5 reevaluate command names it
    * (params.context_revision, RFC 0001 3.12). Call it before invalidate: a decision whose
    * context_revisions show an older revision of the entity is then not cached, and such a permit
-   * is asked once more (PCH-T22). An older revision never lowers a newer one.
+   * is asked once more. An older revision never lowers a newer one.
    */
   noteContextRevision(entityType: string, id: string, rev: number): void {
     if (this.minRev.size > 100000) this.minRev.clear(); // bound memory (then only the generation counters guard)
@@ -345,7 +345,7 @@ export class Client {
   }
 }
 
-/** The deny for a permit decided twice on a context that changed meanwhile (PCH-T22). */
+/** The deny for a permit decided twice on a context that changed meanwhile. */
 function lateDeny(d: Decision): Decision {
   return {
     decision: false,
@@ -422,7 +422,7 @@ export type ObligationHandler = (o: Obligation) => Promise<void> | void;
 
 /**
  * Turns a decision into allow or deny at the PEP: a permit is used only when every obligation
- * has a handler here and the handler succeeds (KR-27). Types in ignore are skipped.
+ * has a handler here and the handler succeeds. Types in ignore are skipped.
  */
 export class Enforcer {
   readonly handlers: Record<string, ObligationHandler>;

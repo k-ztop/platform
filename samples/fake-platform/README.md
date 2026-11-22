@@ -4,7 +4,7 @@ Fake K-ZTOP platform for testing the caller and feed samples
 
 > **시험 도구다. 배포하지 않는다.** 토큰 서명을 확인하지 않고(ID 토큰에서 `sub`·`acr`만 읽음) 모든 상태를 메모리에 둔다. 루프백 주소에서만 듣는다.
 
-[호출 샘플](../pep-callers/)과 [송신 샘플](../pip-feeds/)을 실제 설치 없이 개발·시험하려고, PEP Agent 창구와 PIP 수집 창구를 **같은 요청·응답 모양**으로 흉내 내고 데모 정책으로 판단한다.
+[호출 샘플](../pep-callers/)과 송신 샘플을 실제 설치 없이 개발·시험하려고, PEP Agent 창구와 PIP 수집 창구를 **같은 요청·응답 모양**으로 흉내 내고 데모 정책으로 판단한다.
 
 | 창구 | 경로 |
 |---|---|
@@ -22,8 +22,8 @@ Fake K-ZTOP platform for testing the caller and feed samples
 
 **데모 정책**: 공개(O) 허용 · 민감(S) 허용 + `mask` · 기밀(C) 인증 수준 3 필요(추가 인증) 뒤 허용 + `watermark`·`session_ttl` · 사건 `login_failure` 1분에 5번이면 민감도 추가 인증 · `av_off`이면 민감·기밀 `DENY_DEVICE` · `risky_ip`이면 `DENY_BLOCKED`. 같은 출처·ID의 사건은 한 번만.
 
-- **사건 뒤 F5 재평가**: PCH(예전 PIP) 수집이 사건을 받을 때마다 등록된 PEP Agent 모두에 `reevaluate user/<사용자>`를 보낸다(실제 플랫폼의 대응 엔진이 신호 뒤 하는 일, KF-PIP-13). 그래서 Agent의 허용 캐시(5초)를 기다리지 않고 다음 요청이 새 판단을 받는다.
-- **자원 등록부** `-resources-file`(JSON `[{id 또는 name, n2sf_grade, obligations}]`): 관리 서버에 등록한 자원처럼 `resource.id` 또는 `properties.name`으로 등급을 주고, 허용 때의 의무를 등급 기본값 대신 정한다(예: PAM 서버는 `record`·`clipboard_block`). 예: [../pep-lab/conf/resources.json](../pep-lab/conf/resources.json).
+- **사건 뒤 F5 재평가**: PCH(예전 PIP) 수집이 사건을 받을 때마다 등록된 PEP Agent 모두에 `reevaluate user/<사용자>`를 보낸다(실제 플랫폼의 대응 엔진이 신호 뒤 하는 일). 그래서 Agent의 허용 캐시(5초)를 기다리지 않고 다음 요청이 새 판단을 받는다.
+- **자원 등록부** `-resources-file`(JSON `[{id 또는 name, n2sf_grade, obligations}]`): 관리 서버에 등록한 자원처럼 `resource.id` 또는 `properties.name`으로 등급을 주고, 허용 때의 의무를 등급 기본값 대신 정한다(예: PAM 서버는 `record`·`clipboard_block`). 예: ../pep-lab/conf/resources.json.
 
 ```bash
 cd samples/fake-platform && go run ./cmd/ztop-sample-fake-platform -listen 127.0.0.1:8280 -grpc-listen 127.0.0.1:8281 -syslog-listen 127.0.0.1:6514

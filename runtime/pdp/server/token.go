@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Signs decision tokens with a per-instance ES256 key.
 
@@ -21,7 +21,7 @@ import (
 	"github.com/k-ztop/platform/runtime/toolchain/policy"
 )
 
-// TokenSigner issues decision tokens (D21) with an ES256 key of this PDP instance. Until RP-02
+// TokenSigner issues decision tokens with an ES256 key of this PDP instance. Until RP-02
 // is decided the key is made at start and published in the tenant JWKS (KR-5, draft); every
 // restart rotates it, so receivers must refresh the JWKS on an unknown kid.
 type TokenSigner struct {
@@ -57,7 +57,7 @@ func (t *TokenSigner) JWK() map[string]any {
 var ErrNoIssuer = errors.New("subject.properties.issuer missing: no ztop_idp for the token")
 
 // Issue signs the token of a permit. It returns the token and its jti.
-// revGen is the current revocation generation (RT-02).
+// revGen is the current revocation generation.
 func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, decisionID, rev, x5t, acr string, revGen int64) (string, string, error) {
 	idp := str(path(req, "subject", "properties", "issuer"))
 	if idp == "" {
@@ -87,7 +87,7 @@ func (t *TokenSigner) Issue(iss string, req map[string]any, res policy.Result, d
 		for _, o := range res.Obligations {
 			obl = append(obl, o)
 		}
-		claims["ztop_obl"] = obl // types with params, signed (KR-24)
+		claims["ztop_obl"] = obl // types with params, signed
 	}
 	if sid := str(path(req, "context", "session_id")); sid != "" {
 		claims["sid"] = sid

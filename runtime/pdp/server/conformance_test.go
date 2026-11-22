@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Runs the AuthZEN conformance test kit against the PDP server with seeded attributes.
 
@@ -177,7 +177,7 @@ func TestDecisionEvents(t *testing.T) {
 	}
 }
 
-// TestDecisionEventsAggregate: the window's event of repeated permits (EV-1) also meets the spec
+// TestDecisionEventsAggregate: the window's event of repeated permits also meets the spec
 // (envelope rules: a decision event names a decision id; decision.v1 data).
 func TestDecisionEventsAggregate(t *testing.T) {
 	env, pub := startPDP(t)

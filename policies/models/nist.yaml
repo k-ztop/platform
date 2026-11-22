@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-18
 # Purpose: Default NIST type policy model.
 
-# NIST형 기본 정책 모델 (D129, 정책모델 v0.2 5절). 플랫폼 기본·읽기 전용.
+# NIST형 기본 정책 모델 (절). 플랫폼 기본·읽기 전용.
 # 등급 축은 800-63-4 위험 평가의 영향도(High·Moderate·Low)를 빌렸고, 영향도 -> 초기 인증 수준은
 # 800-63-4의 출발점이다(맞춤 조정 가능). 기기·네트워크는 기업 선택이라 약하게 두되, C 등급에 대응하는
 # high는 K-ZTOP 메타정책(완화 불가: C 등급 기기 준수)에 따라 준수 단말이다.

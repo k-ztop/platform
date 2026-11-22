@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-20
 // Purpose: Minimal F5 Connect provider of the fake platform, so a real PEP Agent can register and receive commands.
 
@@ -20,7 +20,7 @@ import (
 // F5 is the part of the fake that plays the F5 Connect provider (REST binding D67) for a real
 // ztop-pep-agent started with -f5-url: registration, status, config and long-polled commands with
 // acks. When the PIP intake takes a SIEM incident the fake sends "reevaluate" for that user to every
-// registered PEP, like the response engine after a signal (KF-PIP-13), so the agent drops its cached
+// registered PEP, like the response engine after a signal, so the agent drops its cached
 // allow and the next request gets the new decision at once instead of after the cache ttl.
 //
 // No enrollment token or certificate is checked (test tool).

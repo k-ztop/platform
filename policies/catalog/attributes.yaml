@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-20
 # Purpose: Default attribute catalog every tenant starts with, so collected values are not dropped.
 
-# 기본 속성 카탈로그 (D137). PCH(예전 PIP)는 카탈로그를 한 번 받으면 카탈로그에 있는 이름만 저장한다.
+# 기본 속성 카탈로그. PCH(예전 PIP)는 카탈로그를 한 번 받으면 카탈로그에 있는 이름만 저장한다.
 # 카탈로그가 비어 있으면 수집 값이 모두 버려지므로(2026-10-20 시험 서버 실측), 설치한 관리 서버가 이 목록을 넣는다.
 # 이름·종류는 spec data-model/catalog/attributes.yaml과 PDP가 읽는 속성(위험·인가·기기 자세·세션 수·대응 엔진 상태)이다.
 # sources "*"는 출처 순서를 두지 않는다는 뜻이다(merge가 max·latest라 순서를 쓰지 않음). 테넌트는 관리 화면에서 속성을 더하거나 고친다.

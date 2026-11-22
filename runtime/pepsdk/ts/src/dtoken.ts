@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Decision token verification for the TypeScript PEP SDK using Web Crypto.
 
-// Decision token verification (D21, RT-02), the same profile as the Go SDK (runtime/pepsdk/
+// Decision token verification, the same profile as the Go SDK (runtime/pepsdk/
 // dtoken): a PEP or protected resource may skip the F1 call only when every check passes; a
 // valid signature alone is never enough. Any failure means "ask the PDP again", never "deny".
 // Only asymmetric algorithms (ES256, ES384, EdDSA, RS256, PS256); none and HMAC are refused.
@@ -58,7 +58,7 @@ export interface Obligation {
   params?: Record<string, unknown>;
 }
 
-/** Claims the profile reads (decision_token_claims.v1); ztop_obl carries obligations with params (KR-24). */
+/** Claims the profile reads (decision_token_claims.v1); ztop_obl carries obligations with params. */
 export interface Claims {
   iss: string;
   sub: string;

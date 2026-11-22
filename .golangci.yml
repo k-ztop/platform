@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-17
 # Purpose: golangci-lint configuration shared by all Go modules in the repository.
 
 # golangci-lint v2 settings for every Go module in this repo (make go-lint).
-# gosec covers the Go part of SAST (M-SUP-01, NSR-8 draft).
+# gosec covers the Go part of SAST (draft).
 version: "2"
 run:
   timeout: 5m

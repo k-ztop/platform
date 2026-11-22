@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-20
 // Purpose: In-memory policy context store with the same commit rules as the SQL store, for tests.
 
@@ -19,14 +19,14 @@ import (
 )
 
 // Memory is a Store in memory with exactly the rules of SQL. It is for tests and samples:
-// the PCH answers /context/v1 only with a durable store (D145).
+// the PCH answers /context/v1 only with a durable store.
 type Memory struct {
 	mu       sync.Mutex
 	dedupe   map[string]memDedupe // source \x00 event_id
 	receipts map[string]Receipt   // receipt_id
 	current  map[string]memValue  // type \x00 id \x00 name \x00 source
 	revision map[string]int64     // type \x00 id
-	tombs    map[string]memTomb   // as current: what was retracted or purged (PCH-T12)
+	tombs    map[string]memTomb   // as current: what was retracted or purged
 	outbox   []Change
 	// consumers: cursor and last contact per change consumer
 	consumers map[string]memConsumer

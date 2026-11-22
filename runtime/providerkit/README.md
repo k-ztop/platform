@@ -1,6 +1,6 @@
 # ztop-providerkit
 
-Provider 프레임워크 최소판 (RT-20, 기초설계 3.4)  
+Provider 프레임워크 최소판  
 Provider framework
 
 - 성숙도: `development` (`metadata.yaml`)
@@ -37,5 +37,5 @@ desc, health, err := providerkit.Check(ctx, conn)   // Provider:test(M5 연결 �
 
 ## 다음
 
-- 코어가 Provider를 부르는 곳: Source `Collect`(RT-13), 정책 엔진 `Evaluate`(RT-21), 암호 SPI(RT-22).
+- 코어가 Provider를 부르는 곳: Source `Collect`, 정책 엔진 `Evaluate`, 암호 SPI.
 - 관리 서버의 `Provider` kind·연결 시험(M5)과 잇기.

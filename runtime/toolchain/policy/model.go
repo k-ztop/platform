@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Policy model types and checks: access-condition matrix, allow policies and response rules.
 
@@ -89,7 +89,7 @@ type Cell struct {
 	Restricted        *Restricted      `json:"restricted,omitempty"`
 }
 
-// Restricted is RestrictedAccess (KR-35 (안), NIST SP 1800-35 C-6·H-6): when the device or
+// Restricted is RestrictedAccess (KR-35, NIST SP 1800-35 C-6·H-6): when the device or
 // network condition named in When fails, an action in Actions is still allowed with the
 // obligations the PEP must carry out (permit_conditional, ALLOW_RESTRICTED); other actions, a
 // PEP that cannot carry them out, and evaluation errors keep the deny.

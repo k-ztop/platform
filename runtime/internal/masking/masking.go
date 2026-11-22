@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Pseudonymizes personal data in events with a keyed HMAC.
 
-// Package masking pseudonymises personal data in events (RT-15, D80, basic design 5.5):
+// Package masking pseudonymises personal data in events:
 // hmac-sha256:<kid>:<base64url> with the tenant's masking subkey from ztop-crypto. The same
 // value masks to the same string in every component (correlation), nobody without the key can
 // reverse it; values with few possibilities can still be guessed by the key holder, so masked

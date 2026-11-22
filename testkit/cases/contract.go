@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance cases for the contract between the Java management server and the Go policy tool.
 
@@ -17,7 +17,7 @@ import (
 )
 
 // Java ↔ Go contract (architecture v0.3 13.4): the management server calls the Go policy tool
-// (MS-6) for validate (M5), simulate/replay (M6) and bundle build (M7). The transport (KR-7,
+// for validate (M5), simulate/replay (M6) and bundle build (M7). The transport (KR-7,
 // draft) is a process: `ztop-policytool <command>` with one JSON document on stdin and one on
 // stdout. The bundle content and digest must be byte-identical to the management server's
 // Canonical JSON (kr.ztop.manager.common.Canonical), so both sides test the same vectors in

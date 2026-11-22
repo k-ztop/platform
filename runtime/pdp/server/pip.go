@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Interfaces for reading entity attributes from the PIP with validity and missing reasons.
 
@@ -32,7 +32,7 @@ type F2Result struct {
 	Until   map[string]time.Time
 	Missing map[string]string
 	// Meta keeps where each value came from (source, observed_at, stale); the F2 answer has
-	// them and they used to be dropped (RFC 0001 3.14).
+	// them and they used to be dropped.
 	Meta map[string]AttributeMeta
 	// SnapshotID and Revision come from the policy context query (ContextClient): the
 	// snapshot read and the entity's context revision. Empty and -1 with F2.
@@ -51,7 +51,7 @@ type DetailedSource interface {
 type EntityLookup struct {
 	Type, ID string
 	// Kind is the alias kind of ID when it is not the canonical id: "mac" for a device the PEP
-	// knows only by its MAC (D175). The policy context query sends it as the entity authority,
+	// knows only by its MAC. The policy context query sends it as the entity authority,
 	// which the PCH resolves through its alias table; other sources do not resolve it.
 	Kind  string
 	Names []string
@@ -94,7 +94,7 @@ type PIPClient struct {
 	URL  string
 	HTTP *http.Client
 	// StaleAsMissing turns a value F2 marks stale (older than its catalog max_age) into a
-	// missing one with reason STALE instead of using it as current (D140).
+	// missing one with reason STALE instead of using it as current.
 	StaleAsMissing bool
 }
 

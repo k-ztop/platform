@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance cases for the read-only ztop-ldap directory view.
 
@@ -17,7 +17,7 @@ import (
 	"github.com/k-ztop/platform/testkit/kit"
 )
 
-// ztop-ldap (D13, D22, D53): read-only LDAP v3 view of a tenant. The fixture directory
+// ztop-ldap: read-only LDAP v3 view of a tenant. The fixture directory
 // (fixtures.LDAPDirectory) is loaded in the target; bind passwords are checked by the verifier
 // (Keycloak extension in production, KR-14), so the cases get a working password from the
 // LDAPPassword hook and skip without it.

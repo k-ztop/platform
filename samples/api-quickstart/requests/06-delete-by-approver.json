@@ -1,0 +1,5 @@
+{
+  "subject": {"type": "user", "id": "lee", "properties": {"acr": "loa1", "groups": ["staff", "approvers"]}},
+  "resource": {"type": "document", "id": "/quickstart/docs/notice"},
+  "action": {"name": "delete"}
+}

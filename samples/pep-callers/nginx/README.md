@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 SPDX-License-Identifier: Apache-2.0
 
-Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 Created: 2026-10-21
 Purpose: How the NGINX auth_request caller sample asks the PEP Agent, with and without device certificates (mTLS).
 -->
@@ -31,7 +31,7 @@ NGINX가 요청마다 PEP Agent(`/auth_request`)에 묻고 2xx면 통과, 401이
 2. **NGINX 검증**: `ssl_verify_client on`, `ssl_client_certificate`에 기기 CA. 인증서가 없거나(496) 검증에 실패하면(495) PEP에 묻지 않고 403으로 끝낸다. 폐기 목록은 `ssl_crl`.
 3. **기기 id 꺼내기**: NGINX(오픈 소스)에는 SAN을 읽는 변수가 없어, 검증을 통과한 인증서(`$ssl_client_verify` = `SUCCESS`) 주체의 맨 앞 CN을 `map`으로 꺼낸다. 그래서 `ssl_client_certificate`에는 **기기 인증서만 발급하는 CA**만 둔다. 사용자·서버 인증서도 발급하는 CA를 두면 그 CN이 기기 id로 통과한다. Envoy는 같은 인증서의 URI SAN(`%DOWNSTREAM_PEER_URI_SAN%`)을 쓴다.
 4. **위조 방지**: `/auth_request`와 앱으로 가는 요청 모두 `proxy_set_header x-ztop-device-id $ztop_device_id;`로 덮는다. 값이 비면 NGINX는 그 머리를 보내지 않으므로, 클라이언트가 직접 붙인 `x-ztop-device-id`는 PEP Agent와 앱에 닿지 않는다.
-5. **PEP Agent 설정**: `-gateway-device-header x-ztop-device-id`(환경 `ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER`)로 켠다. Agent는 이 머리를 **믿는 게이트웨이 주소**에서 온 요청에서만 쓴다(`-gateway-device-from`, 기본 루프백 = 같은 서버의 NGINX). NGINX가 다른 서버에 있으면 그 주소를 `-gateway-device-from`에 적고, Agent가 그 주소에서 닿는 곳에서 듣게 한다. 자세한 것은 [PEP Agent README](../../../runtime/pep-agent/README.md)의 "기기 id".
+5. **PEP Agent 설정**: `-gateway-device-header x-ztop-device-id`(환경 `ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER`)로 켠다. Agent는 이 머리를 **믿는 게이트웨이 주소**에서 온 요청에서만 쓴다(`-gateway-device-from`, 기본 루프백 = 같은 서버의 NGINX). NGINX가 다른 서버에 있으면 그 주소를 `-gateway-device-from`에 적고, Agent가 그 주소에서 닿는 곳에서 듣게 한다. 자세한 것은 PEP Agent README의 "기기 id".
 
 설치판 PEP Agent의 설정 파일(`/etc/k-ztop/config/runtime/ztop-pep-agent.env`)은 설치기가 쓴다. 이 두 값은 설치 답변 `spec.pepAgent`에 적고 설치기를 다시 실행한다. 설치기가 `ZTOP_PEPAGENT_GATEWAY_DEVICE_HEADER`·`ZTOP_PEPAGENT_GATEWAY_DEVICE_FROM`으로 넣고 PEP Agent를 다시 띄운다.
 

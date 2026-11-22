@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Decision procedure for bundles that carry a policy model: mandatory, risk, permission and step-up stages.
 
@@ -34,10 +34,10 @@ const (
 	AllowRestricted = "ALLOW_RESTRICTED" // KR-35: permitted with the cell's restricted-access obligations
 	DenyCell        = "DENY_CELL"
 	DenyDevice      = "DENY_DEVICE"
-	// DeviceNotManaged and DeviceIDWeak follow DENY_DEVICE for a device known by its MAC (D175).
+	// DeviceNotManaged and DeviceIDWeak follow DENY_DEVICE for a device known by its MAC.
 	DeviceNotManaged = "DEVICE_NOT_MANAGED"
 	DeviceIDWeak     = "DEVICE_ID_WEAK"
-	// Input.DeviceAssurance values (D175).
+	// Input.DeviceAssurance values.
 	DeviceAssuranceLow        = "low"
 	DeviceUnmanaged           = "unmanaged"
 	DenyNetwork               = "DENY_NETWORK"
@@ -49,7 +49,7 @@ const (
 // Attributes the formula reads besides risk, clearance and posture (KR-28, draft names).
 const (
 	AttrActiveSessions = "session.active_count" // concurrent sessions of the subject; absent = not checked
-	// PDP state written by the response engine's playbooks (KR-29, RT-10), on the subject or its
+	// PDP state written by the response engine's playbooks, on the subject or its
 	// device: PB-2 step-up, PB-3 shorter decisions, PB-4 sign in again.
 	AttrRespStepUp      = "response.step_up"          // {"acr_values": "loa3"}
 	AttrRespTTL         = "response.decision_ttl_max" // seconds
@@ -125,7 +125,7 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 		}
 	}
 	action := str(path(req, "action", "name"))
-	restrictedBy := ""  // the deny code restricted access replaced (KR-35)
+	restrictedBy := ""  // the deny code restricted access replaced
 	restrictedWhy := "" // what more it said (DEVICE_NOT_MANAGED of a MAC, D175)
 	if cell.Device != nil && cell.Device.Trust != "none" && !skipDevice {
 		if code, why := deviceCheck(req, in, cell.Device); code != "" {
@@ -367,7 +367,7 @@ func withWhy(out Result, why string) Result {
 
 // deviceCheck returns "" when the subject's device meets the requirement, DENY_DEVICE when it
 // does not or no device was presented, and EVAL_* when the posture is unknown. The second value
-// says more about a DENY_DEVICE of a device known by its MAC (D175): DEVICE_NOT_MANAGED, or
+// says more about a DENY_DEVICE of a device known by its MAC: DEVICE_NOT_MANAGED, or
 // DEVICE_ID_WEAK on a C resource (a MAC can be forged: low assurance meets the device condition
 // up to S only).
 func deviceCheck(req map[string]any, in Input, d *Device) (string, string) {

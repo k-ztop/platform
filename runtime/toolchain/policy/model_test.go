@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Tests for policy models, using the platform default policy resources.
 
@@ -413,7 +413,7 @@ func TestResponseState(t *testing.T) {
 	}
 }
 
-// restrictedBundle is the n2sf model with restricted access (KR-35) on user.S for a device that
+// restrictedBundle is the n2sf model with restricted access on user.S for a device that
 // is not managed (C-6, BYOD) and on user.C for remote access (H-6).
 func restrictedBundle(t *testing.T) *Bundle {
 	t.Helper()
@@ -484,7 +484,7 @@ func TestRestrictedAccess(t *testing.T) {
 	}
 }
 
-// Restricted access is checked like every relaxation (KR-35).
+// Restricted access is checked like every relaxation.
 func TestRestrictedMetaPolicy(t *testing.T) {
 	m := &Model{Levels: []Level{{Name: "C", N2SFGrades: []string{"C"}}, {Name: "O"}}}
 	base := Cell{Device: &Device{Trust: "managed"}}

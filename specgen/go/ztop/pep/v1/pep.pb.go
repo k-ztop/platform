@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-17
 // Purpose: Protobuf and gRPC definition of the streaming connection between a PEP and its provider.
 
-// K-ZTOP F5 Connect — PEP (Agent or device) <-> F5 provider, gRPC binding (D67). [draft]
+// K-ZTOP F5 Connect — PEP (Agent or device) <-> F5 provider, gRPC binding. [draft]
 //
 // One bidirectional stream per PEP and tenant. The REST binding (api/runtime/pep.openapi.yaml)
 // carries the same messages; its JSON schemas live in api/runtime/schemas/pep_*.v1.schema.json and
@@ -1171,7 +1171,7 @@ func (x *EntityRef) GetId() string {
 	return ""
 }
 
-// Command is an enforcement command (TTA-2 5.7.3): idempotent by command_id, ordered by
+// Command is an enforcement command: idempotent by command_id, ordered by
 // command_seq per PEP, not run after expires_at.
 type Command struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -1182,7 +1182,7 @@ type Command struct {
 	IssuedAt   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`
 	ExpiresAt  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	Params     *structpb.Struct       `protobuf:"bytes,7,opt,name=params,proto3" json:"params,omitempty"`
-	// Optional fields of the policy context profile (RFC 0001 3.10). Older PEPs ignore them.
+	// Optional fields of the policy context profile. Older PEPs ignore them.
 	ActionRequestId string `protobuf:"bytes,8,opt,name=action_request_id,json=actionRequestId,proto3" json:"action_request_id,omitempty"`
 	DecisionId      string `protobuf:"bytes,9,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`
 	PolicyRevision  string `protobuf:"bytes,10,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
@@ -1401,7 +1401,7 @@ type Ack struct {
 	Result         AckResult              `protobuf:"varint,3,opt,name=result,proto3,enum=ztop.pep.v1.AckResult" json:"result,omitempty"`
 	Detail         string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	AckedAt        *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=acked_at,json=ackedAt,proto3" json:"acked_at,omitempty"`
-	// Optional (RFC 0001 3.10).
+	// Optional.
 	PepId           string       `protobuf:"bytes,6,opt,name=pep_id,json=pepId,proto3" json:"pep_id,omitempty"`
 	AppliedRevision int64        `protobuf:"varint,7,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
 	ErrorCode       AckErrorCode `protobuf:"varint,8,opt,name=error_code,json=errorCode,proto3,enum=ztop.pep.v1.AckErrorCode" json:"error_code,omitempty"`

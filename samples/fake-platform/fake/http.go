@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: HTTP handlers of the fake platform: PEP Agent windows and PIP intake endpoints.
 
@@ -35,7 +35,7 @@ func (p *Platform) Handler() http.Handler {
 	mux.HandleFunc("POST /pip/v1/ingest", p.ingest)
 	mux.HandleFunc("POST /pip/v1/sources/{source}/events", p.sourceEvents)
 	mux.HandleFunc("POST /pip/v1/sources/{source}/bulk", p.bulk)
-	mux.HandleFunc("POST /context/v1/sources/{source}/records", p.sourceEvents) // the same feeds in the new contract (D174)
+	mux.HandleFunc("POST /context/v1/sources/{source}/records", p.sourceEvents) // the same feeds in the new contract
 	mux.HandleFunc("POST /context/v1/sources/{source}/records:bulk", p.bulk)
 	mux.HandleFunc("GET /fake/token", func(w http.ResponseWriter, r *http.Request) {
 		acr := r.URL.Query().Get("acr")

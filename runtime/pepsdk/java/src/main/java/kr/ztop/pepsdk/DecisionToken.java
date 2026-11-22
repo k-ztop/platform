@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: Decision token verification for the Java PEP SDK.
 
@@ -38,7 +38,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Decision token verification (D21, RT-02), the same profile as the Go SDK
+ * Decision token verification, the same profile as the Go SDK
  * (runtime/pepsdk/dtoken): a PEP or protected resource may skip the F1 call only when every
  * check passes; a valid signature alone is never enough. Any failure means "ask the PDP
  * again", never "deny". Only asymmetric algorithms (ES256, ES384, EdDSA, RS256, PS256); none and

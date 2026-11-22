@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-20
-// Purpose: ContextResolver of the PDP: reads the PCH policy context query instead of F2, keeping quality and validity (RFC 0001 3.14).
+// Purpose: ContextResolver of the PDP: reads the PCH policy context query instead of F2, keeping quality and validity.
 
 package server
 
@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// ContextClient reads attributes with POST /context/v1/query (RFC 0001 3.6) and implements
+// ContextClient reads attributes with POST /context/v1/query and implements
 // DetailedSource, so the decision code is the same as with F2. Differences from F2:
 //   - the end of validity of a value is its usable_until (expiry and max age together);
 //   - a value whose quality is unknown is not used: it is missing with QUALITY_INSUFFICIENT
@@ -42,7 +42,7 @@ type ContextClient struct {
 	noSelector atomic.Bool
 }
 
-// contextQuery is the body of POST /context/v1/query (RFC 0001 3.6).
+// contextQuery is the body of POST /context/v1/query.
 type contextQuery struct {
 	SchemaVersion string           `json:"schema_version"`
 	TenantID      string           `json:"tenant_id"`

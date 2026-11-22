@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-19
 // Purpose: AuthZEN request and decision types for the Java PEP SDK.
 
@@ -34,7 +34,7 @@ public final class Model {
 
     public static final String DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
     public static final String ALLOW_FAILSAFE = "ALLOW_FAILSAFE";
-    /** A permit decided twice on a context that changed meanwhile is not used (PCH-T22). */
+    /** A permit decided twice on a context that changed meanwhile is not used. */
     public static final String POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";
     public static final String DENY_OBLIGATION_UNSUPPORTED = "DENY_OBLIGATION_UNSUPPORTED";
 

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Minimal provider framework: gRPC over mTLS Serve, Dial and Check for plug-in providers, plus the manifest type.
 
-// Package providerkit is the minimal provider framework (RT-20, basic design 3.4): a provider
+// Package providerkit is the minimal provider framework: a provider
 // (plug-in) is its own process - a container, or in host mode its own systemd service - that
 // serves gRPC over mTLS with the core: the common ztop.spi.v1.ProviderService (Describe,
 // Configure, Health) plus the service of its slot (slots/slots.yaml).

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-22
 // Purpose: One spelling of device MAC addresses for the RADIUS gateway, the PDP and the PCH.
 
-// Package macaddr writes a device MAC address one way (D175): lower case hex pairs with colons,
+// Package macaddr writes a device MAC address one way: lower case hex pairs with colons,
 // aa:bb:cc:dd:ee:ff, as device.posture mac_addresses carries it. The RADIUS gateway turns a
 // Calling-Station-Id into it, the PDP looks the device up with it, the PCH links devices by it.
 package macaddr

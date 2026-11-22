@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Verifies OIDC tokens from several issuers and maps claims to subject properties.
 
-// Package idtoken verifies OIDC ID or access tokens from several issuers (RT-25): the tenant's
+// Package idtoken verifies OIDC ID or access tokens from several issuers: the tenant's
 // IdP and the IdentityProviders it trusts. A verified token gives subject properties: issuer,
 // acr, amr, auth_time, sid and the claims named by the issuer's ClaimMapping rules. Only a
 // verified token may supply them; unverified PEP properties stay under the attribute contract.

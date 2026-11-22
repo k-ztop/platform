@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance fixture with policies, seed attributes and expected decisions for the testkit.
 
@@ -257,7 +257,7 @@ func LDAPUserDN(name string) string { return "uid=" + name + ",ou=people," + LDA
 func LDAPGroupDN(name string) string { return "cn=" + name + ",ou=groups," + LDAPBaseDN }
 
 // LDAPDirectory is the directory snapshot ztop-ldap loads (-directory-file): users and groups
-// of each tenant. Passwords are never in it; binds go to the verifier (KR-14).
+// of each tenant. Passwords are never in it; binds go to the verifier.
 func LDAPDirectory() map[string]any {
 	names := map[string]string{"alice": "Alice Kim", "bob": "Bob Lee", "carol": "Carol Park", "mallory": "Mallory Choi"}
 	groups := map[string][]any{}

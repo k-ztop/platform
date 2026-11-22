@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance test runner core: case definitions, targets, environment and result statuses.
 
@@ -44,11 +44,11 @@ const (
 	TargetPIP      = "pip"      // F2 attributes, F4 SSF receiver (ztop-pip module, D63)
 	TargetEvents   = "events"   // F3 publish
 	TargetMgmt     = "mgmt"     // M1~M9 and F5 REST binding (management server, <tenant>-admin. host)
-	TargetAdapter  = "adapter"  // KISA compatibility adapter (D59)
+	TargetAdapter  = "adapter"  // KISA compatibility adapter
 	TargetPEPAgent = "pepagent" // PEP Agent local decision endpoint (started by a hook)
 	TargetSpec     = "spec"     // the spec checkout only, no server
 	TargetTool     = "tool"     // Go policy tool (validate, simulate, build; MS-6), run by a hook
-	TargetCrypto   = "crypto"   // ztop-crypto internal API (KR-12)
+	TargetCrypto   = "crypto"   // ztop-crypto internal API
 	TargetLDAP     = "ldap"     // ztop-ldap, URL ldap:// or ldaps://
 	TargetTLS      = "tls"      // every configured HTTPS target (TLS key exchange), no URL of its own
 )
@@ -84,7 +84,7 @@ type Hooks struct {
 	// RegisterTransmitter registers an SSF transmitter (issuer + JWKS JSON) with the receiver
 	// under test, as the Source resource (slot signal.ssf) would. Used by T-SSF.
 	RegisterTransmitter func(issuer string, jwks []byte, audience string) error
-	// PolicyTool runs the Go policy tool (MS-6) with args and stdin and returns stdout.
+	// PolicyTool runs the Go policy tool with args and stdin and returns stdout.
 	// cmd/ztop-testkit sets it from -policytool <binary>. Used by T-CON.
 	PolicyTool func(args []string, stdin []byte) ([]byte, error)
 	// LDAPPassword returns a password the LDAP target's bind verifier accepts for a fixture user.
@@ -119,7 +119,7 @@ type Env struct {
 	PEPClients map[string]*http.Client
 	// PepID is the PEP ID of the main client certificate (URI SAN urn:ztop:pep:<id>) on a live
 	// installation: requests for the fixture's PEP (DefaultPEP) carry it as context.pep_id, since
-	// a PDP that checks certificates refuses a pep_id that is not the caller's (KR-34).
+	// a PDP that checks certificates refuses a pep_id that is not the caller's.
 	PepID string
 	// ProviderManifests are provider.yaml files checked by T-PRV (Provider slot conformance).
 	ProviderManifests []string

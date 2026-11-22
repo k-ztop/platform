@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-17
 // Purpose: Protobuf definition of the common provider service every extension provider implements.
 
-// K-ZTOP extension SPI — common provider service (basic design 3.4). [draft]
+// K-ZTOP extension SPI — common provider service. [draft]
 //
 // Every provider (plug-in) runs as its own process or container and speaks gRPC over mTLS with
 // the core. Each provider serves ProviderService plus the service of its slot (slots/slots.yaml).

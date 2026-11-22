@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-17
 // Purpose: Entry point of the tenant PDP service with flags and environment configuration.
 
-// Command ztop-pdp is the tenant PDP: F1 AuthZEN 1.0 endpoints, decision tokens (D21) and
+// Command ztop-pdp is the tenant PDP: F1 AuthZEN 1.0 endpoints, decision tokens and
 // decision events (F3).
 //
 //	ztop-pdp -listen 127.0.0.1:8181 -tenant default -public-base https://default.<server> \
@@ -73,7 +73,7 @@ func run(args []string, stdout io.Writer) int {
 	clientID := fs.String("client-id", env("CLIENT_ID", ""), "runtime ApiClient client_id")
 	idpAud := fs.String("idp-audiences", env("IDP_AUDIENCES", ""), "accepted aud values of subject tokens from the management server's IdentityProviders (comma-separated; empty = not checked)")
 	mgmtEvery := fs.Duration("mgmt-interval", envDur("MGMT_INTERVAL", 30*time.Second), "how often the management resources (IdentityProvider, ClaimMapping) are read again")
-	idpFile := fs.String("idp-file", env("IDP_FILE", ""), "trusted token issuers [{name, issuer, jwks_uri, audiences, claim_mappings}] for subject.properties.id_token (RT-25)")
+	idpFile := fs.String("idp-file", env("IDP_FILE", ""), "trusted token issuers [{name, issuer, jwks_uri, audiences, claim_mappings}] for subject.properties.id_token")
 	revDSN := fs.String("revocation-dsn-file", env("REVOCATION_DSN_FILE", ""), "file holding the PostgreSQL DSN of the tenant schema (token_revocations); empty = in memory")
 	clientSecret := fs.String("client-secret-file", env("CLIENT_SECRET_FILE", ""), "file holding the runtime ApiClient secret")
 	bundleKeys := fs.String("bundle-keys", env("BUNDLE_KEYS", ""), "PEM public keys trusted for bundle signatures")
@@ -85,20 +85,20 @@ func run(args []string, stdout io.Writer) int {
 	unknownQuality := fs.String("pip-context-unknown-quality", env("PIP_CONTEXT_UNKNOWN_QUALITY", "missing"), "with -pip-context-api, a value without quality evidence (quality unknown: written by the older /pip/v1 paths, feeds, the response engine): missing = not used (QUALITY_INSUFFICIENT), use = used as F2 does")
 	staleMissing := fs.Bool("stale-as-missing", env("STALE_AS_MISSING", "true") != "false", "F2 values marked stale count as missing (STALE), not as current (D140)")
 	eventsURL := fs.String("events-url", env("EVENTS_URL", ""), "ztop-events base URL (F3); empty = no events")
-	// EV-1 (안): repeated plain permits summed per window; all = every decision one by one
+	// EV-1: repeated plain permits summed per window; all = every decision one by one
 	decisionEvents := fs.String("decision-events", env("DECISION_EVENTS", "aggregate"), "decision events: aggregate (repeated plain permits per window) or all")
 	decisionWindow := fs.Duration("decision-window", envDur("DECISION_WINDOW", time.Minute), "decision events: aggregation window")
-	eventSenders := fs.Int("event-senders", envInt("EVENT_SENDERS", 4), "decision event batches sent to ztop-events at the same time (PF-3)")
+	eventSenders := fs.Int("event-senders", envInt("EVENT_SENDERS", 4), "decision event batches sent to ztop-events at the same time")
 	pepsFile := fs.String("peps-file", env("PEPS_FILE", ""), "PEP attribute contracts [{name, attribute_contract}] (development; with -bundle-url they come from GET /mgmt/v1/peps)")
 	cert := fs.String("tls-cert", env("TLS_CERT", ""), "server certificate (PEM)")
 	key := fs.String("tls-key", env("TLS_KEY", ""), "server key (PEM)")
 	clientCA := fs.String("client-ca", env("CLIENT_CA", ""), "CA for PEP client certificates (mTLS)")
 	trusted := fs.String("trusted-proxies", env("TRUSTED_PROXIES", ""), "comma-separated proxy addresses whose X-Forwarded-Tls-Client-Cert is read (IN-01, Traefik passTLSClientCert); the certificate must verify against -client-ca")
-	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls (RT-27)")
+	mtlsCert := fs.String("mtls-cert", env("MTLS_CERT", ""), "this component's client certificate for F2/F3 calls")
 	mtlsKey := fs.String("mtls-key", env("MTLS_KEY", ""), "its key (PEM)")
-	engines := fs.String("engines", env("ENGINES", ""), "external policy engines bundles may use (RT-21): authzen (external AuthZEN PDP over HTTPS), provider (engine provider over the SPI, -mtls-* certificate); comma-separated, empty = OPA only")
+	engines := fs.String("engines", env("ENGINES", ""), "external policy engines bundles may use: authzen (external AuthZEN PDP over HTTPS), provider (engine provider over the SPI, -mtls-* certificate); comma-separated, empty = OPA only")
 	mtlsCA := fs.String("mtls-ca", env("MTLS_CA", ""), "CA of the F2/F3 server certificates (PEM)")
-	metricsOn := fs.Bool("metrics", env("METRICS", "") == "true", "serve GET /metrics in the Prometheus text format (RT-28, optional profile)")
+	metricsOn := fs.Bool("metrics", env("METRICS", "") == "true", "serve GET /metrics in the Prometheus text format (optional profile)")
 	insecure := fs.Bool("insecure", env("INSECURE", "") == "true", "development only: no client certificate, trust context.pep_id")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -133,7 +133,7 @@ func run(args []string, stdout io.Writer) int {
 			cfg.ActionCallers = append(cfg.ActionCallers, c)
 		}
 	}
-	// F2/F3 with this PDP's client certificate (RT-27).
+	// F2/F3 with this PDP's client certificate.
 	pipHTTP, err := mtls.Client(*mtlsCert, *mtlsKey, *mtlsCA, 2*time.Second)
 	if err != nil {
 		log.Error("client certificate", "err", err)
@@ -271,7 +271,7 @@ func run(args []string, stdout io.Writer) int {
 		}
 		go f.Run(ctx, srv)
 		if *pepsFile == "" {
-			// PEP attribute contracts from the management API with the same token (KR-4, RT-04).
+			// PEP attribute contracts from the management API with the same token.
 			pf := &server.PepFetcher{Base: *bundleURL, HTTP: &http.Client{Timeout: 20 * time.Second}, Token: f.Token, Log: log}
 			go pf.Run(ctx, cfg.Peps)
 		}

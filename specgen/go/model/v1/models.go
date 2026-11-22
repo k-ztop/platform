@@ -68,7 +68,7 @@ type AccessAction struct {
 // item).
 type AccessActionProperties map[string]interface{}
 
-// AuthZEN 1.0 Context with K-ZTOP environment attributes (TTA-2 5.3.2). In K-ZTOP,
+// AuthZEN 1.0 Context with K-ZTOP environment attributes. In K-ZTOP,
 // time, pep_id and session_id are expected; pep_id must equal the identity derived
 // from the PEP client certificate.
 type AccessContext struct {
@@ -93,7 +93,7 @@ type AccessContext struct {
 	Risk *Risk `json:"risk,omitempty,omitzero"`
 
 	// When the user session ends (its max lifetime or idle limit, whichever is
-	// first); the PDP caps the decision ttl to the time left (D127, M-7). [draft]
+	// first); the PDP caps the decision ttl to the time left. [draft]
 	SessionExpiresAt *time.Time `json:"session_expires_at,omitempty,omitzero"`
 
 	// User session.
@@ -162,7 +162,7 @@ type AccessEvaluationsResponse struct {
 	Evaluations []Decision `json:"evaluations"`
 }
 
-// AuthZEN 1.0 Resource with K-ZTOP standard properties (TTA-3 5.3). Not the
+// AuthZEN 1.0 Resource with K-ZTOP standard properties. Not the
 // managed 'Resource' kind.
 type AccessResource struct {
 	// ID corresponds to the JSON schema field "id".
@@ -211,7 +211,7 @@ type AccessSearchResponseContext map[string]interface{}
 // Subject, resource or action entity.
 type AccessSearchResponseResultsElem map[string]interface{}
 
-// AuthZEN 1.0 Subject with K-ZTOP standard properties (TTA-3 5.3). Unknown
+// AuthZEN 1.0 Subject with K-ZTOP standard properties. Unknown
 // properties are allowed and must be ignored by receivers that do not know them
 // (AuthZEN 10.1.1).
 type AccessSubject struct {
@@ -258,8 +258,8 @@ type ActionApproval struct {
 	State string `json:"state"`
 }
 
-// The PDP's answer to an ActionRequest (RFC 0001 3.8): POST
-// /context/v1/action-decisions, asked by the management server (PA) only (D131).
+// The PDP's answer to an ActionRequest: POST
+// /context/v1/action-decisions, asked by the management server (PA) only.
 // Checked in order: the source's allowed actions, the target scope, evidence and
 // validity, the response policy revision, resource impact and maximum effect, PEP
 // capability, whether approval is needed. Only an approve leads to F5 commands.
@@ -274,7 +274,7 @@ type ActionDecision struct {
 	// DecidedAt corresponds to the JSON schema field "decided_at".
 	DecidedAt time.Time `json:"decided_at"`
 
-	// UUIDv7 (D35).
+	// UUIDv7.
 	DecisionID string `json:"decision_id"`
 
 	// Effect corresponds to the JSON schema field "effect".
@@ -410,7 +410,7 @@ const ActionRequestStatePendingApproval ActionRequestState = "pending_approval"
 const ActionRequestStateRejected ActionRequestState = "rejected"
 
 // State of an ActionRequest (GET /context/v1/action-requests/{id}, answers of POST
-// and :cancel) on the management server (D131). status follows the ResponseAction
+// and :cancel) on the management server. status follows the ResponseAction
 // states plus pending_approval and rejected; the received, validated and
 // evaluating steps inside show as accepted. applied means every remaining target
 // PEP confirmed the effect; a PEP that answered failed + unknown_session is not a
@@ -424,7 +424,7 @@ type ActionStatus struct {
 	ActionRequestID *string `json:"action_request_id,omitempty,omitzero"`
 
 	// The ApprovalRequest (request_type ActionRequest, target the ResponseAction)
-	// when the PDP answered pending_approval (D142): approved sends the commands,
+	// when the PDP answered pending_approval: approved sends the commands,
 	// rejected or withdrawn ends the request as rejected (approval_rejected),
 	// request_expires_at passing first ends it as expired and cancels the approval.
 	ApprovalRequest *ActionApproval `json:"approval_request,omitempty,omitzero"`
@@ -482,7 +482,7 @@ type ActionStatus struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Administrator (D81, TTA-3 5.8.1).
+// Administrator.
 type Admin struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -500,8 +500,8 @@ type Admin struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-// One management terminal IP (DF-13, M-ADM-01, G-11). An empty list denies
-// everyone. Adding and removing needs MFA re-check (M-ADM-06). [draft]
+// One management terminal IP. An empty list denies
+// everyone. Adding and removing needs MFA re-check. [draft]
 type AdminAccessIP struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -638,7 +638,7 @@ type AllowPolicyRef struct {
 	PolicySet string `json:"policy_set"`
 }
 
-// Console appearance (PF-18, D32, D77, UI-8). [draft]
+// Console appearance. [draft]
 type Appearance struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -679,7 +679,7 @@ type ApplyRequest struct {
 	Resources []ResourceEnvelope `json:"resources"`
 }
 
-// M3 Apply response (basic design 3.0). A change that needs approval returns phase
+// M3 Apply response. A change that needs approval returns phase
 // InReview and approval_request.
 type ApplyResponse struct {
 	// Results corresponds to the JSON schema field "results".
@@ -710,7 +710,7 @@ type ApplyResult struct {
 	Version int `json:"version"`
 }
 
-// Body of POST /mgmt/v1/approval-requests/{id}:approve, :reject and :cancel (G-2).
+// Body of POST /mgmt/v1/approval-requests/{id}:approve, :reject and :cancel.
 // The server checks that order is the current step, that the caller may act on it
 // (role or delegation) and is not the requester (cancel: only the requester), then
 // updates history, current_step and state. A repeated identical action is not
@@ -726,7 +726,7 @@ type ApprovalActionRequest struct {
 	Order int `json:"order"`
 }
 
-// Approval delegation (D71). [draft] fields.
+// Approval delegation. [draft] fields.
 type ApprovalDelegation struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -787,7 +787,7 @@ type ApprovalHistoryEntry struct {
 	Role *string `json:"role,omitempty,omitzero"`
 }
 
-// Approval line (D20, TTA-3 5.11).
+// Approval line.
 type ApprovalLine struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -827,9 +827,9 @@ type ApprovalMode string
 const ApprovalModeBuiltin ApprovalMode = "builtin"
 const ApprovalModeWorkflow ApprovalMode = "workflow"
 
-// Approval record (D20, TTA-3 5.11). Server-only: Apply cannot write it (422).
-// Approvers act through POST /mgmt/v1/approval-requests/{id}:approve, :reject and
-// :cancel (G-2).
+// Approval record. Server-only: Apply cannot write it (422).
+// Approvers act through POST /mgmt/v1/approval-requests/{id}:approve, :reject and:
+// cancel.
 type ApprovalRequest struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -976,7 +976,7 @@ const AttributeSourceIdpAssertion AttributeSource = "idp_assertion"
 const AttributeSourcePep AttributeSource = "pep"
 const AttributeSourcePip AttributeSource = "pip"
 
-// One attribute value (TTA-3 5.5). Merge rule: highest-priority source within
+// One attribute value. Merge rule: highest-priority source within
 // freshness_ttl.
 type AttributeValue struct {
 	// Entity corresponds to the JSON schema field "entity".
@@ -984,7 +984,7 @@ type AttributeValue struct {
 
 	// End of validity (value ttl or attribute TTL). After it F2 reports the attribute
 	// missing with EXPIRED; the PDP caps the decision ttl at the earliest expires_at
-	// of the attributes it used (KF-PIP-13). Absent: no limit. [draft]
+	// of the attributes it used. Absent: no limit. [draft]
 	ExpiresAt *time.Time `json:"expires_at,omitempty,omitzero"`
 
 	// Attribute name area.name, lower case (e.g. risk.score).
@@ -1011,7 +1011,7 @@ const AttributeValueTypeNumber AttributeValueType = "number"
 const AttributeValueTypeObject AttributeValueType = "object"
 const AttributeValueTypeString AttributeValueType = "string"
 
-// F2 Attributes request (TTA-2 5.4). F2 reads the attribute cache only; it never
+// F2 Attributes request. F2 reads the attribute cache only; it never
 // re-collects from sources synchronously. [draft]
 type AttributesRequest struct {
 	// Entities corresponds to the JSON schema field "entities".
@@ -1025,7 +1025,7 @@ type AttributesRequest struct {
 	Names []string `json:"names"`
 }
 
-// F2 Attributes response (TTA-2 5.4).
+// F2 Attributes response.
 type AttributesResponse struct {
 	// Missing corresponds to the JSON schema field "missing".
 	Missing []MissingAttribute `json:"missing"`
@@ -1034,7 +1034,7 @@ type AttributesResponse struct {
 	Values []AttributeValue `json:"values"`
 }
 
-// Export of event search results (M-LOG-05, G-9). Runs once on the first Apply;
+// Export of event search results. Runs once on the first Apply;
 // the file is signed with the tenant key by default (detached JWS) and optionally
 // encrypted to a recipient key (JWE). Download from
 // .../audit-exports/{id}/content. The export itself is audited. [draft]
@@ -1065,7 +1065,7 @@ type AuditExportSpec struct {
 	// The file is deleted after this time.
 	ExpiresAt *time.Time `json:"expires_at,omitempty,omitzero"`
 
-	// AIP-160 (D79).
+	// AIP-160.
 	Filter *string `json:"filter,omitempty,omitzero"`
 
 	// Format corresponds to the JSON schema field "format".
@@ -1140,7 +1140,7 @@ type AuthnAdmission struct {
 	Policy *string `json:"policy,omitempty,omitzero"`
 }
 
-// kr.ztop.authn.v1 - login, MFA and token state (TTA-4 5.5.4). OCSF:
+// kr.ztop.authn.v1 - login, MFA and token state. OCSF:
 // Authentication (3002); MFA enroll/change Account Change (3001). [draft] type
 // fields.
 type AuthnEventData struct {
@@ -1206,7 +1206,7 @@ type AuthnEventData struct {
 	// Tenant (same as tenantid).
 	TenantID string `json:"tenant_id"`
 
-	// Login name at the IdP. Personal data: masked in the store and SIEM (D80), sent
+	// Login name at the IdP. Personal data: masked in the store and SIEM, sent
 	// unmasked only to runtime subscribers (DS-3 2.4 alias). [draft]
 	Username *string `json:"username,omitempty,omitzero"`
 }
@@ -1260,7 +1260,7 @@ type AuthzenConfiguration struct {
 	SignedMetadata *string `json:"signed_metadata,omitempty,omitzero"`
 }
 
-// Backup taken (PF-12). Read-only. [draft]
+// Backup taken. Read-only. [draft]
 type Backup struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -1278,7 +1278,7 @@ type Backup struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-// Scheduled backup (PF-12). The backup encryption key is stored apart from the
+// Scheduled backup. The backup encryption key is stored apart from the
 // backups. [draft]
 type BackupSchedule struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -1352,12 +1352,12 @@ const BackupTypeManual BackupType = "manual"
 const BackupTypePreUpgrade BackupType = "pre_upgrade"
 const BackupTypeScheduled BackupType = "scheduled"
 
-// Platform branding (BRC-1, BRC-2, UI-09, MG-11): the product name, logos, accent
+// Platform branding: the product name, logos, accent
 // color and footer every console, the setup wizard and the sign-in page show, and
 // what the first pages show. One resource named default on the platform server;
 // its public part is served without sign-in at GET /branding/v1 (BRC-3 public
 // asset path). The About screen always keeps the original product name, version
-// and licence notices (BRC-4). [draft]
+// and licence notices. [draft]
 type Branding struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -1386,11 +1386,11 @@ type BrandingFooter struct {
 	// Privacy policy page.
 	PrivacyURL *string `json:"privacy_url,omitempty,omitzero"`
 
-	// Show "based on K-ZTOP" in the footer (BRC-4).
+	// Show "based on K-ZTOP" in the footer.
 	ShowBasedOn bool `json:"show_based_on,omitempty,omitzero"`
 }
 
-// First pages (BRC-2): the sign-in page and the self-service home show welcome and
+// First pages: the sign-in page and the self-service home show welcome and
 // notice; links are shown on the self-service home; card lists choose and order
 // the sections (unknown ids are ignored, missing ids are hidden). [draft]
 type BrandingHome struct {
@@ -1465,7 +1465,7 @@ type BrandingSpec struct {
 	ShortName *string `json:"short_name,omitempty,omitzero"`
 }
 
-// Policy bundle, generated by the system (TTA-3 5.7). Not a managed kind;
+// Policy bundle, generated by the system. Not a managed kind;
 // read-only. Served at /bundles/v1/{policy_set}/{revision}.
 type Bundle struct {
 	// CreatedAt corresponds to the JSON schema field "created_at".
@@ -1517,7 +1517,7 @@ type BundleContent struct {
 	// PolicySet.spec by name.
 	PolicySets BundleContentPolicySets `json:"policy_sets,omitempty,omitzero"`
 
-	// Legacy Profile.spec by name (KR-2); converted to matrix cells while both exist.
+	// Legacy Profile.spec by name; converted to matrix cells while both exist.
 	Profiles BundleContentProfiles `json:"profiles,omitempty,omitzero"`
 
 	// Resource.spec by name, for site_ref and level lookups.
@@ -1529,7 +1529,7 @@ type BundleContent struct {
 	// Site.spec by name; exactly one has default true.
 	Sites BundleContentSites `json:"sites,omitempty,omitzero"`
 
-	// Published only (KR-16).
+	// Published only.
 	TrustExceptions BundleContentTrustExceptions `json:"trust_exceptions,omitempty,omitzero"`
 }
 
@@ -1552,7 +1552,7 @@ type BundleContentPolicies map[string]BundlePolicy
 // PolicySet.spec by name.
 type BundleContentPolicySets map[string]PolicySetSpec
 
-// Legacy Profile.spec by name (KR-2); converted to matrix cells while both exist.
+// Legacy Profile.spec by name; converted to matrix cells while both exist.
 type BundleContentProfiles map[string]interface{}
 
 // Resource.spec by name, for site_ref and level lookups.
@@ -1564,7 +1564,7 @@ type BundleContentResponseRules map[string]ResponseRuleSpec
 // Site.spec by name; exactly one has default true.
 type BundleContentSites map[string]SiteSpec
 
-// Published only (KR-16).
+// Published only.
 type BundleContentTrustExceptions map[string]TrustExceptionSpec
 
 type BundlePolicy struct {
@@ -1606,7 +1606,7 @@ type BundleSignature struct {
 // Resource name -> metadata.version used.
 type BundleSourceVersions map[string]int
 
-// Who is calling, as the server sees it (S-9, S-11): the address the request came
+// Who is calling, as the server sees it: the address the request came
 // from after the trusted proxy (the one the administrator-IP rule checks), the
 // sign-in name and whether it is still the installer's default administrator name.
 // Any signed-in caller, about themself only. [draft]
@@ -1625,7 +1625,7 @@ type CallerInfo struct {
 	Username string `json:"username"`
 }
 
-// CAS client registered with the K-ZTOP CAS endpoint (D18, G-6). [draft]
+// CAS client registered with the K-ZTOP CAS endpoint. [draft]
 type CasClient struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -1662,7 +1662,7 @@ type CasServiceMatch string
 const CasServiceMatchExact CasServiceMatch = "exact"
 const CasServiceMatchPrefix CasServiceMatch = "prefix"
 
-// Attribute catalog entry (TTA-3 5.5).
+// Attribute catalog entry.
 type CatalogEntry struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -1718,8 +1718,8 @@ type CatalogEntrySpec struct {
 	Merge *AttributeMerge `json:"merge,omitempty,omitzero"`
 
 	// Lowest quality.confidence a policy may use; a value below it (or below
-	// required_quality) is QUALITY_INSUFFICIENT. Confidence never scales a score down
-	// (PCH-T17). Absent = no lower bound. [draft]
+	// required_quality) is QUALITY_INSUFFICIENT. Confidence never scales a score down.
+	// Absent = no lower bound. [draft]
 	MinConfidence *float64 `json:"min_confidence,omitempty,omitzero"`
 
 	// area.name
@@ -1728,7 +1728,7 @@ type CatalogEntrySpec struct {
 	// null is a real value (not 'no observation'). [draft]
 	Nullable bool `json:"nullable,omitempty,omitzero"`
 
-	// Masked in events when true (D80).
+	// Masked in events when true.
 	Pii bool `json:"pii"`
 
 	// RequiredQuality corresponds to the JSON schema field "required_quality".
@@ -1743,14 +1743,14 @@ type CatalogEntrySpec struct {
 	// Unit of a numeric value (score, seconds ...). [draft]
 	Unit *string `json:"unit,omitempty,omitzero"`
 
-	// Value schema, kr.ztop.attribute.<name>.<version> (RFC 0001 3.5). [draft]
+	// Value schema, kr.ztop.attribute.<name>.<version>. [draft]
 	ValueSchemaRef *string `json:"value_schema_ref,omitempty,omitzero"`
 
 	// ValueType corresponds to the JSON schema field "value_type".
 	ValueType AttributeValueType `json:"value_type"`
 }
 
-// Certificate status (PF-14). Read-only; never key material. Renewal goes through
+// Certificate status. Read-only; never key material. Renewal goes through
 // PlatformOperation. [draft]
 type Certificate struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -1807,7 +1807,7 @@ type CertificateSpec struct {
 }
 
 // kr.ztop.change.v1 - policy and setting changes, approvals, admin audit, ops
-// actions (TTA-4 5.5.6). OCSF: Entity Management (3004); grants User Access
+// actions. OCSF: Entity Management (3004); grants User Access
 // Management (3005); management API calls API Activity (6003). [draft] type
 // fields. The IdP extension (KC-01) also reports user and group changes here: kind
 // User or Group, operation create/update/delete/membership, actor type idp (DS-2
@@ -1879,7 +1879,7 @@ const ChangeOperationPublish ChangeOperation = "publish"
 const ChangeOperationReject ChangeOperation = "reject"
 const ChangeOperationUpdate ChangeOperation = "update"
 
-// Policy or setting change request (TTA-3 5.7). Results are in ApprovalRequest;
+// Policy or setting change request. Results are in ApprovalRequest;
 // this resource shows only status.phase.
 type ChangeRequest struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -1935,7 +1935,7 @@ const CheckStateOk CheckState = "ok"
 const CheckStateSkipped CheckState = "skipped"
 const CheckStateWarn CheckState = "warn"
 
-// Claim mapping from IdP claims to subject properties (TTA-3 5.8).
+// Claim mapping from IdP claims to subject properties.
 type ClaimMapping struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -2000,7 +2000,7 @@ type CloudEvent struct {
 	// Decision ID. Required for decision, enforcement and violation events.
 	Decisionid *string `json:"decisionid,omitempty,omitzero"`
 
-	// UUIDv7 (D35). Duplicate removal key.
+	// UUIDv7. Duplicate removal key.
 	ID string `json:"id"`
 
 	// Enforcement point. Required for enforcement and sync events.
@@ -2014,7 +2014,7 @@ type CloudEvent struct {
 	Requestid *string `json:"requestid,omitempty,omitzero"`
 
 	// CloudEvents Sequence extension: per-source counter, 20-digit zero-padded
-	// decimal string, starts at 1 per instance start (D44, D60, D62).
+	// decimal string, starts at 1 per instance start.
 	Sequence string `json:"sequence"`
 
 	// User session.
@@ -2038,7 +2038,7 @@ type CloudEvent struct {
 	// W3C Trace Context (CloudEvents Distributed Tracing extension).
 	Traceparent *string `json:"traceparent,omitempty,omitzero"`
 
-	// kr.ztop.<type>.v1 (D33).
+	// kr.ztop.<type>.v1.
 	Type string `json:"type"`
 }
 
@@ -2054,7 +2054,7 @@ type CommandWebhook struct {
 	SecretRef *string `json:"secret_ref,omitempty,omitzero"`
 
 	// HTTPS only, inside the admin allow list; internal, loopback, link-local and
-	// metadata addresses are refused; redirects are not followed (TTA-2 5.7.3).
+	// metadata addresses are refused; redirects are not followed.
 	URL string `json:"url"`
 }
 
@@ -2101,7 +2101,7 @@ type ConnectionTestResult struct {
 	Result ConnectionTestOutcome `json:"result"`
 }
 
-// Container state from ztop-ops (PF-10). Read-only; start, stop and restart go
+// Container state from ztop-ops. Read-only; start, stop and restart go
 // through PlatformOperation. Live logs: GET /platform/v1/containers/{id}/log
 // (SSE). Runtime, replicas and nodes describe redundancy (k8s and HA in 0.9, user
 // decision 2026-10-17). [draft]
@@ -2122,7 +2122,7 @@ type Container struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-// Data of one server-sent event of GET /platform/v1/containers/{id}/log (S-2): one
+// Data of one server-sent event of GET /platform/v1/containers/{id}/log: one
 // log line, secrets masked by ztop-ops. [draft]
 type ContainerLogLine struct {
 	// Level corresponds to the JSON schema field "level".
@@ -2204,7 +2204,7 @@ const ContainerTierSample ContainerTier = "sample"
 const ContainerTierShared ContainerTier = "shared"
 const ContainerTierTenant ContainerTier = "tenant"
 
-// Body of POST /context/v1/observations:batch (RFC 0001 3.4): 1 to 1000
+// Body of POST /context/v1/observations:batch: 1 to 1000
 // observations, 10 MiB (64 MiB after gzip). Authentication failure, a body that
 // does not parse or is too large rejects the whole batch; otherwise every item
 // gets its own result. [draft]
@@ -2379,7 +2379,7 @@ type ContextLimits struct {
 }
 
 // An asked attribute with no usable value, and why. A policy never reads this as
-// false, 0 or normal (D140).
+// false, 0 or normal.
 type ContextMissing struct {
 	// Attribute corresponds to the JSON schema field "attribute".
 	Attribute string `json:"attribute"`
@@ -2402,7 +2402,7 @@ const ContextMissingReasonSTALE ContextMissingReason = "STALE"
 const ContextMissingReasonUNKNOWNATTRIBUTE ContextMissingReason = "UNKNOWN_ATTRIBUTE"
 const ContextMissingReasonVALUECONFLICT ContextMissingReason = "VALUE_CONFLICT"
 
-// Body of POST /context/v1/query (RFC 0001 3.6): entities and attributes asked
+// Body of POST /context/v1/query: entities and attributes asked
 // together, answered at one snapshot. Limits: 100 entities, 100 attributes, 1000
 // pairs. [draft]
 type ContextQuery struct {
@@ -2438,7 +2438,7 @@ type ContextQueryAttribute struct {
 	Required *bool `json:"required,omitempty,omitzero"`
 }
 
-// Answer to an accepted observation (RFC 0001 3.4, D145): 202 means validated and
+// Answer to an accepted observation: 202 means validated and
 // committed to the store in one transaction with the outbox; delivery to consumers
 // may still be pending. delivered is about context consumers, never about PEP
 // enforcement. A rejected observation gets a 4xx problem, never a receipt. The
@@ -2460,7 +2460,7 @@ type ContextReceipt struct {
 	// Why superseded (older observed_at or sequence) and the like.
 	ReasonCode *string `json:"reason_code,omitempty,omitzero"`
 
-	// UUIDv7 (D35).
+	// UUIDv7.
 	ReceiptID string `json:"receipt_id"`
 
 	// SchemaVersion corresponds to the JSON schema field "schema_version".
@@ -2488,7 +2488,7 @@ type ContextRevision struct {
 	Revision int `json:"revision"`
 }
 
-// Answer of POST /context/v1/query (RFC 0001 3.6): the values of several entities
+// Answer of POST /context/v1/query: the values of several entities
 // read at one store snapshot. Every asked (entity, attribute) is in values or in
 // missing, never both; no value is never written as null. Entities are kept apart
 // (no flat map across user and device). Nothing is collected from outside while
@@ -2510,7 +2510,7 @@ type ContextSnapshot struct {
 	// SchemaVersion corresponds to the JSON schema field "schema_version".
 	SchemaVersion string `json:"schema_version"`
 
-	// UUIDv7 (D35).
+	// UUIDv7.
 	SnapshotID string `json:"snapshot_id"`
 
 	// TenantID corresponds to the JSON schema field "tenant_id".
@@ -2555,7 +2555,7 @@ type ContextValue struct {
 
 // Access decision (AuthZEN 1.0 Decision + K-ZTOP context, TTA-2 5.3.3). A
 // conditional result (step-up etc.) is decision=false plus obligations;
-// context.result gives the four-state outcome (D127). evaluated_at and latency_us
+// context.result gives the four-state outcome. evaluated_at and latency_us
 // are recorded in the decision event, not here.
 type Decision struct {
 	// Context corresponds to the JSON schema field "context".
@@ -2587,10 +2587,10 @@ type DecisionAggregate struct {
 
 type DecisionContext struct {
 	// Context revision of each entity the decision read. A PEP does not cache a
-	// decision older than an invalidation revision it already saw (PCH-T22). [draft]
+	// decision older than an invalidation revision it already saw. [draft]
 	ContextRevisions []ContextRevision `json:"context_revisions,omitempty,omitzero"`
 
-	// PCH snapshot the decision read (RFC 0001 3.14); only when the PDP reads the
+	// PCH snapshot the decision read; only when the PDP reads the
 	// policy context query. [draft]
 	ContextSnapshotID *string `json:"context_snapshot_id,omitempty,omitzero"`
 
@@ -2614,12 +2614,12 @@ type DecisionContext struct {
 
 	// Seconds the PEP may cache this decision. Permit: min(policy ttl, session time
 	// left, time to reauthentication, attribute freshness left, exception expiry,
-	// cell and model upper bounds) (D127, M-7), so repeated re-evaluation never
+	// cell and model upper bounds), so repeated re-evaluation never
 	// extends access. Deny, pending and error: 0. [draft]
 	TTL *int `json:"ttl,omitempty,omitzero"`
 }
 
-// kr.ztop.decision.v1 - PDP decision (TTA-4 5.5.1). OCSF 1.9.0: Authorize Session
+// kr.ztop.decision.v1 - PDP decision. OCSF 1.9.0: Authorize Session
 // (3003); per web request Web Resource Access Activity (6004). pii attributes in
 // request are masked (hmac-sha256:<kid>:<base64url>). [draft] type fields.
 type DecisionEventData struct {
@@ -2635,17 +2635,17 @@ type DecisionEventData struct {
 	// Decision corresponds to the JSON schema field "decision".
 	Decision bool `json:"decision"`
 
-	// jti of the decision token issued, if any (D21).
+	// jti of the decision token issued, if any.
 	DecisionTokenJTI *string `json:"decision_token_jti,omitempty,omitzero"`
 
 	// PDP server processing time in microseconds. Not the only measure of the
-	// enforcement KPI (EX-02).
+	// enforcement KPI.
 	LatencyUs int `json:"latency_us"`
 
 	// MatrixCell corresponds to the JSON schema field "matrix_cell".
 	MatrixCell *DecisionMatrixCell `json:"matrix_cell,omitempty,omitzero"`
 
-	// Policy model edition that decided (D127). [draft]
+	// Policy model edition that decided. [draft]
 	Model *PolicyModelRef `json:"model,omitempty,omitzero"`
 
 	// N2SfGrade corresponds to the JSON schema field "n2sf_grade".
@@ -2672,7 +2672,7 @@ type DecisionEventData struct {
 	// Severity corresponds to the JSON schema field "severity".
 	Severity EventSeverity `json:"severity"`
 
-	// Site the resource resolved to (D127). [draft]
+	// Site the resource resolved to. [draft]
 	Site *string `json:"site,omitempty,omitzero"`
 
 	// Result of each formula step in order (0 attributes ... 5 result). [draft]
@@ -2690,8 +2690,8 @@ type DecisionEventData struct {
 	// Event that caused a re-evaluation (e.g. a signal event).
 	TriggerEventID *string `json:"trigger_event_id,omitempty,omitzero"`
 
-	// Names of the Published TrustException resources that covered the request
-	// (KF-PDP-10, KR-16). [draft]
+	// Names of the Published TrustException resources that covered the request.
+	// [draft]
 	TrustExceptions []string `json:"trust_exceptions,omitempty,omitzero"`
 }
 
@@ -2756,8 +2756,8 @@ const DecisionStageNameResult DecisionStageName = "result"
 const DecisionStageNameRisk DecisionStageName = "risk"
 const DecisionStageNameStepUp DecisionStageName = "step_up"
 
-// Claims of the decision token (D21, TTA-2 5.3.4). Receivers must apply the full
-// verification profile (TTA-2 5.3.5); a valid signature alone is not enough.
+// Claims of the decision token. Receivers must apply the full
+// verification profile; a valid signature alone is not enough.
 // [draft] claim set.
 type DecisionTokenClaims struct {
 	// Acr corresponds to the JSON schema field "acr".
@@ -2786,7 +2786,7 @@ type DecisionTokenClaims struct {
 	// NumericDate.
 	Iat int `json:"iat"`
 
-	// Tenant PDP: https://<tenant>.<server>/pdp (D34).
+	// Tenant PDP: https://<tenant>.<server>/pdp.
 	Iss string `json:"iss"`
 
 	// UUIDv7.
@@ -2819,7 +2819,7 @@ type DecisionTokenClaims struct {
 
 	// The obligations of this decision with their params (e.g. mask fields, watermark
 	// text), signed with the decision so a PEP or application can carry them out
-	// without trusting an unsigned header (KR-24). Absent when the decision has none.
+	// without trusting an unsigned header. Absent when the decision has none.
 	// [draft]
 	ZtopObl []Obligation `json:"ztop_obl,omitempty,omitzero"`
 
@@ -2847,7 +2847,7 @@ type DetectionResult struct {
 	Severity *EventSeverity `json:"severity,omitempty,omitzero"`
 }
 
-// Detection rule (D128): events within a time condition -> an incident or a risk
+// Detection rule: events within a time condition -> an incident or a risk
 // change. Extends RiskRule. [draft]
 type DetectionRule struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -2902,7 +2902,7 @@ type DeviceIDKind string
 
 const DeviceIDKindMac DeviceIDKind = "mac"
 
-// Value of the device.posture attribute (D81, TTA-3 5.8.1). [draft] fields.
+// Value of the device.posture attribute. [draft] fields.
 type DevicePosture struct {
 	// AvRunning corresponds to the JSON schema field "av_running".
 	AvRunning *bool `json:"av_running,omitempty,omitzero"`
@@ -3041,7 +3041,7 @@ const EnforcementCommandTypeReleaseControl EnforcementCommandType = "release_con
 const EnforcementCommandTypeRestrict EnforcementCommandType = "restrict"
 const EnforcementCommandTypeRevokeSession EnforcementCommandType = "revoke_session"
 
-// kr.ztop.enforcement.v1 - PEP enforcement (TTA-4 5.5.2). OCSF: Web Resource
+// kr.ztop.enforcement.v1 - PEP enforcement. OCSF: Web Resource
 // Access Activity (6004); block/quarantine commands Network Remediation Activity
 // (7004). [draft] type fields.
 type EnforcementEventData struct {
@@ -3116,7 +3116,7 @@ const EntityIDKindUsername EntityIDKind = "username"
 // Entity identifier as a {type, id} pair (AuthZEN form). TTA-3 5.1.
 type EntityRef struct {
 	// Identifier in the source system, kept as a string. For people and services
-	// stored in K-ZTOP this is the principal ID (TTA-3 5.1).
+	// stored in K-ZTOP this is the principal ID.
 	ID string `json:"id"`
 
 	// Entity type. Values come from the entity type catalog
@@ -3146,7 +3146,7 @@ const EvaluationsSemanticDenyOnFirstDeny EvaluationsSemantic = "deny_on_first_de
 const EvaluationsSemanticExecuteAll EvaluationsSemantic = "execute_all"
 const EvaluationsSemanticPermitOnFirstPermit EvaluationsSemantic = "permit_on_first_permit"
 
-// Common data fields of every K-ZTOP event (TTA-4 5.4). Each type schema repeats
+// Common data fields of every K-ZTOP event. Each type schema repeats
 // these properties so generated types stay flat; speccheck verifies they match.
 type EventCommon struct {
 	// Action corresponds to the JSON schema field "action".
@@ -3313,7 +3313,7 @@ type HostCheck struct {
 	TimeSync *TimeSync `json:"time_sync,omitempty,omitzero"`
 }
 
-// Identity provider (TTA-3 5.8).
+// Identity provider.
 type IdentityProvider struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -3371,7 +3371,7 @@ type IdpGroup struct {
 	Path string `json:"path"`
 }
 
-// Groups of the shared IdP for group tenant assignment (PF-07, S-6) and for the
+// Groups of the shared IdP for group tenant assignment and for the
 // console pickers (GET /mgmt/v1/directory/groups): read from the IdP, not stored
 // by K-ZTOP. [draft]
 type IdpGroupList struct {
@@ -3429,8 +3429,8 @@ type ImpactResult struct {
 	Samples []ImpactSample `json:"samples,omitempty,omitzero"`
 }
 
-// Re-evaluate recent decisions with baseline and draft (G-13). The draft is the
-// version in version, or the unsaved draft in draft (UI-19). Masked attributes are
+// Re-evaluate recent decisions with baseline and draft. The draft is the
+// version in version, or the unsaved draft in draft. Masked attributes are
 // filled from current PIP values; decisions that cannot be rebuilt are counted as
 // not_reevaluable. [draft]
 type ImpactReview struct {
@@ -3493,7 +3493,7 @@ type KafkaSaslMechanism string
 const KafkaSaslMechanismSCRAMSHA256 KafkaSaslMechanism = "SCRAM-SHA-256"
 const KafkaSaslMechanismSCRAMSHA512 KafkaSaslMechanism = "SCRAM-SHA-512"
 
-// Key metadata, public information only (D81). Never key material.
+// Key metadata, public information only. Never key material.
 type Key struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -3558,7 +3558,7 @@ type LdapBindVerification string
 
 const LdapBindVerificationKeycloakExtension LdapBindVerification = "keycloak_extension"
 
-// Read-only LDAP view of the tenant served by ztop-ldap (D53, D22, G-6). Tree
+// Read-only LDAP view of the tenant served by ztop-ldap. Tree
 // browsing goes over LDAP itself. [draft]
 type LdapDirectory struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -3603,7 +3603,7 @@ const LoaLoa1 Loa = "loa1"
 const LoaLoa2 Loa = "loa2"
 const LoaLoa3 Loa = "loa3"
 
-// Mapping of IdP acr/amr to K-ZTOP levels loa1~loa3 (D15, TTA-3 5.14, G-5).
+// Mapping of IdP acr/amr to K-ZTOP levels loa1~loa3.
 // [draft]
 type LoaMapping struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -3629,10 +3629,10 @@ type LoaMappingSpec struct {
 	// Evaluated in order; the first match wins.
 	Rules []LoaRule `json:"rules"`
 
-	// SMS is a restricted authenticator and can be turned off (D15).
+	// SMS is a restricted authenticator and can be turned off.
 	SmsAllowed bool `json:"sms_allowed,omitempty,omitzero"`
 
-	// Default OIDC max_age in seconds for step-up re-authentication (D64).
+	// Default OIDC max_age in seconds for step-up re-authentication.
 	StepUpMaxAge int `json:"step_up_max_age,omitempty,omitzero"`
 }
 
@@ -3650,7 +3650,7 @@ type LoaRule struct {
 	Loa Loa `json:"loa"`
 }
 
-// Text per language as a map from language tag to text (D30). ko and en are
+// Text per language as a map from language tag to text. ko and en are
 // required; more languages may be added.
 type LocalizedText map[string]string
 
@@ -3853,7 +3853,7 @@ const N2SFGradeC N2SFGrade = "C"
 const N2SFGradeO N2SFGrade = "O"
 const N2SFGradeS N2SFGrade = "S"
 
-// One server pair (S-14). Thresholds: latency 5 ms warn, 50 ms fail; MTU 1450;
+// One server pair. Thresholds: latency 5 ms warn, 50 ms fail; MTU 1450;
 // clock 1 s.
 type NetworkCheck struct {
 	// ClockOffsetMs corresponds to the JSON schema field "clock_offset_ms".
@@ -3898,7 +3898,7 @@ type NetworkRequirement struct {
 	Zones []string `json:"zones,omitempty,omitzero"`
 }
 
-// One notification in a user's inbox (UI-3, G-8). Read-only except read. Titles
+// One notification in a user's inbox. Read-only except read. Titles
 // carry no sensitive detail (they may show on lock screens). [draft]
 type Notification struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -3929,7 +3929,7 @@ type NotificationLanguage string
 const NotificationLanguageEn NotificationLanguage = "en"
 const NotificationLanguageKo NotificationLanguage = "ko"
 
-// Notification channels of one user (UI-3, G-8). metadata.name is the principal
+// Notification channels of one user. metadata.name is the principal
 // ID. Events marked mandatory in the catalog cannot be turned off. [draft]
 type NotificationPreference struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -4001,7 +4001,7 @@ type NotificationSpec struct {
 	Title LocalizedText `json:"title,omitempty,omitzero"`
 }
 
-// Resource envelope metadata (TTA-2 5.8.1, TTA-3 5.2). Fields marked readOnly are
+// Resource envelope metadata. Fields marked readOnly are
 // written by the server only.
 type ObjectMeta struct {
 	// CreatedAt corresponds to the JSON schema field "created_at".
@@ -4016,12 +4016,12 @@ type ObjectMeta struct {
 	// Unique per kind within the tenant. [draft] format.
 	Name string `json:"name"`
 
-	// Tenant. Must match the tenant of the request host (D34); a mismatch is rejected
+	// Tenant. Must match the tenant of the request host; a mismatch is rejected
 	// with 403 tenant_mismatch. Platform resources use the reserved value platform.
 	// [draft] format.
 	TenantID string `json:"tenant_id"`
 
-	// UUIDv7 assigned by the server (D35).
+	// UUIDv7 assigned by the server.
 	UID *string `json:"uid,omitempty,omitzero"`
 
 	// UpdatedAt corresponds to the JSON schema field "updated_at".
@@ -4038,7 +4038,7 @@ type ObjectMeta struct {
 // String key-value labels.
 type ObjectMetaLabels map[string]string
 
-// Obligation the PEP must carry out (TTA-3 5.4). type comes from
+// Obligation the PEP must carry out. type comes from
 // data-model/catalog/obligation_types.yaml.
 type Obligation struct {
 	// Type-specific parameters, e.g. step_up {acr_values, max_age}.
@@ -4052,9 +4052,9 @@ type Obligation struct {
 // Type-specific parameters, e.g. step_up {acr_values, max_age}.
 type ObligationParams map[string]interface{}
 
-// One source's observation of one attribute of one entity (RFC 0001 3.4, D140).
+// One source's observation of one attribute of one entity.
 // The same body goes to the PCH (POST /context/v1/observations) or, where a tenant
-// opens it, to the PDP direct input (D134); both run the same checks and write the
+// opens it, to the PDP direct input; both run the same checks and write the
 // same store. Unknown core members are rejected; extensions only under registered
 // reverse-DNS keys. Values the server sets (received_at, effective_expires_at,
 // context_revision, digest) cannot be sent. value is checked again against the
@@ -4132,7 +4132,7 @@ type ObservationProvenance struct {
 	// Producing system or component.
 	Producer string `json:"producer"`
 
-	// Value schema used, kr.ztop.attribute.<name>.<version> (D136).
+	// Value schema used, kr.ztop.attribute.<name>.<version>.
 	SchemaRef string `json:"schema_ref"`
 }
 
@@ -4196,7 +4196,7 @@ const OperationTypeUserMfaReset OperationType = "user_mfa_reset"
 const OperationTypeUserPasswordReset OperationType = "user_password_reset"
 const OperationTypeUserUnlock OperationType = "user_unlock"
 
-// Organization IdP connected to a tenant (PF-08). Only verified e-mail domains; no
+// Organization IdP connected to a tenant. Only verified e-mail domains; no
 // automatic account merge. [draft]
 type OrganizationIdp struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -4312,7 +4312,7 @@ type PeerKeyState string
 const PeerKeyStateActive PeerKeyState = "active"
 const PeerKeyStateRevoked PeerKeyState = "revoked"
 
-// Policy enforcement point registration (TTA-3 5.8). Note: spec.status is the
+// Policy enforcement point registration. Note: spec.status is the
 // connection state and is different from the envelope status. [draft]
 // attribute_contract, command_webhook.
 type Pep struct {
@@ -4365,7 +4365,7 @@ type PepBinding string
 const PepBindingGrpc PepBinding = "grpc"
 const PepBindingRest PepBinding = "rest"
 
-// F5 Command (TTA-2 5.7.3). command_id makes it idempotent, command_seq orders it
+// F5 Command. command_id makes it idempotent, command_seq orders it
 // per PEP, expired commands are not run. Mirrors ztop.pep.v1.Command. [draft]
 type PepCommand struct {
 	// request_id of the ActionRequest behind the command. [draft]
@@ -4462,7 +4462,7 @@ const PepConnectionStateOutOfSync PepConnectionState = "out_of_sync"
 
 // F5 Hello / REST registration request (POST /pep/v1/registrations). The
 // enrollment token travels in the Authorization header (first connection) and
-// never in the body (basic design 3.0). Mirrors ztop.pep.v1.Hello. [draft]
+// never in the body. Mirrors ztop.pep.v1.Hello. [draft]
 type PepHello struct {
 	// BundleRevision corresponds to the JSON schema field "bundle_revision".
 	BundleRevision *string `json:"bundle_revision,omitempty,omitzero"`
@@ -4538,7 +4538,7 @@ type PepSpec struct {
 	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty,omitzero"`
 
 	// IP address the PEP enrolled from; a connection from another address raises an
-	// alert (M-AGT-01).
+	// alert.
 	RegisteredIP *string `json:"registered_ip,omitempty,omitzero"`
 
 	// SoftwareVersion corresponds to the JSON schema field "software_version".
@@ -4656,7 +4656,7 @@ type PipFeedResult struct {
 }
 
 // Answer of GET /pip/v1/sources/stats: counters of every information source since
-// the PIP instance started (DS-9). The management server passes them on at GET
+// the PIP instance started. The management server passes them on at GET
 // /mgmt/v1/source-stats (TC-25). [draft]
 type PipSourceStats struct {
 	// Sources corresponds to the JSON schema field "sources".
@@ -4732,7 +4732,7 @@ type PlatformNode struct {
 	Spec PlatformNodeSpec `json:"spec"`
 }
 
-// Cluster nodes on the platform (S-13): live from ztop-ops, no items on a single
+// Cluster nodes on the platform: live from ztop-ops, no items on a single
 // host. [draft]
 type PlatformNodeList struct {
 	// Items corresponds to the JSON schema field "items".
@@ -4772,7 +4772,7 @@ type PlatformNodeSpec struct {
 	Version *string `json:"version,omitempty,omitzero"`
 }
 
-// Platform action that runs once on the first Apply, like ResponseAction (G-3):
+// Platform action that runs once on the first Apply, like ResponseAction:
 // container start/stop/restart, backup, restore (two-person approval), upgrade,
 // certificate renewal, diagnostics, user lock/unlock/MFA reset/password reset,
 // setup completion. Carried out by ztop-ops; audited as kr.ztop.change.v1
@@ -4890,7 +4890,7 @@ type PlatformTopology struct {
 	Vip *string `json:"vip,omitempty,omitzero"`
 }
 
-// Playbook (D128): ordered or parallel actions with target, duration and execution
+// Playbook: ordered or parallel actions with target, duration and execution
 // mode. The executor runs them with idempotency, retry, acknowledgement and undo.
 // [draft]
 type Playbook struct {
@@ -4953,7 +4953,7 @@ type PlaybookOrder string
 const PlaybookOrderParallel PlaybookOrder = "parallel"
 const PlaybookOrderSequential PlaybookOrder = "sequential"
 
-// Playbook run record (D128), written by the response engine and the executor:
+// Playbook run record, written by the response engine and the executor:
 // per-action state, idempotency key, acknowledgement and retries. Read-only.
 // [draft]
 type PlaybookRun struct {
@@ -5038,7 +5038,7 @@ const PlaybookTargetPeople PlaybookTarget = "people"
 const PlaybookTargetSession PlaybookTarget = "session"
 const PlaybookTargetSubject PlaybookTarget = "subject"
 
-// Policy (TTA-3 5.7).
+// Policy.
 type Policy struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -5066,7 +5066,7 @@ const PolicyEngineXacml PolicyEngine = "xacml"
 // Subject class name -> level name -> cell. [draft]
 type PolicyMatrix map[string]MatrixRow
 
-// Policy model (D127, D129): policy matrix (minimum access conditions) + allow
+// Policy model: policy matrix (minimum access conditions) + allow
 // policies (work permissions) + response rules, with an edition. The platform
 // default models n2sf, nist and kzta are read-only; tenants copy, adjust, import
 // and export models. A tenant or site may only make a model stricter
@@ -5123,7 +5123,7 @@ type PolicyModelSpec struct {
 	Matrix PolicyMatrix `json:"matrix"`
 
 	// Edition of the model. A published edition never changes; a change makes edition
-	// n+1 (D129).
+	// n+1.
 	ModelVersion int `json:"model_version"`
 
 	// True for the platform default models (n2sf, nist, kzta); copy them to change
@@ -5171,7 +5171,7 @@ type PolicyPublishResponse struct {
 	Version int `json:"version"`
 }
 
-// Policy set (TTA-3 5.7).
+// Policy set.
 type PolicySet struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -5191,7 +5191,7 @@ type PolicySet struct {
 
 type PolicySetSpec struct {
 	// Combining rule; can express XACML combining algorithms (deny-overrides,
-	// permit-overrides, first-applicable ...) (D9).
+	// permit-overrides, first-applicable ...).
 	Combining string `json:"combining"`
 
 	// Policy names.
@@ -5240,7 +5240,7 @@ type PortProto string
 const PortProtoTcp PortProto = "tcp"
 const PortProtoUdp PortProto = "udp"
 
-// Internal principal bound 1:1 to (issuer, subject) (TTA-3 5.3). Read-only, system
+// Internal principal bound 1:1 to (issuer, subject). Read-only, system
 // managed. No automatic account linking. [draft]
 type Principal struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -5284,8 +5284,8 @@ type PrincipalType string
 const PrincipalTypeService PrincipalType = "service"
 const PrincipalTypeUser PrincipalType = "user"
 
-// RFC 9457 Problem Details used by every K-ZTOP-defined REST API (D35). type =
-// https://github.com/k-ztop/spec/blob/main/problems/<code>.md (D61, SP-1). The F1
+// RFC 9457 Problem Details used by every K-ZTOP-defined REST API. type =
+// https://github.com/k-ztop/spec/blob/main/problems/<code>.md. The F1
 // AuthZEN endpoints follow AuthZEN error handling instead.
 type Problem struct {
 	// Detail corresponds to the JSON schema field "detail".
@@ -5336,7 +5336,7 @@ type ProductComponent struct {
 	Version string `json:"version"`
 }
 
-// Product information for administrators (M-ADM-03, CM-04, S-16): versions help an
+// Product information for administrators: versions help an
 // attacker, so only administrators get it. [draft]
 type ProductInfo struct {
 	// Build time (RFC 3339) of the management server.
@@ -5352,7 +5352,7 @@ type ProductInfo struct {
 	Version string `json:"version"`
 }
 
-// Domain profile (TTA-3 5.7).
+// Domain profile.
 type Profile struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -5377,7 +5377,7 @@ const ProfileDomainFinance ProfileDomain = "finance"
 const ProfileDomainN2Sf ProfileDomain = "n2sf"
 const ProfileDomainPublic ProfileDomain = "public"
 
-// Rules per N2SF grade, keyed O, S or C (KR-2, RT-07). [draft]
+// Rules per N2SF grade, keyed O, S or C. [draft]
 type ProfileGradeRules map[string]GradeRule
 
 type ProfileSpec struct {
@@ -5388,14 +5388,14 @@ type ProfileSpec struct {
 	GradeRules ProfileGradeRules `json:"grade_rules,omitempty,omitzero"`
 
 	// Parent profile name. The PDP applies the ancestors first and the profile's own
-	// keys last (RT-07); a cycle makes the bundle invalid.
+	// keys last; a cycle makes the bundle invalid.
 	Parent *string `json:"parent,omitempty,omitzero"`
 
 	// Thresholds corresponds to the JSON schema field "thresholds".
 	Thresholds *ProfileThresholds `json:"thresholds,omitempty,omitzero"`
 }
 
-// Thresholds of the PDP fixed stages (KR-2, RT-07). A key left out is inherited
+// Thresholds of the PDP fixed stages. A key left out is inherited
 // from the parent or takes the PDP default. [draft]
 type ProfileThresholds struct {
 	// Upper bound of a permit ttl in seconds.
@@ -5412,7 +5412,7 @@ type ProfileThresholds struct {
 	RiskUnavailable *RiskUnavailable `json:"risk_unavailable,omitempty,omitzero"`
 }
 
-// Installed provider (plug-in) (TTA-3 5.8). manifest repeats
+// Installed provider (plug-in). manifest repeats
 // slots/provider_manifest.v1.schema.json spec.
 type Provider struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -5631,7 +5631,7 @@ type ProvisioningScope struct {
 	Values []string `json:"values,omitempty,omitzero"`
 }
 
-// State of one ProvisioningTarget for TC-18 (DS-2, RT-24): recent reconcile runs
+// State of one ProvisioningTarget for TC-18: recent reconcile runs
 // (a dry_run run keeps its plan), people waiting to be sent, and conflicts (an
 // account at the target that belongs to someone else, not sent until resolved).
 // Read from the tables ztop-scim keeps in the tenant schema. Identifiers are
@@ -5656,7 +5656,7 @@ type ProvisioningStatus struct {
 	Target string `json:"target"`
 }
 
-// Outbound provisioning target of ztop-scim (DS-2, RT-24, D13·D18·D68): users and
+// Outbound provisioning target of ztop-scim: users and
 // groups of the tenant's IdP organization are sent to an application, over SCIM
 // 2.0 or a declarative REST adapter. K-ZTOP never changes the source. Deleting the
 // target removes nothing at the application. [draft]
@@ -5728,7 +5728,7 @@ type PublicBranding struct {
 	// Branding.spec.home as it is (data-model/branding.v1 BrandingHome).
 	Home PublicBrandingHome `json:"home,omitempty,omitzero"`
 
-	// Favicon and app icons made from an uploaded raster symbol (KR-41): name
+	// Favicon and app icons made from an uploaded raster symbol: name
 	// (favicon.ico, apple-touch-icon.png, icon-192.png, icon-512.png,
 	// icon-maskable-512.png) → path under /branding/v1/icons/. Absent when the symbol
 	// is missing or not PNG/JPEG; consoles then keep their own K-ZTOP icons.
@@ -5750,7 +5750,7 @@ type PublicBranding struct {
 // Branding.spec.home as it is (data-model/branding.v1 BrandingHome).
 type PublicBrandingHome map[string]interface{}
 
-// Favicon and app icons made from an uploaded raster symbol (KR-41): name
+// Favicon and app icons made from an uploaded raster symbol: name
 // (favicon.ico, apple-touch-icon.png, icon-192.png, icon-512.png,
 // icon-maskable-512.png) → path under /branding/v1/icons/. Absent when the symbol
 // is missing or not PNG/JPEG; consoles then keep their own K-ZTOP icons.
@@ -5759,7 +5759,7 @@ type PublicBrandingIcons map[string]string
 // Form → path, e.g. symbol → /branding/v1/assets/symbol.
 type PublicBrandingLogos map[string]string
 
-// F3 Publish response: accepted count and rejected events (basic design 3.0).
+// F3 Publish response: accepted count and rejected events.
 // Re-sent ids are de-duplicated and counted as accepted. [draft] field names.
 type PublishEventsResponse struct {
 	// Accepted corresponds to the JSON schema field "accepted".
@@ -5806,9 +5806,9 @@ type QueryBucket struct {
 // group_by field -> value.
 type QueryBucketKey map[string]string
 
-// M8 Query over an event stream. filter is AIP-160 (D79), order_by is AIP-132
-// (G-1, M-LOG-05). With aggregate the response carries buckets instead of events
-// (G-4). [draft] time range, aggregate.
+// M8 Query over an event stream. filter is AIP-160, order_by is AIP-132.
+// With aggregate the response carries buckets instead of events.
+// [draft] time range, aggregate.
 type QueryRequest struct {
 	// Aggregate corresponds to the JSON schema field "aggregate".
 	Aggregate *QueryAggregate `json:"aggregate,omitempty,omitzero"`
@@ -5848,7 +5848,7 @@ type QueryResponse struct {
 	NextPageToken *string `json:"next_page_token,omitempty,omitzero"`
 }
 
-// RADIUS client (NAS) of the RADIUS to OIDC gateway (D43, G-6). [draft]
+// RADIUS client (NAS) of the RADIUS to OIDC gateway. [draft]
 type RadiusClient struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -5910,7 +5910,7 @@ const ReceiptStateCommitted ReceiptState = "committed"
 const ReceiptStateDuplicate ReceiptState = "duplicate"
 const ReceiptStateSuperseded ReceiptState = "superseded"
 
-// PAM recording retention (PF-15, D47). [draft]
+// PAM recording retention. [draft]
 type RecordingPolicy struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -5952,7 +5952,7 @@ type RejectedEvent struct {
 	Problem Problem `json:"problem"`
 }
 
-// Installed or available K-ZTOP release (PF-11). Read-only. [draft]
+// Installed or available K-ZTOP release. Read-only. [draft]
 type Release struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6037,7 +6037,7 @@ type RequiredApproval struct {
 	Role string `json:"role"`
 }
 
-// Protected resource registration (D81). Not the AuthZEN resource entity (see
+// Protected resource registration. Not the AuthZEN resource entity (see
 // access_resource).
 type Resource struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -6056,10 +6056,10 @@ type Resource struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-// Any management resource in its envelope (D33). Used where several kinds travel
+// Any management resource in its envelope. Used where several kinds travel
 // together (M3 Apply, M5 Validate, M9 Export) on both /mgmt/v1 (ResourceKind) and
 // /platform/v1 (PlatformResourceKind). Envelope keys follow the Kubernetes
-// convention and are the only non-snake_case keys (TTA-2 5.8.1).
+// convention and are the only non-snake_case keys.
 type ResourceEnvelope struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6165,7 +6165,7 @@ type ResourceProperties struct {
 type ResourcePropertiesLabels map[string]string
 
 type ResourceSpec struct {
-	// Per-resource admission condition, set by the resource admin (D74).
+	// Per-resource admission condition, set by the resource admin.
 	AdmissionRef *string `json:"admission_ref,omitempty,omitzero"`
 
 	// ID corresponds to the JSON schema field "id".
@@ -6184,7 +6184,7 @@ type ResourceSpec struct {
 	// OwnerOrg corresponds to the JSON schema field "owner_org".
 	OwnerOrg *string `json:"owner_org,omitempty,omitzero"`
 
-	// Site the resource belongs to (D127); absent = matched by a Site selector or the
+	// Site the resource belongs to; absent = matched by a Site selector or the
 	// default site. [draft]
 	SiteRef *string `json:"site_ref,omitempty,omitzero"`
 
@@ -6197,7 +6197,7 @@ type ResourceSpecLabels map[string]string
 // Envelope status. Written by the server only (readOnly). Kinds may add their own
 // status fields. [draft] fields other than phase.
 type ResourceStatus struct {
-	// ApprovalRequest created for this change, if any (TTA-2 5.8.3).
+	// ApprovalRequest created for this change, if any.
 	ApprovalRequest *string `json:"approval_request,omitempty,omitzero"`
 
 	// Human-readable note about the current phase.
@@ -6251,7 +6251,7 @@ type ResourceVersionOperation string
 const ResourceVersionOperationApply ResourceVersionOperation = "apply"
 const ResourceVersionOperationDelete ResourceVersionOperation = "delete"
 
-// Response action request, e.g. from SOAR (D45, TTA-3 5.12). Runs once on the
+// Response action request, e.g. from SOAR. Runs once on the
 // first Apply; Delete means cancel.
 type ResponseAction struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -6377,7 +6377,7 @@ const ResponseActionTargetResultExpired ResponseActionTargetResult = "expired"
 const ResponseActionTargetResultFailed ResponseActionTargetResult = "failed"
 const ResponseActionTargetResultPending ResponseActionTargetResult = "pending"
 
-// Response rule (D128): incident, risk level or signal -> playbooks (run
+// Response rule: incident, risk level or signal -> playbooks (run
 // together). Only actions on the same state item of the same target take
 // precedence over each other. [draft]
 type ResponseRule struct {
@@ -6482,7 +6482,7 @@ type RestOperation struct {
 	SuccessCodes []int `json:"success_codes,omitempty,omitzero"`
 }
 
-// Built-in declarative adapter rest-template (D68): one request per operation.
+// Built-in declarative adapter rest-template: one request per operation.
 // Templates only take mapped attributes as ${name}; nothing is executed. [draft]
 type RestTemplateAdapter struct {
 	// Create corresponds to the JSON schema field "create".
@@ -6529,10 +6529,10 @@ type RestrictedCondition string
 const RestrictedConditionDevice RestrictedCondition = "device"
 const RestrictedConditionNetwork RestrictedCondition = "network"
 
-// Retention of tenant events (DF-14~16, G-11). Defaults are the minimums of the
+// Retention of tenant events. Defaults are the minimums of the
 // security development standard (D125, replaces D36): access 1 year, privilege
 // changes 3 years, change and violation 1 year. Values under the minimum are
-// refused; expired events are removed only by the system job (M-LOG-02). [draft]
+// refused; expired events are removed only by the system job. [draft]
 type RetentionPolicy struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6551,16 +6551,16 @@ type RetentionPolicy struct {
 }
 
 type RetentionPolicySpec struct {
-	// authn, decision, enforcement (DF-14).
+	// authn, decision, enforcement.
 	AccessDays int `json:"access_days,omitempty,omitzero"`
 
-	// change and violation: management and policy change audit (DF-16).
+	// change and violation: management and policy change audit.
 	ChangeViolationDays int `json:"change_violation_days,omitempty,omitzero"`
 
 	// signal and sync (detail events).
 	DetailDays int `json:"detail_days,omitempty,omitzero"`
 
-	// Grants, changes and revocations of rights (DF-15).
+	// Grants, changes and revocations of rights.
 	PrivilegeChangeDays int `json:"privilege_change_days,omitempty,omitzero"`
 }
 
@@ -6585,11 +6585,11 @@ type RevocationUpdate struct {
 	RevGen int `json:"rev_gen"`
 }
 
-// Risk score (D57). 0..100, higher means riskier. Trust shown on screens and in
-// KISA compatibility = 100 - score and is never stored (TTA-3 5.6).
+// Risk score. 0..100, higher means riskier. Trust shown on screens and in
+// KISA compatibility = 100 - score and is never stored.
 type Risk struct {
 	// Whether all inputs of the model were present. A missing input never gives a
-	// complete 0 (D140). [draft]
+	// complete 0. [draft]
 	Completeness *QualityStatus `json:"completeness,omitempty,omitzero"`
 
 	// [draft]
@@ -6599,8 +6599,8 @@ type Risk struct {
 	ModelVersion string `json:"model_version"`
 
 	// The producer's own score or level before conversion by the Source's registered
-	// score model (score_model). The PCH sets it; score is then on the common scale
-	// (PCH-T18). [draft]
+	// score model (score_model). The PCH sets it; score is then on the common scale.
+	// [draft]
 	RawScore interface{} `json:"raw_score,omitempty,omitzero"`
 
 	// Reason codes, e.g. NEW_DEVICE.
@@ -6658,7 +6658,7 @@ const RiskLevelAtLeastHigh RiskLevelAtLeast = "high"
 const RiskLevelAtLeastLow RiskLevelAtLeast = "low"
 const RiskLevelAtLeastMedium RiskLevelAtLeast = "medium"
 
-// Risk rule (D81, RT-09). [draft] fields.
+// Risk rule. [draft] fields.
 type RiskRule struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6715,9 +6715,9 @@ type RiskRuleSpec struct {
 // them changes.
 type RiskRuleSpecConditions map[string]interface{}
 
-// Current risk score of one entity from the PIP cache, for management screens
-// (G-4). Read-only; List with order_by=spec.risk.score desc gives the riskiest
-// entities. Trust shown on screens = 100 - score (D57).
+// Current risk score of one entity from the PIP cache, for management screens.
+// Read-only; List with order_by=spec.risk.score desc gives the riskiest
+// entities. Trust shown on screens = 100 - score.
 type RiskScore struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6755,7 +6755,7 @@ const RiskUnavailableActionOpen RiskUnavailableAction = "open"
 const RiskUnavailableDenyCs RiskUnavailable = "deny_cs"
 const RiskUnavailableOpen RiskUnavailable = "open"
 
-// Admin role (D74). [draft] permission format kind:verb.
+// Admin role. [draft] permission format kind:verb.
 type Role struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -6840,8 +6840,7 @@ type SSFAuthorizationScheme struct {
 }
 
 // SSF 1.0 Transmitter Configuration Metadata at /.well-known/ssf-configuration
-// (SSF 7.1). K-ZTOP publishes it as an SSF transmitter of its own CAEP events
-// (SP-5, D66).
+// (SSF 7.1). K-ZTOP publishes it as an SSF transmitter of its own CAEP events.
 type SSFConfiguration struct {
 	// AddSubjectEndpoint corresponds to the JSON schema field "add_subject_endpoint".
 	AddSubjectEndpoint *string `json:"add_subject_endpoint,omitempty,omitzero"`
@@ -7015,7 +7014,7 @@ type SSFSubjectRequest struct {
 // Subject identifier (RFC 9493).
 type SSFSubjectRequestSubject map[string]interface{}
 
-// SSF transmitter registration for slot signal.ssf (TTA-2 5.6.1).
+// SSF transmitter registration for slot signal.ssf.
 type SSFTransmitter struct {
 	// CAEP/SSF event type URIs this transmitter may send.
 	AllowedEvents []string `json:"allowed_events"`
@@ -7046,7 +7045,7 @@ type SSFVerificationRequest struct {
 	StreamID string `json:"stream_id"`
 }
 
-// Sample switch (PF-17, D10). A sample is registered by its manifest
+// Sample switch. A sample is registered by its manifest
 // (sample_manifest.v1, SP-E): the name must be the metadata.name of a manifest the
 // installer read; an unknown name is refused with 422 unknown_sample. Routing and
 // firewall rules follow. [draft]
@@ -7085,9 +7084,9 @@ type SampleApproval struct {
 // Agent's local application secret, given to the service that uses it as a
 // credential; rbiSessions - the RBI sample's isolated browsers; rbiSlot,
 // rbiDisplay, rbiDevtoolsPort, rbiNekoPort, rbiWebrtcPort, rbiEgressPort - one
-// slot's values in the RBI services the installer runs once per slot (D180);
+// slot's values in the RBI services the installer runs once per slot;
 // rbiEgressAllow - the RBI egress proxy's closed-network exceptions, CIDR:port,
-// comma separated (D181)).
+// comma separated).
 type SampleCommand struct {
 	// Args corresponds to the JSON schema field "args".
 	Args []string `json:"args,omitempty,omitzero"`
@@ -7285,7 +7284,7 @@ const SampleModeConnected SampleMode = "connected"
 const SampleModeStandalone SampleMode = "standalone"
 
 // Registered sample name = SampleManifest metadata.name (SP-E, no fixed list).
-// kebab-case (D114): ssh-target, not ssh_target.
+// kebab-case: ssh-target, not ssh_target.
 type SampleName string
 
 type SampleNetwork struct {
@@ -7389,7 +7388,7 @@ type SampleRoute struct {
 	// FrameAncestors corresponds to the JSON schema field "frame_ancestors".
 	FrameAncestors SampleFrameAncestors `json:"frame_ancestors,omitempty,omitzero"`
 
-	// Reserved host prefix (demo, pam, rbi, siem, proxy, nas) or tenant (D78).
+	// Reserved host prefix (demo, pam, rbi, siem, proxy, nas) or tenant.
 	Host string `json:"host"`
 
 	// Path corresponds to the JSON schema field "path".
@@ -7505,7 +7504,7 @@ type SampleSpec struct {
 	// Sample corresponds to the JSON schema field "sample".
 	Sample SampleName `json:"sample"`
 
-	// Tenants the sample serves (D11). 0.9: default only.
+	// Tenants the sample serves. 0.9: default only.
 	Tenants []string `json:"tenants,omitempty,omitzero"`
 }
 
@@ -7677,7 +7676,7 @@ type SearchPageResponse struct {
 // Secret value referenced by *_ref fields (SMTP password, RADIUS shared secret,
 // webhook HMAC key ...). value is write-only: never returned, exported or written
 // to events. Exception to the basic design 3.0 'no secrets in request bodies'
-// rule, to be confirmed (SP-17). [draft]
+// rule, to be confirmed. [draft]
 type Secret struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -7717,7 +7716,7 @@ const SecretTypePassword SecretType = "password"
 const SecretTypePrivateKey SecretType = "private_key"
 const SecretTypeToken SecretType = "token"
 
-// Platform security policy values DF-01~13, 17~23 (M-ADM-02, G-11). Ranges are
+// Platform security policy values DF-01~13, 17~23. Ranges are
 // enforced by the schema; fixed rules are const. Changes are audited with old and
 // new values and applied to the IdP realm. metadata.name is default. [draft]
 // values pending NSR-2/3.
@@ -7779,7 +7778,7 @@ type SessionEnd struct {
 	By *EntityRef `json:"by,omitempty,omitzero"`
 
 	// reason elsewhere: the first part of the address of the new sign-in only, e.g.
-	// 10.1.*.* (D80).
+	// 10.1.*.*.
 	ClientIPMasked *string `json:"client_ip_masked,omitempty,omitzero"`
 
 	// Reason corresponds to the JSON schema field "reason".
@@ -7854,7 +7853,7 @@ type SessionSettings struct {
 	UserIdleMinutes int `json:"user_idle_minutes"`
 }
 
-// Setting value (D81).
+// Setting value.
 type Setting struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -7898,7 +7897,7 @@ type SettingSpec struct {
 	Value interface{} `json:"value"`
 }
 
-// Change one area chosen at setup (PF-27, S-12). [draft]
+// Change one area chosen at setup. [draft]
 type SetupApplyRequest struct {
 	// The changed part of InstallAnswers.spec (same fields as the setup wizard's
 	// Answers; servers[]·ha for change servers, replace{from, server} for
@@ -7937,7 +7936,7 @@ type SetupPhase string
 const SetupPhaseDone SetupPhase = "done"
 const SetupPhaseOpen SetupPhase = "open"
 
-// Installation answers and setup state (PF-27, S-12). [draft]
+// Installation answers and setup state. [draft]
 type SetupState struct {
 	// InstallAnswers.spec, no secrets.
 	Answers SetupStateAnswers `json:"answers"`
@@ -7949,11 +7948,11 @@ type SetupState struct {
 // InstallAnswers.spec, no secrets.
 type SetupStateAnswers map[string]interface{}
 
-// syslog target for SIEM (PF-16, D80, KR-40): served by both APIs - a tenant
+// syslog target for SIEM: served by both APIs - a tenant
 // server keeps the targets for its tenant's events (/mgmt/v1, read by the events
 // service), the platform server those for platform events (/platform/v1). RFC 5424
 // header + one-line CloudEvents JSON. TLS (RFC 5425) by default; plaintext only
-// with allow_plaintext and SecurityPolicy.syslog_plaintext_allowed (DF-19).
+// with allow_plaintext and SecurityPolicy.syslog_plaintext_allowed.
 // [draft]
 type SiemTarget struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -7992,7 +7991,7 @@ type SiemTargetSpec struct {
 	Transport SyslogTransport `json:"transport"`
 
 	// Start MSG with the UTF-8 BOM as RFC 5424 6.4 asks. Turn off for a SIEM that
-	// keeps the BOM as part of the JSON (KR-21). [draft]
+	// keeps the BOM as part of the JSON. [draft]
 	Utf8Bom bool `json:"utf8_bom,omitempty,omitzero"`
 }
 
@@ -8014,7 +8013,7 @@ type SignalEventData struct {
 	// Direction corresponds to the JSON schema field "direction".
 	Direction *SignalDirection `json:"direction,omitempty,omitzero"`
 
-	// Non-identifying claims of the SET event that detection rules match on (D128):
+	// Non-identifying claims of the SET event that detection rules match on:
 	// current_status, change_type, credential_type, current_level, previous_level.
 	// Never names, addresses or free text. [draft]
 	EventClaims SignalEventDataEventClaims `json:"event_claims,omitempty,omitzero"`
@@ -8050,7 +8049,7 @@ type SignalEventData struct {
 	Transmitter string `json:"transmitter"`
 }
 
-// Non-identifying claims of the SET event that detection rules match on (D128):
+// Non-identifying claims of the SET event that detection rules match on:
 // current_status, change_type, credential_type, current_level, previous_level.
 // Never names, addresses or free text. [draft]
 type SignalEventDataEventClaims map[string]string
@@ -8077,7 +8076,7 @@ const SignalRejectReasonUnknownTransmitter SignalRejectReason = "unknown_transmi
 
 // M6 Simulate: preview of requests against a policy set version, decision replay
 // by decision_id (RP-03 pending), or impact review of a draft against recent
-// decisions (G-13). A draft that is not saved yet can be sent in draft (UI-19).
+// decisions. A draft that is not saved yet can be sent in draft.
 type SimulateRequest struct {
 	// Replay this past decision.
 	DecisionID *string `json:"decision_id,omitempty,omitzero"`
@@ -8100,7 +8099,7 @@ type SimulateRequest struct {
 }
 
 // M6 Simulate response. replay is the evidence view (default) of RP-03; impact
-// answers an impact review (G-13). [draft]
+// answers an impact review. [draft]
 type SimulateResponse struct {
 	// Impact corresponds to the JSON schema field "impact".
 	Impact *ImpactResult `json:"impact,omitempty,omitzero"`
@@ -8112,7 +8111,7 @@ type SimulateResponse struct {
 	Results []Decision `json:"results"`
 }
 
-// Unsaved draft (UI-19): evaluated in place of the stored content for requests and
+// Unsaved draft: evaluated in place of the stored content for requests and
 // impact. Policies listed here replace stored policies of the same name or are
 // added; policy_set replaces the set's spec. Nothing is stored, no approval is
 // opened, and the server validates the draft first (422 on errors). [draft]
@@ -8124,7 +8123,7 @@ type SimulationDraft struct {
 	PolicySet *PolicySetSpec `json:"policy_set,omitempty,omitzero"`
 }
 
-// Site (D127): an application or system unit - resources, the PEPs in front of
+// Site: an application or system unit - resources, the PEPs in front of
 // them, the policy model, the allow policy set and the response scope. A request
 // resolves resource -> site -> model -> cell. [draft]
 type Site struct {
@@ -8218,7 +8217,7 @@ type SmtpTls string
 const SmtpTlsStarttls SmtpTls = "starttls"
 const SmtpTlsTls SmtpTls = "tls"
 
-// Information or signal source (TTA-3 5.8). Connection secrets are secret store
+// Information or signal source. Connection secrets are secret store
 // references only. Endpoints must be inside the allow list (internal and metadata
 // addresses refused). [draft]
 type Source struct {
@@ -8325,7 +8324,7 @@ type SourceSpec struct {
 	// Response actions this Source may request (POST /context/v1/action-requests):
 	// revoke_session, reevaluate, block_subject, quarantine_device, restrict,
 	// release_control. Being allowed to request is not approval; the PDP still
-	// decides. [draft] (D142)
+	// decides. [draft]
 	AllowedActions []string `json:"allowed_actions,omitempty,omitzero"`
 
 	// Catalog attributes this Source may write as observations; a trailing .* allows
@@ -8337,11 +8336,11 @@ type SourceSpec struct {
 	AllowedEntityTypes []string `json:"allowed_entity_types,omitempty,omitzero"`
 
 	// Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
-	// data-model/source_feed_config.v1 (DS-9). [draft]
+	// data-model/source_feed_config.v1. [draft]
 	Config SourceSpecConfig `json:"config,omitempty,omitzero"`
 
-	// This Source may also send observations straight to the PDP's context ingress
-	// (D134), with the same checks and store as the PCH. [draft]
+	// This Source may also send observations straight to the PDP's context ingress,
+	// with the same checks and store as the PCH. [draft]
 	DirectPdp bool `json:"direct_pdp,omitempty,omitzero"`
 
 	// Endpoint corresponds to the JSON schema field "endpoint".
@@ -8363,7 +8362,6 @@ type SourceSpec struct {
 	// IDs (ApiClient) or registered certificate subjects. A body naming this Source
 	// from any other sender is refused (403 source_not_authorized). Names starting
 	// with pch- are reserved for the PCH itself and cannot be registered. [draft]
-	// (D132, D142)
 	Principals []string `json:"principals,omitempty,omitzero"`
 
 	// Risk score scales this Source sends (design 01 5.4, PCH-T18). Set = every
@@ -8384,7 +8382,7 @@ type SourceSpec struct {
 }
 
 // Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
-// data-model/source_feed_config.v1 (DS-9). [draft]
+// data-model/source_feed_config.v1. [draft]
 type SourceSpecConfig map[string]interface{}
 
 type StandardMapping struct {
@@ -8446,7 +8444,7 @@ type SubjectMatch struct {
 type SubjectMatchAttributes map[string]string
 
 // Properties outside the sender's attribute contract (Pep.attribute_contract) are
-// not used for C/S grade decisions (TTA-2 5.3.2).
+// not used for C/S grade decisions.
 type SubjectProperties struct {
 	// Level of assurance (loa1..loa3) as verified by the IdP.
 	Acr *string `json:"acr,omitempty,omitzero"`
@@ -8555,7 +8553,7 @@ type Tenant struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-// Tenant admission settings (D19, TTA-3 5.9).
+// Tenant admission settings.
 type TenantAdmission struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -8627,12 +8625,12 @@ type TenantSpec struct {
 	// Changed only through PlatformOperation tenant_approval. [draft]
 	ApprovalEnabled bool `json:"approval_enabled,omitempty,omitzero"`
 
-	// Branding override of this tenant (KR-36, BRC-3): only the items to change
+	// Branding override of this tenant: only the items to change
 	// (name, logos, accent color, footer, first pages); the platform Branding gives
 	// the rest. GET /branding/v1?tenant=<id> answers the two merged. [draft]
 	Branding *BrandingSpec `json:"branding,omitempty,omitzero"`
 
-	// Entry host <tenant>.<server> (D34). Set by the platform from the server
+	// Entry host <tenant>.<server>. Set by the platform from the server
 	// address; a value sent is ignored.
 	Host *string `json:"host,omitempty,omitzero"`
 
@@ -8690,7 +8688,7 @@ type TlsVersion string
 const TlsVersionA12 TlsVersion = "1.2"
 const TlsVersionA13 TlsVersion = "1.3"
 
-// Revoke the decision tokens the PDP issued (RT-02, D21): every unexpired token of
+// Revoke the decision tokens the PDP issued: every unexpired token of
 // a session, of a subject, or the listed jti. The PDP records them in
 // token_revocations (new rev_gen) and PEPs get them as RevocationUpdate over F5.
 // [draft] At least one of session_id, subject or jtis.
@@ -8759,7 +8757,7 @@ type TopologyServer struct {
 
 	// DB replication lag of a standby (active_standby only). Over the limit (5 s,
 	// draft) ha_switchover is refused with 409 replication_lag: switching to a
-	// lagging standby loses data. (S-15)
+	// lagging standby loses data.
 	ReplicationLagSeconds *float64 `json:"replication_lag_seconds,omitempty,omitzero"`
 
 	// Role corresponds to the JSON schema field "role".
@@ -8782,7 +8780,7 @@ type TopologyServerState string
 
 type WebhookAuth string
 
-// Event webhook (D81). [draft] fields.
+// Event webhook. [draft] fields.
 type Webhook struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
 	APIVersion string `json:"apiVersion"`
@@ -8874,7 +8872,7 @@ const UiThemeLight UiTheme = "light"
 const UiThemeDark UiTheme = "dark"
 const UiThemeSystem UiTheme = "system"
 
-// A file put on the platform server for a later Apply (S-8, MS-46): its id goes
+// A file put on the platform server for a later Apply: its id goes
 // into the field that needs it (Appearance.logo_ref, and later certificate and
 // offline release bundles). Kept only when a resource refers to it; otherwise
 // removed after expires_at. [draft]
@@ -8947,14 +8945,14 @@ type UserSpec struct {
 	// MfaEnrolled corresponds to the JSON schema field "mfa_enrolled".
 	MfaEnrolled *bool `json:"mfa_enrolled,omitempty,omitzero"`
 
-	// Second factors the account has (S-9). Filled when one user is read, not in
+	// Second factors the account has. Filled when one user is read, not in
 	// lists. [draft]
 	MfaMethods []MfaMethod `json:"mfa_methods,omitempty,omitzero"`
 
 	// PrincipalID corresponds to the JSON schema field "principal_id".
 	PrincipalID *string `json:"principal_id,omitempty,omitzero"`
 
-	// Open IdP sessions (S-9). Filled when one user is read, not in lists. [draft]
+	// Open IdP sessions. Filled when one user is read, not in lists. [draft]
 	Sessions []UserSession `json:"sessions,omitempty,omitzero"`
 
 	// Source corresponds to the JSON schema field "source".
@@ -8971,7 +8969,7 @@ type UserSpec struct {
 	Username string `json:"username"`
 }
 
-// User account in the shared IdP, managed from the platform (PF-05, D19). Accounts
+// User account in the shared IdP, managed from the platform. Accounts
 // from an organization IdP or SCIM cannot be edited here. Secrets never travel in
 // the resource; the temporary password is delivered by mail or shown once. [draft]
 type User struct {
@@ -8998,7 +8996,7 @@ type WebhookSpec struct {
 	// EventTypes corresponds to the JSON schema field "event_types".
 	EventTypes []string `json:"event_types"`
 
-	// AIP-160 expression (D79).
+	// AIP-160 expression.
 	Filter *string `json:"filter,omitempty,omitzero"`
 
 	// Retry corresponds to the JSON schema field "retry".
@@ -9068,7 +9066,7 @@ type TrustExceptionSpec struct {
 	ValidUntil time.Time `json:"valid_until"`
 }
 
-// Trust exception request (D17, TTA-3 5.10). State is shown in status.phase:
+// Trust exception request. State is shown in status.phase:
 // InReview -> Approved/Rejected -> Published -> Retired.
 type TrustException struct {
 	// APIVersion corresponds to the JSON schema field "apiVersion".
@@ -9090,7 +9088,7 @@ type TrustException struct {
 // Evidence summary (summary or hash, not the original).
 type ViolationEventDataEvidence map[string]interface{}
 
-// kr.ztop.violation.v1 - policy violation, block or bypass attempt (TTA-4 5.5.3).
+// kr.ztop.violation.v1 - policy violation, block or bypass attempt.
 // OCSF: Detection Finding (2004). [draft] type fields.
 type ViolationEventData struct {
 	// Action corresponds to the JSON schema field "action".

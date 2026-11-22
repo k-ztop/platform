@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Policy tool commands (digest, validate, simulate, build, model-check, version) over JSON documents.
 
@@ -189,7 +189,7 @@ func simulate(ctx context.Context, in []byte, stdout io.Writer) error {
 		if p, ok := attrs["device/"+dev][policy.AttrPosture]; ok && dev != "" {
 			in[policy.AttrPosture] = p
 		}
-		ents := map[string]map[string]any{"subject": maps.Clone(attrs[st+"/"+sid])} // input.entity_attributes (PCH-T21)
+		ents := map[string]map[string]any{"subject": maps.Clone(attrs[st+"/"+sid])} // input.entity_attributes
 		if ents["subject"] == nil {
 			ents["subject"] = map[string]any{}
 		}

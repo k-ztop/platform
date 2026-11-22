@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Validation of Policy resources with issue paths for the management server.
 
@@ -31,7 +31,7 @@ func ValidatePolicy(spec modelv1.PolicySpec, base string) []Issue {
 	src := base + "/spec/source/inline"
 	switch {
 	case spec.Engine == modelv1.PolicyEngineExternal:
-		// External engines (RT-21): the inline configuration names an AuthZEN PDP or an engine
+		// External engines: the inline configuration names an AuthZEN PDP or an engine
 		// provider; the policy itself lives there.
 		if _, err := ParseExternal(spec); err != nil {
 			return []Issue{{src, "external_config", err.Error(), "error"}}
@@ -71,7 +71,7 @@ func ValidatePolicy(spec modelv1.PolicySpec, base string) []Issue {
 		}
 	}
 	if !found {
-		out = append(out, Issue{src, "no_decision_rule", "the policy defines no `decision` rule (KR-1); it would never apply", "error"})
+		out = append(out, Issue{src, "no_decision_rule", "the policy defines no `decision` rule; it would never apply", "error"})
 	}
 	// required_context (design 01 7): computed attribute keys need a declaration; the bundle
 	// build refuses them and checks the names against the attribute catalog.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Conformance cases for the KISA compatibility adapter and its function alias table.
 
@@ -21,7 +21,7 @@ import (
 //	GET  /kisa/v1/functions          alias table: name -> ZT row, standard call, status
 //	POST /kisa/v1/functions/{name}   call by KISA name; 200 {function, zt_id, request_id, result}
 //
-// Unknown names, out-of-scope names (D8) and non-public functions are 501 unsupported_function
+// Unknown names, out-of-scope names and non-public functions are 501 unsupported_function
 // with errors[0].code unknown | out_of_scope | not_public (C-U14).
 
 type kisaResp struct {

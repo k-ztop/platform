@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Evaluates one access request against the loaded bundle and builds the response.
 
@@ -48,7 +48,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 			res = policy.Result{ReasonCodes: []string{policy.DenyTokenInvalid}, Grade: "O"}
 		} else {
 			// A permit made on context that changed while deciding is thrown away and the request
-			// decided once more on the new context; changed again = deny (PCH-T22).
+			// decided once more on the new context; changed again = deny.
 			for attempt := 0; ; attempt++ {
 				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContextItems())
 				var err error
@@ -129,7 +129,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 type attrSet struct {
 	values map[string]any
 	// entities are the values as read per entity ("subject", "device"): a name of one entity
-	// never stands for the other's (PCH-T21).
+	// never stands for the other's.
 	entities map[string]map[string]any
 	// entityMissing are the reasons per entity of the names asked for it and not given.
 	entityMissing  map[string]map[string]string
@@ -143,7 +143,7 @@ type attrSet struct {
 	revisions []entityRevision
 }
 
-// entityRevision is one decision context_revisions item (RFC 0001 3.14).
+// entityRevision is one decision context_revisions item.
 type entityRevision struct {
 	EntityType string `json:"entity_type"`
 	EntityID   string `json:"entity_id"`
@@ -154,7 +154,7 @@ type entityRevision struct {
 // attributes reads the subject's F2 values the fixed stages and the policies use, the earliest
 // end of validity among them (zero: none given) and the reasons of the missing ones. A missing
 // reason of the device never hides a value of the subject, and the device's risk score never
-// stands in for a missing risk score of the subject (D140, RFC 0001 3.11).
+// stands in for a missing risk score of the subject.
 //
 // required is the bundle's required_context: each entity is asked only for what the fixed
 // stages and the policies read of it. The subject: input.attributes and
@@ -210,7 +210,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	subj := EntityLookup{Type: st, ID: sid, Names: append([]string{policy.AttrRisk, policy.AttrClearance, policy.AttrActiveSessions}, policy.ResponseAttributes...)}
 	// Device posture of the device the subject uses (or of a device subject).
 	// For C and S resources the device ID counts only inside the PEP's attribute contract, so an
-	// untrusted PEP cannot borrow another device's posture (TTA-2 5.3.2).
+	// untrusted PEP cannot borrow another device's posture.
 	dev := str(path(req, "subject", "properties", "device_id"))
 	if g := str(path(req, "resource", "properties", "n2sf_grade")); (g == "C" || g == "S") && !slices.Contains(contract, "subject.properties.device_id") {
 		dev = ""
@@ -243,7 +243,7 @@ func (s *Server) attributes(ctx context.Context, req map[string]any, contract []
 	var vals, dv map[string]any
 	var err, devErr error
 	if ms, ok := s.cfg.PIP.(ManySource); ok && dev != "" {
-		// subject and device in one query (D148)
+		// subject and device in one query
 		rs, e := ms.LookupMany(ctx, []EntityLookup{subj, devl})
 		if e != nil {
 			err, devErr = e, e
@@ -344,7 +344,7 @@ func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
 		for _, r := range a.revisions {
 			ls = append(ls, EntityLookup{Type: r.EntityType, ID: r.EntityID, Kind: r.kind, Names: []string{policy.AttrRisk}})
 		}
-		now, err := ms.LookupMany(ctx, ls) // one query for all (D148)
+		now, err := ms.LookupMany(ctx, ls) // one query for all
 		if err != nil {
 			return true
 		}
@@ -367,7 +367,7 @@ func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
 // subjectToken verifies subject.properties.id_token (RT-25, KR-25 draft). The token is always
 // removed from the request (it never reaches policies, events or the decision token). A token
 // that does not verify, or whose sub is not subject.id, is an error: the request is denied with
-// DENY_TOKEN_INVALID. Without a verifier a token is also refused (DS-9): a PEP that passes a
+// DENY_TOKEN_INVALID. Without a verifier a token is also refused: a PEP that passes a
 // token relies on the PDP to verify it, so its unverified subject must not be decided.
 func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[string]any, map[string]any, error) {
 	sub, _ := req["subject"].(map[string]any)
@@ -440,7 +440,7 @@ func stricterState(name string, a, b any) any {
 		x, _ := a.(float64)
 		y, _ := b.(float64)
 		return max(x, y)
-	case policy.AttrRisk: // the subject's or its device's, whichever is riskier (RT-09)
+	case policy.AttrRisk: // the subject's or its device's, whichever is riskier
 		am, _ := a.(map[string]any)
 		bm, _ := b.(map[string]any)
 		x, _ := am["score"].(float64)

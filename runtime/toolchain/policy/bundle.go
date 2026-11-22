@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Policy bundle content and loading, with the OPA engine shared by the PDP and the policy tool.
 
@@ -90,9 +90,9 @@ const (
 	DenyOverrides   = "deny-overrides"
 	PermitOverrides = "permit-overrides"
 	FirstApplicable = "first-applicable"
-	AllMustPermit   = "all-must-permit" // policy model allow.combining (D127): every policy applies and permits
+	AllMustPermit   = "all-must-permit" // policy model allow.combining: every policy applies and permits
 	DefaultRiskDeny = 70                // thresholds.risk_deny when the profile does not say (draft)
-	DefaultTTL      = 300               // permit ttl in seconds when the policy does not say (basic design 3.1)
+	DefaultTTL      = 300               // permit ttl in seconds when the policy does not say
 )
 
 // Bundle is a loaded, compiled bundle.
@@ -186,7 +186,7 @@ func requiredMissing(policies []compiled, in Input) (code, reason string) {
 }
 
 // compile builds the engine of one policy: built-in OPA for rego, a plugged-in engine for
-// engine external (RT-21); other engines are not available in 0.9.
+// engine external; other engines are not available in 0.9.
 func compile(ctx context.Context, name string, spec modelv1.PolicySpec, opt LoadOptions, warn *[]string) (compiled, error) {
 	switch {
 	case spec.Engine == modelv1.PolicyEngineOpa && spec.Language == "rego":
@@ -238,7 +238,7 @@ func Load(ctx context.Context, revision string, content []byte) (*Bundle, error)
 	return LoadWith(ctx, revision, content, LoadOptions{})
 }
 
-// LoadWith parses and compiles bundle content; opt adds external policy engines (RT-21).
+// LoadWith parses and compiles bundle content; opt adds external policy engines.
 func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOptions) (*Bundle, error) {
 	var c Content
 	dec := json.NewDecoder(strings.NewReader(string(content)))
@@ -364,7 +364,7 @@ func prepare(ctx context.Context, name, src string) (rego.PreparedEvalQuery, err
 
 // mergeProfiles applies profile_chain in order (common → domain → organization → site); later
 // profiles override earlier keys. Profiles named by policies are merged after the chain. Each
-// profile brings its parent chain first (RT-07): ancestors, then the profile's own keys. Grade
+// profile brings its parent chain first: ancestors, then the profile's own keys. Grade
 // rules merge per field, so a child may raise min_acr and keep the parent's min_clearance.
 func mergeProfiles(c Content) (Profile, error) {
 	out := Profile{GradeRules: map[string]GradeRule{}}
@@ -423,7 +423,7 @@ func mergeProfiles(c Content) (Profile, error) {
 	return out, nil
 }
 
-// checkProfiles holds the bundle's profiles to the keys the spec defines (KR-2, RT-07): a typo
+// checkProfiles holds the bundle's profiles to the keys the spec defines: a typo
 // must not silently drop a threshold.
 func checkProfiles(ps map[string]modelv1.ProfileSpec) error {
 	for n, p := range ps {

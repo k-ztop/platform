@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+// Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 // Created: 2026-10-18
 // Purpose: Meta-policy checks of policy models and sites for the management server.
 
@@ -128,7 +128,7 @@ func modelIssues(m *Model) []Issue {
 			}
 			if ok && cell.Restricted != nil && slices.Contains(cell.Restricted.When, "device") {
 				issues = append(issues, Issue{Path: specPath("matrix." + c.Name + "." + l.Name + ".restricted.when"), Code: "not_relaxable", Severity: "error",
-					Message: "a level for N2SF grade C may not fall back to restricted access on a device that is not compliant (KR-35)"})
+					Message: "a level for N2SF grade C may not fall back to restricted access on a device that is not compliant"})
 			}
 		}
 		if c.Name == "admin" {

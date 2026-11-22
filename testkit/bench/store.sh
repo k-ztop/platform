@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Author: SGA Solutions <sga-zt-platform@sgacorp.kr>
 # Created: 2026-10-30
 # Purpose: Benchmark suite: what the event store holds for a time window, and the PDP's own decision time.
 
@@ -13,7 +13,7 @@
 # on one decision, microseconds: mean, p50, p95, p99, max); enforcement events (of the source prefix
 # when given) and the size of the events table. The end is whole seconds rounded down (load.sh
 # date +%s), so the window runs to end + 1 s: events of the last part second were left out before
-# and looked like 0.3-1.3% lost decision events (PF-3).
+# and looked like 0.3-1.3% lost decision events.
 set -euo pipefail
 FROM=${1:?start}; TO=${2:?end}; SRC=${3:-}; TENANT=${4:-default}
 runuser -u postgres -- psql -d ztop -Atq -v from="$FROM" -v to="$TO" -v src="$SRC" -v t="ztop_$TENANT.events" <<'SQL'
