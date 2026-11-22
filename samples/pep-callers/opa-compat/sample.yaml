@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Sample manifest for the OPA-compatible PEP caller sample.
+
+# 샘플 매니페스트 (sample_manifest.v1 [draft], 매니페스트 v0.2). 샘플은 플랫폼 구성요소가 아님.
+# 호출 샘플(DS-9 P3): 서비스 없이 실행하는 예제 - 설치 대상이 아니다(설치기가 읽지 않음, 설치된 소스 트리에서 README대로 실행).
+apiVersion: kr.ztop/v1
+kind: SampleManifest
+metadata: { name: pep-caller-opa-compat, version: 0.9.0 }
+spec:
+  display_name: { ko: "호출 샘플 - OPA 호환 호출", en: "Caller sample - OPA Data API compatible" }
+  role: pep
+  platform: ">=0.9 <1.0"
+  requires:
+    platform: [ztop-pep-agent, ztop-pdp, keycloak]
+  modes: [connected]
+  pep:
+    type: api
+    obligations: [mask, watermark, session_ttl]
+  license: Apache-2.0

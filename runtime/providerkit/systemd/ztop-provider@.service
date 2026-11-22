@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: systemd template unit that runs one provider as its own service in host mode.
+
+# Host mode of a provider (RT-20, basic design 3.4): one provider = one service, instance name
+# = provider name. Files: /etc/k-ztop/providers/%i/{provider.yaml,config.schema.json,env},
+# certificates in /etc/k-ztop/pki/providers/%i/. The installer fills these (IN, after RT-20).
+[Unit]
+Description=K-ZTOP provider %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ztop-provider
+Group=ztop-provider
+EnvironmentFile=/etc/k-ztop/providers/%i/env
+ExecStart=/opt/k-ztop/providers/%i/bin/provider \
+  -manifest /etc/k-ztop/providers/%i/provider.yaml \
+  -listen ${ZTOP_PROVIDER_LISTEN} \
+  -tls-cert /etc/k-ztop/pki/providers/%i/tls.crt \
+  -tls-key /etc/k-ztop/pki/providers/%i/tls.key \
+  -ca /etc/k-ztop/pki/ca.crt
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+StateDirectory=k-ztop/providers/%i
+ReadWritePaths=/var/lib/k-ztop/providers/%i
+
+[Install]
+WantedBy=multi-user.target

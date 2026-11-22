@@ -1,0 +1,21 @@
+{
+  "subject": {
+    "type": "user",
+    "id": "e2e00000-0000-4000-8000-000000000001",
+    "properties": {
+      "acr": "loa2",
+      "device_id": "e2e-device-ok",
+      "issuer": "__ISSUER__"
+    }
+  },
+  "resource": {
+    "type": "web_page",
+    "id": "/e2e/pages/O",
+    "properties": {
+      "n2sf_grade": "O"
+    }
+  },
+  "action": {
+    "name": "read"
+  }
+}

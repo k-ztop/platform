@@ -1,0 +1,151 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-20
+# Purpose: Default attribute catalog every tenant starts with, so collected values are not dropped.
+
+# 기본 속성 카탈로그 (D137). PCH(예전 PIP)는 카탈로그를 한 번 받으면 카탈로그에 있는 이름만 저장한다.
+# 카탈로그가 비어 있으면 수집 값이 모두 버려지므로(2026-10-20 시험 서버 실측), 설치한 관리 서버가 이 목록을 넣는다.
+# 이름·종류는 spec data-model/catalog/attributes.yaml과 PDP가 읽는 속성(위험·인가·기기 자세·세션 수·대응 엔진 상태)이다.
+# sources "*"는 출처 순서를 두지 않는다는 뜻이다(merge가 max·latest라 순서를 쓰지 않음). 테넌트는 관리 화면에서 속성을 더하거나 고친다.
+# 고친 항목은 다음 릴리스의 시드가 덮어쓰지 않는다(DefaultPolicies).
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: risk.score
+spec:
+  name: risk.score
+  entity_type: user
+  value_type: object
+  sources: ["*"]
+  merge: max
+  pii: false
+  description: {ko: "위험점수 (0~100, 높을수록 위험). 출처 사이에서는 가장 높은 값", en: "Risk score (0..100, higher is riskier); the highest value across sources"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: device.posture
+spec:
+  name: device.posture
+  entity_type: device
+  value_type: object
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "기기 자세 (EDR·UEM·MDM)", en: "Device posture (EDR, UEM, MDM)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: n2sf.clearance
+spec:
+  name: n2sf.clearance
+  entity_type: user
+  value_type: string
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "보안 인가 등급 (O·S·C)", en: "Clearance (O, S, C)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: hr.department
+spec:
+  name: hr.department
+  entity_type: user
+  value_type: string
+  sources: ["*"]
+  merge: latest
+  pii: true
+  description: {ko: "인사 부서", en: "HR department"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: authn.last_login_ip
+spec:
+  name: authn.last_login_ip
+  entity_type: user
+  value_type: string
+  sources: ["*"]
+  merge: latest
+  pii: true
+  description: {ko: "마지막 로그인 주소 (authn 이벤트)", en: "Address of the last login (authn event)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: authn.last_acr
+spec:
+  name: authn.last_acr
+  entity_type: user
+  value_type: string
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "마지막 로그인의 인증 수준", en: "Assurance level of the last login"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: session.active_count
+spec:
+  name: session.active_count
+  entity_type: user
+  value_type: number
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "동시 세션 수 (없으면 검사하지 않음)", en: "Concurrent sessions (absent = not checked)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: response.step_up
+spec:
+  name: response.step_up
+  entity_type: user
+  value_type: object
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "대응 엔진이 둔 추가 인증 요구 (PB-2)", en: "Step-up set by the response engine (PB-2)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: response.decision_ttl_max
+spec:
+  name: response.decision_ttl_max
+  entity_type: user
+  value_type: number
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "대응 엔진이 둔 판단 유효시간 상한, 초 (PB-3)", en: "Decision TTL limit set by the response engine, seconds (PB-3)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: response.reauth_after
+spec:
+  name: response.reauth_after
+  entity_type: user
+  value_type: number
+  sources: ["*"]
+  merge: latest
+  pii: false
+  description: {ko: "대응 엔진이 둔 재로그인 기준 시각, 유닉스 초 (PB-4)", en: "Sign in again after this time set by the response engine, unix seconds (PB-4)"}

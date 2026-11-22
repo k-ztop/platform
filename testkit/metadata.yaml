@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-17
+# Purpose: Component metadata for the conformance testkit.
+
+# 구성요소 메타데이터 (프로젝트운영구조 v0.3 4절). 형식: docs/development/metadata.md
+name: ztop-testkit
+title: 적합성 시험 (AuthZEN·Provider·스키마·통신 단절·Java↔Go 계약·B과제)
+title_en: Conformance testkit
+kind: go-library
+maturity: alpha  # development | alpha | beta | stable
+wave: 1  # 차년도 (1 = 2026)
+owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게

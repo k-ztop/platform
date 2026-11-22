@@ -1,0 +1,63 @@
+{
+  "about": "RFC 8785 (JCS) vectors shared by the Go and Java PCH digest code. input is the raw JSON text; canonical is the expected JCS text. Non-ASCII characters are written as JSON \\u escapes here so that no editor normalizes them. Number cases are from RFC 8785 appendix B (bits = IEEE 754 double).",
+  "canonical": [
+    {
+      "name": "rfc8785 3.2.2 example",
+      "input": "{\"numbers\":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001],\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\"literals\":[null,true,false]}",
+      "canonical": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "rfc8785 3.2.3 member order by UTF-16 code units",
+      "input": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+      "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"\u00f6\":\"Latin Small Letter O With Diaeresis\",\"\u20ac\":\"Euro Sign\",\"\ud83d\ude00\":\"Emoji: Grinning Face\",\"\ufb33\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "white space and nesting",
+      "input": " { \"b\" : [ 1 , { \"y\":2, \"x\":1 } ] , \"a\" : \"\" } ",
+      "canonical": "{\"a\":\"\",\"b\":[1,{\"x\":1,\"y\":2}]}"
+    },
+    {
+      "name": "html characters are not escaped",
+      "input": "{\"k\":\"<a href='x'>&</a>\"}",
+      "canonical": "{\"k\":\"<a href='x'>&</a>\"}"
+    }
+  ],
+  "numbers": [
+    {"bits": "0000000000000000", "text": "0"},
+    {"bits": "8000000000000000", "text": "0"},
+    {"bits": "0000000000000001", "text": "5e-324"},
+    {"bits": "8000000000000001", "text": "-5e-324"},
+    {"bits": "7fefffffffffffff", "text": "1.7976931348623157e+308"},
+    {"bits": "ffefffffffffffff", "text": "-1.7976931348623157e+308"},
+    {"bits": "4340000000000000", "text": "9007199254740992"},
+    {"bits": "c340000000000000", "text": "-9007199254740992"},
+    {"bits": "4430000000000000", "text": "295147905179352830000"},
+    {"bits": "44b52d02c7e14af5", "text": "9.999999999999997e+22"},
+    {"bits": "44b52d02c7e14af6", "text": "1e+23"},
+    {"bits": "44b52d02c7e14af7", "text": "1.0000000000000001e+23"},
+    {"bits": "444b1ae4d6e2ef4e", "text": "999999999999999700000"},
+    {"bits": "444b1ae4d6e2ef4f", "text": "999999999999999900000"},
+    {"bits": "444b1ae4d6e2ef50", "text": "1e+21"},
+    {"bits": "3eb0c6f7a0b5ed8c", "text": "9.999999999999997e-7"},
+    {"bits": "3eb0c6f7a0b5ed8d", "text": "0.000001"},
+    {"bits": "41b3de4355555553", "text": "333333333.3333332"},
+    {"bits": "41b3de4355555554", "text": "333333333.33333325"},
+    {"bits": "41b3de4355555555", "text": "333333333.3333333"},
+    {"bits": "41b3de4355555556", "text": "333333333.3333334"},
+    {"bits": "41b3de4355555557", "text": "333333333.33333343"},
+    {"bits": "becbf647612f3696", "text": "-0.0000033333333333333333"},
+    {"bits": "43143ff3c1cb0959", "text": "1424953923781206.2"}
+  ],
+  "digest_same": [
+    ["{\"event_id\":\"e1\",\"value\":{\"score\":85}}", "{ \"value\" : { \"score\" : 85.0 }, \"event_id\" : \"e1\" }"]
+  ],
+  "digest_different": [
+    ["{\"value\":{\"score\":85}}", "{\"value\":{\"score\":\"85\"}}"],
+    ["{\"value\":{\"score\":85}}", "{\"value\":{\"score\":86}}"]
+  ],
+  "invalid": [
+    {"name": "duplicate member", "input": "{\"a\":1,\"a\":2}"},
+    {"name": "trailing data", "input": "{\"a\":1} {}"},
+    {"name": "number too large", "input": "[1e400]"}
+  ]
+}

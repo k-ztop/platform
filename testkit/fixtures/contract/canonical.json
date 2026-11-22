@@ -1,0 +1,98 @@
+{
+  "description": "Canonical JSON vectors shared by the Go policy tool and the management server (kr.ztop.manager.common.Canonical). Objects: keys sorted by UTF-16 code units, no spaces. Strings: only \" \\\\ \\n \\r \\t \\b \\f escaped by name, other controls as \\u00xx, everything else raw UTF-8. Integers as written; decimals as Java Double.toString. When input_json is given, parse it instead of input (keeps the decimal literals).",
+  "vectors": [
+    {
+      "name": "empty object",
+      "input": {},
+      "canonical": "{}",
+      "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "key order",
+      "input": {
+        "b": 1,
+        "a": {
+          "d": [
+            3,
+            2,
+            1
+          ],
+          "c": null
+        },
+        "A": true,
+        "_": false
+      },
+      "canonical": "{\"A\":true,\"_\":false,\"a\":{\"c\":null,\"d\":[3,2,1]},\"b\":1}",
+      "digest": "sha256:02289254de6c14672f42c3a0a46c230cdf0c9ad0c1c0edf5e786981d5210c08b"
+    },
+    {
+      "name": "strings and escapes",
+      "input": {
+        "s": "줄\n탭\t\"따옴표\" \\ \u0001 \u001f / < > &   é"
+      },
+      "canonical": "{\"s\":\"줄\\n탭\\t\\\"따옴표\\\" \\\\ \\u0001 \\u001f / < > &   é\"}",
+      "digest": "sha256:cd9f530daab27399404744534dde369aef5626816d2cc5f700f4ab9216475ea5"
+    },
+    {
+      "name": "integers",
+      "input": {
+        "zero": 0,
+        "neg": -42,
+        "big": 9007199254740993,
+        "i": 300
+      },
+      "canonical": "{\"big\":9007199254740993,\"i\":300,\"neg\":-42,\"zero\":0}",
+      "digest": "sha256:75939be029e04ba7675284751d65dc2bede5398d0e009b7201e34aa83d6e5a8f"
+    },
+    {
+      "name": "decimals (Java Double.toString)",
+      "input_json": "{\"a\":1.5,\"b\":0.1,\"c\":12345678.9,\"d\":100.0,\"e\":0.00001}",
+      "canonical": "{\"a\":1.5,\"b\":0.1,\"c\":1.23456789E7,\"d\":100.0,\"e\":1.0E-5}",
+      "digest": "sha256:9f950729db05b40fc3459dad05021f2959890be74c6ea1a99a190fc30c9d8086"
+    },
+    {
+      "name": "nested arrays keep order",
+      "input": {
+        "x": [
+          {
+            "b": 2,
+            "a": 1
+          },
+          [],
+          [
+            []
+          ],
+          "",
+          null
+        ]
+      },
+      "canonical": "{\"x\":[{\"a\":1,\"b\":2},[],[[]],\"\",null]}",
+      "digest": "sha256:db5e6e38c44b066b0563fcd4c23f404fa7e8c0b90ec6d2f441e2cad0ac933c13"
+    },
+    {
+      "name": "policy set content shape",
+      "input": {
+        "policy_set": {
+          "policies": [
+            "p1"
+          ],
+          "combining": "deny-overrides"
+        },
+        "policies": {
+          "p1": {
+            "version": 3,
+            "spec": {
+              "engine": "opa",
+              "language": "rego",
+              "source": {
+                "inline": "package x\n"
+              }
+            }
+          }
+        }
+      },
+      "canonical": "{\"policies\":{\"p1\":{\"spec\":{\"engine\":\"opa\",\"language\":\"rego\",\"source\":{\"inline\":\"package x\\n\"}},\"version\":3}},\"policy_set\":{\"combining\":\"deny-overrides\",\"policies\":[\"p1\"]}}",
+      "digest": "sha256:a25ba55764f9023d5b7d9698d822c594f3975ce414ee9f0f18db7f8ba1706d60"
+    }
+  ]
+}

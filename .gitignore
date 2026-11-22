@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-17
+# Purpose: Git ignore rules for build output, local-only files and credentials.
+
+# Build output
+/runtime/ops/ztopctl
+/.build/
+# Local-only (never commit credentials or rendered secrets)
+_local/
+*.auth.json
+.DS_Store
+__pycache__/

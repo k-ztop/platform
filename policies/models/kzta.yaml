@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Default K-ZTA type policy model.
+
+# K-ZTA형 기본 정책 모델 (D129, 정책모델 v0.2 5절). 플랫폼 기본·읽기 전용.
+# 등급 축은 K-ZTOP이 둔 민감도 3단계이고, 값은 KISA 제로트러스트 가이드라인 2.0 성숙도의 "향상"
+# 단계를 목표로 K-ZTOP이 해석한 것이다(모두 [선택]). 미등록 기기는 낮은 단계부터 제한한다.
+apiVersion: kr.ztop/v1
+kind: PolicyModel
+metadata:
+  tenant_id: platform
+  name: kzta
+spec:
+  title: {ko: K-ZTA형, en: K-ZTA type}
+  framework: kzta
+  model_version: 1
+  read_only: true
+  levels:
+    - {name: high, title: {ko: 민감도 상, en: High sensitivity}, n2sf_grades: [C]}
+    - {name: medium, title: {ko: 민감도 중, en: Medium sensitivity}, n2sf_grades: [S]}
+    - {name: low, title: {ko: 민감도 하, en: Low sensitivity}, n2sf_grades: [O]}
+  subject_classes:
+    - {name: user, kind: human, title: {ko: 일반 사용자, en: User}}
+    - {name: admin, kind: human, title: {ko: 관리자, en: Administrator}, match: {roles: [admin, tenant-admin, system-admin]}}
+    - {name: external, kind: human, title: {ko: 외부(협력·위탁), en: External staff}, match: {groups: [external]}}
+    - {name: workload, kind: workload, title: {ko: 서비스·워크로드, en: Service and workload}, match: {subject_types: [service, workload]}}
+  default_class: user
+  matrix:
+    user:
+      low: {min_loa: loa1, device: {trust: registered}, session: {max: 86400, idle: 1800}}
+      medium:
+        min_loa: loa2
+        device: {trust: managed}
+        session: {max: 43200, idle: 1800}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+      high:
+        min_loa: loa3
+        phishing_resistant: true
+        device: {trust: compliant}
+        network: {zones: [internal], remote: deny}
+        session: {max: 43200, idle: 900}
+        reauth: {period: 3600}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+        decision_ttl_max: 300
+    admin:
+      low: {min_loa: loa2, device: {trust: managed}, session: {max: 43200, idle: 600}}
+      medium: {min_loa: loa2, device: {trust: managed}, session: {max: 43200, idle: 600}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny}
+      high: {min_loa: loa3, phishing_resistant: true, device: {trust: compliant}, network: {zones: [internal], remote: deny}, session: {max: 43200, idle: 600}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny, decision_ttl_max: 300}
+    external:
+      low: {min_loa: loa2, device: {trust: registered}}
+      medium: {min_loa: loa2, device: {trust: managed}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny}
+      high: {deny: true}
+    workload:
+      low: {workload: {identity: [mtls]}}
+      medium: {workload: {identity: [mtls, workload_token], token_ttl_max: 900}, failsafe: deny}
+      high: {workload: {identity: [mtls, workload_token], token_ttl_max: 300, paths: [internal]}, failsafe: deny}
+  allow:
+    policy_set: ztop-base
+    combining: deny-overrides
+  response:
+    detection_rules: [ztop-rr-4, ztop-rr-6a, ztop-rr-6b]
+    response_rules: [ztop-rr-3, ztop-rr-4-top, ztop-rr-4-mid, ztop-rr-6a, ztop-rr-6b]
+  decision_ttl_max: 3600
+  mapping:
+    - {item: levels, standard: K-ZTOP, clause: 민감도 3단계, strength: choice}
+    - {item: matrix.*.*.min_loa, standard: KISA 제로트러스트 가이드라인 2.0, clause: 핵심요소 식별자·신원 - 향상 단계 목표, strength: choice, note: 성숙도 서술을 K-ZTOP이 수치로 해석}
+    - {item: matrix.*.*.device, standard: KISA 제로트러스트 가이드라인 2.0, clause: 핵심요소 기기 및 엔드포인트 - 향상 단계 목표, strength: choice}
+    - {item: matrix.*.high.network, standard: KISA 제로트러스트 가이드라인 2.0, clause: 핵심요소 네트워크 - 향상 단계 목표, strength: choice}
+    - {item: matrix.workload, standard: KISA 제로트러스트 가이드라인 2.0, clause: 핵심요소 애플리케이션 및 워크로드, strength: choice}
+    - {item: matrix.*.high.obligations, standard: KISA 제로트러스트 가이드라인 2.0, clause: 핵심요소 데이터, strength: choice}
+    - {item: matrix.*.high.phishing_resistant, standard: NIST SP 800-63B-4, clause: AAL3 피싱 저항, strength: required}
+    - {item: matrix.*.*.risk, standard: K-ZTOP, clause: 초기 설정값 40·70, strength: choice}

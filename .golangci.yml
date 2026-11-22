@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-17
+# Purpose: golangci-lint configuration shared by all Go modules in the repository.
+
+# golangci-lint v2 settings for every Go module in this repo (make go-lint).
+# gosec covers the Go part of SAST (M-SUP-01, NSR-8 draft).
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard            # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - gosec                    # security weaknesses (secure coding rules)
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        # A-CRY-03: only the OS CSPRNG for anything security related.
+        - pattern: ^rand\.(Int|Intn|Int31|Int63|Read|Float64|Perm|Shuffle)$
+          pkg: ^math/rand(/v2)?$
+          msg: "use crypto/rand (A-CRY-03)"
+      analyze-types: true
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      # tools/ are developer commands: they read paths and run git/go given on
+      # their own command line by design.
+      - path: ^tools/
+        linters: [gosec]
+        text: "G122|G204|G304"
+      # runtime/ops tests build install trees under t.TempDir and walk them or
+      # run git there: folder and file modes, paths and commands are fixtures.
+      - path: ^runtime/ops/.*_test\.go$
+        linters: [gosec]
+        text: "G122|G204|G301|G304|G306|G703"
+formatters:
+  enable:
+    - gofmt
+    - goimports

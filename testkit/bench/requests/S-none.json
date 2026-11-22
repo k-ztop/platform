@@ -1,0 +1,20 @@
+{
+  "subject": {
+    "type": "user",
+    "id": "e2e00000-0000-4000-8000-000000000001",
+    "properties": {
+      "acr": "loa2",
+      "issuer": "__ISSUER__"
+    }
+  },
+  "resource": {
+    "type": "web_page",
+    "id": "/e2e/pages/S",
+    "properties": {
+      "n2sf_grade": "S"
+    }
+  },
+  "action": {
+    "name": "read"
+  }
+}

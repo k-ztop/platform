@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-17
+# Purpose: Component metadata for the ztop-pdp policy decision point.
+
+# 구성요소 메타데이터 (프로젝트운영구조 v0.3 4절). 형식: docs/development/metadata.md
+name: ztop-pdp
+title: 정책 결정 지점 (OPA 내장, F1 AuthZEN)
+title_en: Policy Decision Point
+kind: go-service
+maturity: beta  # development | alpha | beta | stable
+wave: 1  # 차년도 (1 = 2026)
+owners: ["@k-ztop/core"]  # (안) CODEOWNERS와 같게
+image: ztop-pdp

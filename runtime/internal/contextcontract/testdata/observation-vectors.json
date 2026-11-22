@@ -1,0 +1,54 @@
+{
+  "about": "Observation validator vectors (PCH M2, contract draft rfcs/draft-pch-policy-context.md 3.4 and 3.12). Shared by the PCH path and the PDP direct path: both must give the same answer. Times: {{now}}, {{now+120s}}, {{now-10m}} ... are replaced by the test with the server clock. want.status is the HTTP status, want.problem the problem code (type), want.errors the errors[].code values (any order). The base observation is merged with each case's patch (RFC 7396 JSON merge patch: null removes a member).",
+  "context": {
+    "tenant": "default",
+    "authenticated_tenant": "default",
+    "allowed_sources": ["siem-virtual"],
+    "catalog": {
+      "risk.score": {"entity_types": ["user", "device"], "value_schema": "risk.v1", "dynamic": true, "max_ttl_seconds": 3600, "calculated": true},
+      "device.posture": {"entity_types": ["device"], "value_schema": "device_posture.v1", "dynamic": true, "max_ttl_seconds": 3600}
+    },
+    "default_authority": {"user": "https://auth.example.org/realms/ztop"}
+  },
+  "base": {
+    "schema_version": "1.0",
+    "event_id": "siem-virtual-000041",
+    "tenant_id": "default",
+    "source_id": "siem-virtual",
+    "entity": {"type": "user", "id": "u-1024"},
+    "attribute": "risk.score",
+    "value": {"score": 85, "source": "siem-virtual", "ttl": 300, "model_version": "virtual-siem-rules-1", "reasons": ["SUSPICIOUS_LOGIN"]},
+    "observed_at": "{{now}}",
+    "expires_at": "{{now+300s}}",
+    "quality": {"status": "complete", "confidence": 0.95},
+    "provenance": {"producer": "siem-virtual", "schema_ref": "kr.ztop.attribute.risk_score.1", "mapping_version": "1", "model_version": "virtual-siem-rules-1", "evidence_refs": ["incident-41"]}
+  },
+  "cases": [
+    {"name": "valid risk score", "patch": {}, "want": {"status": 202}},
+    {"name": "valid with explicit authority", "patch": {"entity": {"authority": "https://auth.example.org/realms/ztop"}}, "want": {"status": 202}},
+    {"name": "valid with registered extension (optional)", "patch": {"extensions": {"kr.ztop.sample.virtual_siem": {"rule": "ssh-password-failures"}}}, "want": {"status": 202}},
+
+    {"name": "score as string", "patch": {"value": {"score": "85"}}, "want": {"status": 422, "problem": "validation_failed", "errors": ["value_schema_invalid"]}},
+    {"name": "score below 0", "patch": {"value": {"score": -1}}, "want": {"status": 422, "problem": "validation_failed", "errors": ["value_schema_invalid"]}},
+    {"name": "score above 100", "patch": {"value": {"score": 101}}, "want": {"status": 422, "problem": "validation_failed", "errors": ["value_schema_invalid"]}},
+    {"name": "attribute not in catalog", "patch": {"attribute": "siem.mood"}, "want": {"status": 422, "problem": "validation_failed", "errors": ["unknown_attribute"]}},
+    {"name": "entity type not allowed for attribute", "patch": {"attribute": "device.posture", "value": {"compliance": "compliant", "managed": true}}, "want": {"status": 422, "problem": "validation_failed", "errors": ["entity_type_not_allowed"]}},
+    {"name": "dynamic attribute without expires_at", "patch": {"expires_at": null}, "want": {"status": 422, "problem": "validation_failed", "errors": ["expired_observation"]}},
+    {"name": "expires before observed", "patch": {"expires_at": "{{now-1s}}"}, "want": {"status": 422, "problem": "validation_failed", "errors": ["expired_observation"]}},
+    {"name": "already expired", "patch": {"observed_at": "{{now-10m}}", "expires_at": "{{now-5m}}"}, "want": {"status": 422, "problem": "validation_failed", "errors": ["expired_observation"]}},
+    {"name": "observed more than 60 s in the future", "patch": {"observed_at": "{{now+120s}}", "expires_at": "{{now+400s}}"}, "want": {"status": 422, "problem": "validation_failed", "errors": ["expired_observation"]}},
+    {"name": "observed 30 s in the future is within the allowed skew", "patch": {"observed_at": "{{now+30s}}", "expires_at": "{{now+330s}}"}, "want": {"status": 202}},
+    {"name": "unknown core member", "patch": {"priority": "high"}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "server-only member received_at", "patch": {"received_at": "{{now}}"}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "server-only member context_revision", "patch": {"context_revision": 7}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "extension key not reverse-DNS", "patch": {"extensions": {"rule": "x"}}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "missing event_id", "patch": {"event_id": null}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "event_id over 128 characters", "patch": {"event_id": "{{repeat:x:129}}"}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "schema_version 2.0", "patch": {"schema_version": "2.0"}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "quality confidence above 1", "patch": {"quality": {"confidence": 1.5}}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "calculated value without model_version", "patch": {"provenance": {"model_version": null}}, "want": {"status": 400, "problem": "invalid_request", "errors": ["invalid_envelope"]}},
+    {"name": "tenant in body differs from the authenticated tenant", "patch": {"tenant_id": "other"}, "want": {"status": 403, "problem": "tenant_mismatch"}},
+    {"name": "source the sender may not use", "patch": {"source_id": "siem-example"}, "want": {"status": 403, "problem": "forbidden", "errors": ["source_not_authorized"]}},
+    {"name": "device without authority and no default authority for devices", "patch": {"entity": {"type": "device", "id": "pc-1024"}, "attribute": "device.posture", "value": {"compliance": "compliant", "managed": true}}, "want": {"status": 422, "problem": "validation_failed", "errors": ["authority_required"]}}
+  ]
+}

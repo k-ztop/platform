@@ -1,0 +1,6 @@
+{
+  "subject": {"type": "user", "id": "u-alice", "properties": {"acr": "loa2", "groups": ["dev"]}},
+  "resource": {"type": "web_page", "id": "/demo/public", "properties": {"n2sf_grade": "O"}},
+  "action": {"name": "read"},
+  "context": {"time": "2026-12-01T09:00:00Z", "pep_id": "pep-quickstart", "session_id": "s-quickstart"}
+}

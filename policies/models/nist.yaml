@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Default NIST type policy model.
+
+# NIST형 기본 정책 모델 (D129, 정책모델 v0.2 5절). 플랫폼 기본·읽기 전용.
+# 등급 축은 800-63-4 위험 평가의 영향도(High·Moderate·Low)를 빌렸고, 영향도 -> 초기 인증 수준은
+# 800-63-4의 출발점이다(맞춤 조정 가능). 기기·네트워크는 기업 선택이라 약하게 두되, C 등급에 대응하는
+# high는 K-ZTOP 메타정책(완화 불가: C 등급 기기 준수)에 따라 준수 단말이다.
+apiVersion: kr.ztop/v1
+kind: PolicyModel
+metadata:
+  tenant_id: platform
+  name: nist
+spec:
+  title: {ko: NIST형, en: NIST type}
+  framework: nist
+  model_version: 1
+  read_only: true
+  levels:
+    - {name: high, title: {ko: 영향도 높음, en: High impact}, n2sf_grades: [C]}
+    - {name: moderate, title: {ko: 영향도 중간, en: Moderate impact}, n2sf_grades: [S]}
+    - {name: low, title: {ko: 영향도 낮음, en: Low impact}, n2sf_grades: [O]}
+  subject_classes:
+    - {name: user, kind: human, title: {ko: 일반 사용자, en: User}}
+    - {name: admin, kind: human, title: {ko: 관리자, en: Administrator}, match: {roles: [admin, tenant-admin, system-admin]}}
+    - {name: external, kind: human, title: {ko: 외부(협력·위탁), en: External staff}, match: {groups: [external]}}
+    - {name: workload, kind: workload, title: {ko: 서비스·워크로드, en: Service and workload}, match: {subject_types: [service, workload]}}
+  default_class: user
+  matrix:
+    user:
+      low: {min_loa: loa1, session: {max: 2592000}}
+      moderate:
+        min_loa: loa2
+        device: {trust: registered}
+        session: {max: 86400, idle: 3600}
+        risk: {step_up: 40, deny: 70}
+        failsafe: deny
+      high:
+        min_loa: loa3
+        phishing_resistant: true
+        device: {trust: compliant} # K-ZTOP meta-policy: the level for grade C needs a compliant device (v0.2 6.2)
+        session: {max: 43200, idle: 900}
+        reauth: {period: 43200}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+        decision_ttl_max: 300
+    admin:
+      low: {min_loa: loa2, session: {max: 43200, idle: 900}}
+      moderate: {min_loa: loa2, device: {trust: managed}, session: {max: 43200, idle: 900}, risk: {step_up: 40, deny: 70}, failsafe: deny}
+      high: {min_loa: loa3, phishing_resistant: true, device: {trust: compliant}, session: {max: 43200, idle: 900}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny, decision_ttl_max: 300}
+    external:
+      low: {min_loa: loa2}
+      moderate: {min_loa: loa2, device: {trust: registered}, risk: {step_up: 40, deny: 70}, failsafe: deny}
+      high: {min_loa: loa3, phishing_resistant: true, device: {trust: compliant}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny, decision_ttl_max: 300}
+    workload:
+      low: {workload: {identity: [mtls]}}
+      moderate: {workload: {identity: [mtls, workload_token], token_ttl_max: 900}, failsafe: deny}
+      high: {workload: {identity: [mtls, workload_token], token_ttl_max: 300}, failsafe: deny}
+  allow:
+    policy_set: ztop-base
+    combining: deny-overrides
+  response:
+    detection_rules: [ztop-rr-4, ztop-rr-6a, ztop-rr-6b]
+    response_rules: [ztop-rr-3, ztop-rr-4-top, ztop-rr-4-mid, ztop-rr-6a, ztop-rr-6b]
+  decision_ttl_max: 3600
+  mapping:
+    - {item: levels, standard: NIST SP 800-63-4, clause: 위험 평가 영향도 Low·Moderate·High, strength: choice, note: 등급 축으로 빌린 것은 K-ZTOP 해석}
+    - {item: matrix.*.*.min_loa, standard: NIST SP 800-63-4, clause: 영향도 -> 초기 AAL 선택 후 맞춤 조정, strength: recommended, note: loa는 K-ZTOP 수준이며 AAL과 같은 뜻이 아니다}
+    - {item: matrix.*.high.phishing_resistant, standard: NIST SP 800-63B-4, clause: AAL3 피싱 저항, strength: required}
+    - {item: matrix.user.moderate.session, standard: NIST SP 800-63B-4, clause: AAL2 24시간·무활동 1시간, strength: recommended}
+    - {item: matrix.user.high.session, standard: NIST SP 800-63B-4, clause: AAL3 12시간(SHALL)·무활동 15분(SHOULD), strength: required}
+    - {item: matrix.user.low.session, standard: NIST SP 800-63B-4, clause: AAL1 30일, strength: recommended}
+    - {item: matrix.*.*.device, standard: NIST SP 800-207, clause: 원칙 5 자산 보안 상태 감시, strength: recommended, note: 단계별 기기 수준은 K-ZTOP 선택}
+    - {item: matrix.*.*.decision_ttl_max, standard: NIST SP 800-207, clause: 원칙 3 세션 단위 접근, strength: recommended}
+    - {item: matrix.workload, standard: NIST SP 800-207A, clause: 연결마다 인증·짧은 수명 신원, strength: recommended}
+    - {item: response.ztop-rr-4-top, standard: NIST SP 1800-35, clause: 시나리오 C-4·F-14~F-17, strength: recommended}
+    - {item: response.ztop-rr-6b, standard: OpenID RISC 1.0, clause: credential-compromise, strength: choice}
+    - {item: matrix.*.*.risk, standard: K-ZTOP, clause: 초기 설정값 40·70, strength: choice}

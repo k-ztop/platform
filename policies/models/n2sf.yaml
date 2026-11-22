@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026 SGA Solutions Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Author: Jail Koo (구자일) <jikoo@sgacorp.kr>
+# Created: 2026-10-18
+# Purpose: Default N2SF type policy model.
+
+# N2SF형 기본 정책 모델 (D127~D129, 정책모델 v0.2 4.1 표). 플랫폼 기본·읽기 전용.
+# 값은 모두 [선택] K-ZTOP 초기 설정값이며, 근거 성격은 mapping의 strength에 적는다.
+apiVersion: kr.ztop/v1
+kind: PolicyModel
+metadata:
+  tenant_id: platform
+  name: n2sf
+spec:
+  title: {ko: N2SF형, en: N2SF type}
+  framework: n2sf
+  model_version: 1
+  read_only: true
+  levels:
+    - {name: C, title: {ko: 기밀, en: Classified}, n2sf_grades: [C]}
+    - {name: S, title: {ko: 민감, en: Sensitive}, n2sf_grades: [S]}
+    - {name: O, title: {ko: 공개, en: Open}, n2sf_grades: [O]}
+  subject_classes:
+    - {name: user, kind: human, title: {ko: 일반 사용자, en: User}}
+    - {name: admin, kind: human, title: {ko: 관리자, en: Administrator}, match: {roles: [admin, tenant-admin, system-admin]}}
+    - {name: external, kind: human, title: {ko: 외부(협력·위탁), en: External staff}, match: {groups: [external]}}
+    - {name: workload, kind: workload, title: {ko: 서비스·워크로드, en: Service and workload}, match: {subject_types: [service, workload]}}
+  default_class: user
+  matrix:
+    user:
+      O: {min_loa: loa1, device: {trust: none}, session: {max: 86400, idle: 1800}}
+      S:
+        min_loa: loa2
+        device: {trust: managed}
+        session: {max: 86400, idle: 1800}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+      C:
+        min_clearance: C
+        min_loa: loa3
+        phishing_resistant: true
+        device: {trust: compliant}
+        network: {zones: [internal], remote: deny}
+        session: {max: 43200, idle: 900}
+        reauth: {period: 3600, on_actions: [download, delete]}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        max_sessions: 1
+        failsafe: deny
+        decision_ttl_max: 300
+    admin:
+      O: {min_loa: loa2, session: {max: 43200, idle: 600}}
+      S:
+        min_loa: loa2
+        device: {trust: managed}
+        network: {remote: allow}
+        session: {max: 43200, idle: 600}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+      C:
+        min_clearance: C
+        min_loa: loa3
+        phishing_resistant: true
+        device: {trust: compliant}
+        network: {zones: [internal], remote: deny}
+        session: {max: 43200, idle: 600}
+        risk: {step_up: 40, deny: 70}
+        risk_unavailable: deny
+        failsafe: deny
+        decision_ttl_max: 300
+    external:
+      O: {min_loa: loa2}
+      S: {min_loa: loa2, device: {trust: registered}, risk: {step_up: 40, deny: 70}, risk_unavailable: deny, failsafe: deny}
+      C: {deny: true}
+    workload:
+      O: {workload: {identity: [mtls]}}
+      S: {workload: {identity: [mtls, workload_token], token_ttl_max: 900}, failsafe: deny}
+      C: {workload: {identity: [mtls, workload_token], token_ttl_max: 900, paths: [internal]}, failsafe: deny}
+  allow:
+    policy_set: ztop-base
+    combining: deny-overrides
+  response:
+    detection_rules: [ztop-rr-4, ztop-rr-6a, ztop-rr-6b]
+    response_rules: [ztop-rr-3, ztop-rr-4-top, ztop-rr-4-mid, ztop-rr-6a, ztop-rr-6b]
+  decision_ttl_max: 3600
+  mapping:
+    - {item: levels, standard: N2SF 1.0, clause: 업무정보 등급 C·S·O, strength: recommended}
+    - {item: matrix.*.C.min_clearance, standard: N2SF 1.0, clause: 등급 원칙, strength: recommended}
+    - {item: matrix.*.S.device, standard: N2SF 1.0 부록1, clause: DA-3, strength: recommended}
+    - {item: matrix.*.C.device, standard: N2SF 1.0 부록1, clause: DA-3(2), strength: recommended}
+    - {item: matrix.*.C.network, standard: N2SF 1.0 부록1, clause: RA-3·MA-2, strength: recommended}
+    - {item: matrix.*.C.reauth, standard: N2SF 1.0 부록1, clause: AP-4·SN-8, strength: recommended}
+    - {item: matrix.user.C.max_sessions, standard: N2SF 1.0 부록1, clause: AP-5·SN-3, strength: recommended}
+    - {item: matrix.*.C.phishing_resistant, standard: NIST SP 800-63B-4, clause: AAL3 피싱 저항, strength: required, note: 등급별 적용은 K-ZTOP 선택}
+    - {item: matrix.user.S.session, standard: NIST SP 800-63B-4, clause: AAL2 24시간·무활동 1시간(SHOULD), strength: recommended, note: 무활동 30분은 더 엄격한 K-ZTOP 선택}
+    - {item: matrix.user.C.session.max, standard: NIST SP 800-63B-4, clause: AAL3 12시간(SHALL), strength: required}
+    - {item: matrix.user.C.session.idle, standard: NIST SP 800-63B-4, clause: AAL3 무활동 15분(SHOULD), strength: recommended}
+    - {item: matrix.admin.*.session.idle, standard: K-ZTOP 보안개발기준, clause: DF-10, strength: choice}
+    - {item: matrix.*.*.risk, standard: K-ZTOP, clause: 초기 설정값 40·70(운영 자료로 보정), strength: choice}
+    - {item: matrix.*.*.obligations, standard: OASIS XACML 3.0, clause: 의무 이행 못 하면 거부, strength: required}
+    - {item: matrix.workload, standard: NIST SP 800-207A, clause: 연결마다 인증·짧은 수명 신원, strength: recommended}
+    - {item: response.ztop-rr-4, standard: N2SF 1.0 부록1, clause: DA-3(2), strength: recommended}

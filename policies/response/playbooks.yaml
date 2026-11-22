@@ -1,0 +1,155 @@
+# 표준 플레이북 PB-1~PB-9 (D128, 정책모델 v0.2 4.3). PB-6·PB-8·PB-9는 실행 권한과 복구 절차가
+# 준비된 범위에서만 켜는 승인 실행이고 기본 꺼짐(8.4 0.9 조건부).
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-1
+spec:
+  title: {ko: 차단, en: Block}
+  standard_id: PB-1
+  actions:
+    - {type: block, target: subject, duration: 3600, required: true}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-2
+spec:
+  title: {ko: 추가 인증 강제, en: Force step-up}
+  standard_id: PB-2
+  actions:
+    - {type: step_up, target: subject, duration: 3600, params: {acr_values: loa3}}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-3
+spec:
+  title: {ko: 세션 단축, en: Shorten sessions}
+  standard_id: PB-3
+  actions:
+    - {type: shorten_session, target: subject, duration: 3600, params: {ttl: 60, idle: 300}}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-4-subject
+spec:
+  title: {ko: 주체 세션 종료, en: End the subject's sessions}
+  standard_id: PB-4
+  actions:
+    - {type: revoke_session, target: subject, required: true}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-4-device
+spec:
+  title: {ko: 기기 세션 종료, en: End the device's sessions}
+  standard_id: PB-4
+  actions:
+    - {type: revoke_session, target: device, required: true}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-5
+spec:
+  title: {ko: 제한 강제, en: Enforce restrictions}
+  standard_id: PB-5
+  actions:
+    - {type: restrict, target: subject, duration: 3600, params: {obligations: [download_block]}}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-6
+spec:
+  title: {ko: 기기 격리, en: Quarantine the device}
+  standard_id: PB-6
+  actions:
+    - {type: quarantine_device, target: device, required: true}
+  order: parallel
+  execution: approval
+  enabled: false
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-7
+spec:
+  title: {ko: 알림, en: Notify}
+  standard_id: PB-7
+  actions:
+    - {type: notify, target: people, params: {to: [security]}}
+  order: parallel
+  execution: auto
+  enabled: true
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-8
+spec:
+  title: {ko: 계정 잠금, en: Lock the account}
+  standard_id: PB-8
+  actions:
+    - {type: lock_account, target: account, required: true}
+  order: parallel
+  execution: approval
+  enabled: false
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-9
+spec:
+  title: {ko: 자격증명 복구, en: Recover credentials}
+  standard_id: PB-9
+  actions:
+    - {type: reset_credential, target: credential, required: true}
+  order: parallel
+  execution: approval
+  enabled: false
+---
+apiVersion: kr.ztop/v1
+kind: Playbook
+metadata:
+  tenant_id: platform
+  name: ztop-pb-reevaluate
+spec:
+  title: {ko: 세션 재평가, en: Re-evaluate sessions}
+
+  actions:
+    - {type: reevaluate, target: subject}
+  order: parallel
+  execution: auto
+  enabled: true

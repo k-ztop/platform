@@ -1,0 +1,68 @@
+# 기본 대응 규칙 (D128, 정책모델 v0.2 4.3 표, 0.9 범위). scope.levels에는 세 기본 모델의 등급 이름을
+# 함께 적는다(가장 높은 등급: C·high, 그다음: S·moderate·medium).
+apiVersion: kr.ztop/v1
+kind: ResponseRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-3
+spec:
+  title: {ko: 위험 수준 높음, en: Risk level high}
+  standard_id: RR-3
+  when: {risk_level: high}
+  playbooks: [ztop-pb-4-subject, ztop-pb-7]
+  cooldown: 600
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: ResponseRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-4-top
+spec:
+  title: {ko: 기기 비준수 - 가장 높은 등급, en: Non-compliant device - top level}
+  standard_id: RR-4
+  when: {incidents: [device_noncompliant]}
+  scope: {levels: [C, high]}
+  playbooks: [ztop-pb-4-device, ztop-pb-6, ztop-pb-7]
+  cooldown: 600
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: ResponseRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-4-mid
+spec:
+  title: {ko: 기기 비준수 - 두 번째 등급, en: Non-compliant device - second level}
+  standard_id: RR-4
+  when: {incidents: [device_noncompliant]}
+  scope: {levels: [S, moderate, medium]}
+  playbooks: [ztop-pb-4-device, ztop-pb-7]
+  cooldown: 600
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: ResponseRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-6a
+spec:
+  title: {ko: 자격증명 변경 - 세션 재평가, en: Credential changed - re-evaluate sessions}
+  standard_id: RR-6a
+  when: {incidents: [credential_changed]}
+  playbooks: [ztop-pb-reevaluate]
+  cooldown: 60
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: ResponseRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-6b
+spec:
+  title: {ko: 자격증명 침해, en: Credential compromised}
+  standard_id: RR-6b
+  when: {incidents: [credential_compromised]}
+  playbooks: [ztop-pb-4-subject, ztop-pb-9, ztop-pb-7]
+  cooldown: 600
+  mode: enforce

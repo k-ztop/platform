@@ -1,0 +1,56 @@
+# 기본 탐지 규칙 (D128, 정책모델 v0.2 4.3, 0.9 범위: RR-3·RR-4·RR-6a/b, 시간 조건 count/within).
+# RR-3(위험 높음)은 탐지 규칙 없이 대응 규칙의 risk_level로 받는다.
+apiVersion: kr.ztop/v1
+kind: DetectionRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-4
+spec:
+  title: {ko: 기기 비준수 전환, en: Device became non-compliant}
+  standard_id: RR-4
+  events:
+    - type: kr.ztop.signal.v1
+      match:
+        data.set_event_type: https://schemas.openid.net/secevent/caep/event-type/device-compliance-change
+        data.event_claims.current_status: not-compliant
+  group_by: [data.target.type, data.target.id]
+  window: {kind: count, count: 1, within: 60}
+  result: {incident: device_noncompliant, severity: high}
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: DetectionRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-6a
+spec:
+  title: {ko: 자격증명 변경, en: Credential changed}
+  standard_id: RR-6a
+  events:
+    - type: kr.ztop.signal.v1
+      match:
+        data.set_event_type: https://schemas.openid.net/secevent/caep/event-type/credential-change
+  group_by: [data.target.type, data.target.id]
+  window: {kind: count, count: 1, within: 60}
+  result: {incident: credential_changed, severity: low}
+  mode: enforce
+---
+apiVersion: kr.ztop/v1
+kind: DetectionRule
+metadata:
+  tenant_id: platform
+  name: ztop-rr-6b
+spec:
+  title: {ko: 자격증명 침해, en: Credential compromised}
+  standard_id: RR-6b
+  events:
+    - type: kr.ztop.signal.v1
+      match:
+        data.set_event_type: https://schemas.openid.net/secevent/risc/event-type/credential-compromise
+    - type: kr.ztop.signal.v1
+      match:
+        data.set_event_type: https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required
+  group_by: [data.target.type, data.target.id]
+  window: {kind: count, count: 1, within: 60}
+  result: {incident: credential_compromised, severity: critical}
+  mode: enforce
