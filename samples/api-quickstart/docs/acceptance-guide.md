@@ -4,8 +4,8 @@ K-ZTOP public demo acceptance guide - scenarios, expected results, scripts, chec
 
 기관이 **자기 연동이 K-ZTOP 표준 API와 맞게 동작하는지** 스스로 확인하고, 같은 형식으로 결과를 보고하는 방법입니다.
 
-- 검수는 두 부분입니다. ① **공통 시나리오**: 검수 스크립트가 기관 테넌트에서 표준 API의 동작을 자동으로 확인합니다(35개). ② **기관 연동 확인**: 기관이 만든 PEP·앱·정책이 정책대로 결과를 받는지 기관이 확인해 적습니다.
-- 공통 시나리오는 시험 서버에서 bash판·Python판 모두 35개 통과를 확인했습니다.
+- 검수는 두 부분입니다. ① **공통 시나리오**: 검수 스크립트가 기관 테넌트에서 표준 API의 동작을 자동으로 확인합니다(38개). ② **기관 연동 확인**: 기관이 만든 PEP·앱·정책이 정책대로 결과를 받는지 기관이 확인해 적습니다.
+- 공통 시나리오는 시험 서버에서 bash판·Python판 모두 38개 통과를 확인했습니다.
 - API 필드는 [API 레퍼런스](api-reference.md), 정책은 [정책 작성 가이드](policy-guide.md)를 보세요.
 
 ## 목차
@@ -98,7 +98,7 @@ K-ZTOP 검수 acceptance/1.0 - 테넌트 kisa, 2026-11-22 22:55:27 UTC
 == 요청 한도
   L-01  PASS  동시 20개로 40건 판단  — 200 20건, 429 15건, Retry-After 1
 
-결과: PASS 35 / FAIL 0 / SKIP 0 (테넌트 kisa)
+결과: PASS 38 / FAIL 0 / SKIP 0 (테넌트 kisa)
 보고서: acceptance-report-kisa-20261123-0755.md
 ```
 
@@ -118,11 +118,14 @@ K-ZTOP 검수 acceptance/1.0 - 테넌트 kisa, 2026-11-22 22:55:27 UTC
 | | 목록·페이지 | `GET /mgmt/v1/policies?page_size=1` | `200`, `items` 1개 이하 |
 | | 검증 통과 | `POST /mgmt/v1:validate` (검수 정책) | `200`, `valid: true` |
 | | 검증 실패 | `POST /mgmt/v1:validate` (문법 오류 정책) | **`200`**, `valid: false`, `rego_parse` |
-| | 초안 미리보기 | `POST /mgmt/v1:simulate` (`draft`) | `200`, E-02·E-04와 같은 결정 |
+| | 초안 미리보기 (정책 모델 단계 포함) | `POST /mgmt/v1:simulate` (`draft`) | `200`, E-02·E-04·E-05와 같은 결정 (`acr` 없는 요청은 `pending`) |
 | | 판 번호 빠짐 | `POST /mgmt/v1:apply` (기존 정책 세트, `metadata.version` 없이) | `409 version_conflict` |
 | | 적용 | `POST /mgmt/v1:apply` (정책 + 정책 세트) | `200`, `results` 2개 |
 | | 게시 | `POST /mgmt/v1:publish` | `200`, `phase: Published`, `bundle_revision` |
 | | 없는 판 게시 | `POST /mgmt/v1:publish` (판 +100) | `404 not_found` |
+| | 문법 오류 정책 적용 | `POST /mgmt/v1:apply` (문법 오류 정책) | `422 validation_failed`, `errors[].code` `rego_parse`, 저장되지 않음 |
+| | 허용 밖 결합 규칙 | `POST /mgmt/v1:validate` (정책 세트 `combining: majority`) | `200`, `valid: false`, 문제 경로 `/resources/0/spec/combining` |
+| | 쓰이는 정책 삭제 | `DELETE /mgmt/v1/policies/acceptance-rules` (정책 세트에 들어 있음) | `409 in_use`, `errors[].path` `/policy-sets/ztop-base` |
 
 ### 3.2 게시 반영·롤백
 
@@ -277,7 +280,7 @@ go run ./cmd/ztop-testkit run -only T-AZN -fixture \
 | 판단 API | `https://kisa.kztop.kr/access/v1/evaluation` |
 | 서버 판 | `0.9.0-dev+...` |
 | 검수 도구 | `acceptance/1.0` (`samples/api-quickstart/acceptance/acceptance.sh`) |
-| 결과 | **PASS 35 / FAIL 0 / SKIP 0** (전체 35) |
+| 결과 | **PASS 38 / FAIL 0 / SKIP 0** (전체 38) |
 
 ## 시나리오별 결과
 

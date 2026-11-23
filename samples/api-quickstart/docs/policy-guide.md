@@ -105,7 +105,7 @@ decision := {"allow": <bool>, "reason_codes": [<문자열>...], "obligations": [
 | `input.context` | 요청의 `context` 그대로 (보낸 경우만) | 보냈을 때 |
 | `input.attributes["이름"]` | 상황 정보 허브가 준 속성 값 (예 `risk.score`) | 정보원이 있을 때. 공개 데모에는 없음 |
 | `input.entity_attributes.subject["이름"]`, `.device["이름"]` | 대상별 속성 값 | 위와 같음 |
-| `input.ztop` | `{model, site, level, subject_classes}` - 판단한 정책 모델·사이트·등급·주체 유형 | 정책 모델로 판단할 때(판단 API). `:simulate`에는 없음 |
+| `input.ztop` | `{model, site, level, subject_classes}` - 판단한 정책 모델·사이트·등급·주체 유형 | 정책 모델로 판단할 때 (판단 API, `:simulate`) |
 | `input.trust_exception.skip_steps` | 적용된 신뢰도 예외가 건너뛴 단계 | 예외가 있을 때 |
 
 예 - 아래 요청이 오면
@@ -417,7 +417,6 @@ decision := {"allow": false, "reason_codes": ["DENY_GROUP"], "obligations": [], 
 | 거부해야 할 요청이 허용 | 거부 규칙이 정의되지 않음(없는 경로 → 본문 거짓) | 없는 값의 기본값을 `object.get`·`default`로 주고 시험에 "값 없음" 경우를 넣음 |
 | 모든 요청이 `pending` | 요청에 `subject.properties.acr` 없음 (정책 모델 단계) | PEP가 `acr`을 보내게 함 |
 | S·C 등급 자원이 늘 거부 | 공개 데모에 기기·위험 정보원 없음 (정책 모델 단계) | 공개 데모 시험은 O 등급으로 |
-| Apply는 됐는데 Publish가 `422` | Apply는 문법을 검사하지 않음 | Apply 전에 `:validate` |
 
 ---
 
@@ -443,7 +442,7 @@ curl -sS -X POST "$ZTOP_ADMIN_URL/mgmt/v1:simulate" -H "Authorization: Bearer $T
 ```
 
 - 초안에 문법 오류가 있으면 `422`와 `errors[]`(줄 번호)가 옵니다.
-- **`:simulate`는 정책 세트(②)만 판단합니다.** 정책 모델 단계(①③: 인증 강도 부족의 추가 인증, 자원 등급 조건)는 적용하지 않으므로 `acr`을 빼도 `pending`이 되지 않고, S·C 등급은 `DENY_NO_MODEL`로 나옵니다. 정책 모델까지 포함한 결과는 게시 뒤 판단 API로 확인하세요.
+- `:simulate`는 판단 API와 같은 순서(① 정책 모델 → ② 정책 세트 → ③ 추가 인증)로 판단합니다. `acr`을 빼면 `pending`, 공개 데모의 S 등급은 `DENY_DEVICE`로 판단 API와 같게 나옵니다. 위험 점수·기기 상태 같은 상황 정보는 넣지 않고 판단합니다.
 - 요청 목록을 파일로 두고(허용 기대·거부 기대를 모두), 정책을 고칠 때마다 다시 돌리면 회귀 시험이 됩니다. [검수 가이드](acceptance-guide.md)의 스크립트가 같은 방식입니다.
 
 ### 9.2 내 PC에서: `ztop-policytool`
@@ -484,7 +483,7 @@ jq -n --rawfile base ztop-base-actions.rego --rawfile mine my-policy.rego '{
 ```
 
 - `ztop-base-actions.rego`는 platform 저장소 `policies/allow/ztop-base.yaml`의 `source.inline` 내용입니다.
-- 이 판단도 정책 세트만 봅니다(9.1과 같음).
+- 이 예처럼 `content`에 정책 세트만 넣으면 정책 세트(②)만 판단합니다. 정책 모델 단계까지 보려면 `content`를 테넌트 번들 형식(`policy_sets`·`policies`·`models`·`sites`, 명세 `data-model/bundle_content.v1.schema.json`)으로 줍니다. 정책 모델은 platform 저장소 `policies/models/n2sf.yaml`의 `spec`을 `models.n2sf`에, 사이트는 `sites: {"default": {"default": true, "model_ref": {"name": "n2sf"}}}`로 넣습니다(기본 사이트가 없으면 `bundle has models but no default site` 오류). 이렇게 하면 `acr` 없는 요청이 `pending`이 되는 것까지 확인할 수 있습니다. 서버 `:simulate`(9.1)는 이것을 자동으로 합니다.
 - 종료 코드: 0 성공, 1 실행 오류, 2 입력·사용법 오류.
 - 빠른 시작 샘플의 기대 결과는 `runtime/toolchain/policy`의 `TestAPIQuickstartSample`이 이 방식으로 확인합니다. 기관 정책도 같은 형태의 Go 시험이나 위 명령의 스크립트로 자동화할 수 있습니다.
 

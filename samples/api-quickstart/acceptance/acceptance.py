@@ -301,10 +301,10 @@ def main():
     draft_set = {"policies": [p for p in cur["spec"]["policies"] if p != POLICY] + [POLICY], "combining": cur["spec"]["combining"]}
     r = m.call("POST", "/mgmt/v1:simulate", {"policy_set": POLICY_SET,
                "draft": {"policy_set": draft_set, "policies": [{"name": POLICY, "spec": pol["spec"]}]},
-               "requests": [DECISIONS[1][2], DECISIONS[3][2]]})
+               "requests": [DECISIONS[1][2], DECISIONS[3][2], DECISIONS[4][2]]})
     sres = (r.json() or {}).get("results", []) if r.status == 200 else []
-    ok = len(sres) == 2 and check_decision(sres[0], DECISIONS[1][3]) and check_decision(sres[1], DECISIONS[3][3])
-    record("M-09", "정책 관리", "초안 미리보기 (Simulate draft)", "200, E-02·E-04와 같은 결과",
+    ok = len(sres) == 3 and all(check_decision(x, DECISIONS[i][3]) for x, i in zip(sres, (1, 3, 4)))
+    record("M-09", "정책 관리", "초안 미리보기 (Simulate draft, 정책 모델 단계 포함)", "200, E-02·E-04·E-05와 같은 결과",
            f"HTTP {r.status} " + " | ".join(short(x) for x in sres), ok)
 
     # baseline revision
@@ -334,6 +334,25 @@ def main():
            r.status == 200 and len(res) == 2 and set_ver is not None)
     if set_ver is None:
         return finish(a, started, server_version, cleanup=lambda: cleanup(m, a))
+
+    # apply checks the policy like validate; combining takes the spec values; a policy in use is not deleted
+    r = m.call("POST", "/mgmt/v1:apply", {"resources": [bad]})
+    ecodes = [e.get("code") for e in (r.json() or {}).get("errors", [])] if isinstance(r.json(), dict) else []
+    record("M-14", "오류", "Rego 문법 오류 정책 적용", "422 validation_failed, rego_parse, 저장 안 됨",
+           f"HTTP {r.status} {r.code()} {','.join(sorted(set(ecodes)))}",
+           r.status == 422 and r.code() == "validation_failed" and "rego_parse" in ecodes
+           and m.call("GET", "/mgmt/v1/policies/acceptance-bad").status == 404)
+    badset = {"apiVersion": "kr.ztop/v1", "kind": "PolicySet", "metadata": {"tenant_id": TENANT, "name": "acceptance-set"},
+              "spec": {"policies": [POLICY], "combining": "majority"}}
+    r = m.call("POST", "/mgmt/v1:validate", {"resources": [badset]})
+    v = r.json() if r.status == 200 else None
+    paths = [i.get("path") for res in (v or {}).get("results", []) for i in res.get("issues", [])]
+    record("M-15", "오류", "정책 세트 combining 허용 값 밖 (majority) 검증", "200, valid false, /spec/combining",
+           f"HTTP {r.status} valid {v.get('valid') if v else '-'}", bool(v) and v.get("valid") is False and "/resources/0/spec/combining" in paths)
+    r = m.call("DELETE", f"/mgmt/v1/policies/{POLICY}")
+    epath = ((r.json() or {}).get("errors") or [{}])[0].get("path") if isinstance(r.json(), dict) else None
+    record("M-16", "오류", "정책 세트가 쓰는 정책 삭제", "409 in_use, errors[].path 정책 세트",
+           f"HTTP {r.status} {r.code()} {epath or ''}", r.status == 409 and r.code() == "in_use" and epath == f"/policy-sets/{POLICY_SET}")
 
     r = m.call("POST", "/mgmt/v1:publish", {"policy_set": POLICY_SET, "version": set_ver})
     p = r.json() if r.status == 200 else {}

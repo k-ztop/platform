@@ -699,10 +699,12 @@ curl -sS -X POST "$ZTOP_ADMIN_URL/mgmt/v1:apply" -H "Authorization: Bearer $TOKE
 | 403 | `tenant_mismatch` | `metadata.tenant_id does not match this tenant.` | 다른 테넌트 이름 |
 | 409 | `version_conflict` | `metadata.version must equal the stored version 1.` | 판 번호 빠짐·틀림 |
 | 422 | `validation_failed` (`errors[].code` `required`) | `metadata.tenant_id is required; on this server it is "sandslab".` | `tenant_id` 빠짐 |
+| 422 | `validation_failed` (`errors[].code` `rego_parse` 등) | `The policy does not pass validation.` | 정책이 컴파일되지 않음 (`:validate`와 같은 검사, 4.6) |
+| 422 | `validation_failed` (`errors[].code` `enum`) | `combining "majority" is not supported; ...` | 정책 세트 `combining`이 허용 값이 아님 |
 
 주의:
 
-- **Apply는 Rego 문법을 확인하지 않고 저장합니다**(시험 서버 실측: 문법 오류 정책이 `200 Draft`로 저장됨). 문법·참조 검사는 `:validate`와 `:publish`에서 합니다. **Apply 전에 `:validate`를 꼭 부르세요.** 잘못 저장한 정책은 고쳐서 다시 적용하거나 지우면 됩니다. 게시 단계에서 `422`로 막히므로 판단에 잘못 쓰이지는 않습니다.
+- Apply는 정책을 저장하기 전에 `:validate`와 같은 정책 검사(Rego 문법, `decision` 규칙, 속성 이름)를 합니다. 통과하지 못하면 아무것도 저장하지 않고 `422`와 `errors[]`(`path`는 요청 본문 위치, `message`에 줄 번호)를 돌려줍니다. 이미 저장된 정책을 내용 그대로 다시 보내는 것은 검사하지 않습니다.
 - 한 요청은 **하나의 트랜잭션**입니다. 리소스를 앞에서부터 차례로 처리하고, 하나라도 오류가 나면 아무것도 저장하지 않습니다. 정책과 그 정책을 가리키는 정책 세트를 함께 보낼 때는 정책을 앞에 두세요.
 - 정책 세트 `ztop-base`를 보낼 때는 먼저 조회해 `policies` 목록을 그대로 두고 새 이름만 더하세요. `ztop-base-actions`를 빼면 읽기 허용도 사라집니다.
 - 적용만으로는 판단이 바뀌지 않습니다. 정책 세트를 **게시**(4.8)해야 PDP에 반영됩니다.
@@ -726,7 +728,8 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
 |---|---|---|---|
 | 404 | `not_found` | `Policy no-such` | 이름 없음 |
 | 409 | `version_conflict` | `version must equal the stored version 1` | `version`이 다름 |
-| 409 | `version_conflict` | `The policy is used by a policy set; remove it from the set first.` | 정책 세트가 쓰는 정책 |
+| 409 | `in_use` (`errors[].path` `/policy-sets/<이름>`) | `The policy is used by a policy set; remove it from the set first.` | 정책 세트가 쓰는 정책 |
+| 409 | `in_use` | `A published policy set cannot be deleted; publish another set first.` | 게시된 정책 세트 |
 
 - 정책을 지우려면 먼저 정책 세트의 `policies`에서 빼고(적용), 게시한 뒤 지웁니다.
 - 지운 리소스의 이력은 `ListVersions`로 볼 수 있습니다.
@@ -764,7 +767,7 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
    "message": "line 3: unexpected if keyword: non-terminated object"}]}]}
 ```
 
-주의: 시험 서버에서 정책 세트 `combining`에 모르는 값(`majority`)을 넣어도 `valid: true`였습니다. `combining`은 [데이터 모델 2.2](data-model.md#22-policyset-정책-세트)의 네 값 중에서 쓰세요.
+정책 세트 `combining`이 [데이터 모델 2.2](data-model.md#22-policyset-정책-세트)의 네 값이 아니면 `/resources/N/spec/combining`에 `error` 문제가 붙습니다(`valid: false`).
 
 ### 4.7 `Simulate` - `POST /mgmt/v1:simulate`
 
@@ -830,7 +833,8 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
  "errors": [{"path": "/draft/policies/0/spec/source/inline", "code": "rego_parse", "message": "line 2: unexpected eof token"}]}
 ```
 
-- 미리보기 판단은 실제 판단과 같은 코드(정책 모델 단계 포함)로 합니다. 결과의 `decision_id`는 기록용이 아니라 미리보기 안에서만 의미가 있습니다.
+- 미리보기는 판단 API의 PDP와 같은 방식으로 판단합니다: 테넌트에 게시된 정책 모델·사이트와 다른 정책 세트로 테넌트 번들을 만들고, 미리 볼 정책 세트(판 또는 초안)를 그 자리에 넣어 정책 모델 단계(강제 조건·추가 인증) → 정책 세트 순서로 판단합니다. 그래서 `acr`이 없으면 `pending`, 공개 데모의 S 등급은 `DENY_DEVICE`처럼 판단 API와 같은 결과가 나옵니다. 상황 정보(위험 점수·기기 상태)는 넣지 않고 판단합니다.
+- 결과의 `decision_id`는 기록용이 아니라 미리보기 안에서만 의미가 있습니다.
 - 공개 데모에서 기관 정책을 바꿀 때는 **`:simulate`(초안) → `:apply` → `:validate` → `:publish`** 순서를 권장합니다.
 
 ### 4.8 `PublishPolicy` - `POST /mgmt/v1:publish`
@@ -905,7 +909,8 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
 | `forbidden` | 403 | 그 종류·작업 권한 없음(`missing_permission` `Kind:verb`) | 공개 데모는 Policy·PolicySet·PolicyModel만 |
 | `tenant_mismatch` | 403 | `metadata.tenant_id`가 다른 테넌트 | 자기 테넌트 이름 |
 | `not_found` | 404 | 이름·판·kind·결정이 없음 | 이름·판 확인 |
-| `version_conflict` | 409 | `metadata.version` 빠짐·다름, 쓰이는 정책 삭제 | 다시 조회해 판을 넣음 / 정책 세트에서 먼저 뺌 |
+| `version_conflict` | 409 | `metadata.version` 빠짐·다름 | 다시 조회해 판을 넣음 |
+| `in_use` | 409 | 다른 리소스가 가리키고 있어 지울 수 없음 (정책 세트가 쓰는 정책, 게시된 정책 세트) | `errors[].path`가 가리키는 쪽을 먼저 바꿈 |
 | `cursor_expired` | 410 | `page_token`이 오래됨 | 첫 페이지부터 다시 |
 | `payload_too_large` | 413 | 본문이 너무 큼 | 나눠 보냄 |
 | `validation_failed` | 422 | 스키마·정책 검사 실패, `tenant_id` 빠짐 | `errors[]` 확인, `:validate`로 점검 |
@@ -916,7 +921,7 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
 | `unsupported_function` | 501 | 지원하지 않는 함수 | |
 | `unavailable` | 503 | 일시 사용 불가 | 잠시 뒤 다시 |
 
-`errors[].code`로 오는 값 (실측): `required`, `const`, `tenant_mismatch`, `version_conflict`, `missing_permission`, `granting_role`, `invalid_filter`, `rego_parse`, `no_decision_rule`, `not_found`.
+`errors[].code`로 오는 값 (실측): `required`, `const`, `enum`, `tenant_mismatch`, `version_conflict`, `in_use`, `missing_permission`, `granting_role`, `invalid_filter`, `rego_parse`, `no_decision_rule`, `not_found`.
 
 판단 API 오류 문자열과 원인은 [3.1](#31-evaluate--post-accessv1evaluation)의 상태 코드 표를, 사유 코드(거부 이유)는 [데이터 모델 5.1](data-model.md#51-사유-코드-reason_codes)을 보세요.
 

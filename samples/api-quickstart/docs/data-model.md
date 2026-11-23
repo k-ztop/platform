@@ -105,7 +105,7 @@ spec:
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `spec.policies` | array<string> | 예 (1개 이상) | 정책 이름 목록. **순서가 의미 있음**(`first-applicable`) |
-| `spec.combining` | string | 예 | 결합 규칙 (아래) |
+| `spec.combining` | string (enum) | 예 | 결합 규칙: 아래 네 값만 (명세 `PolicySetCombining`). 다른 값은 검증에서 `error`, 적용에서 `422` |
 | `spec.profile_chain` | array<string> | 아니오 | 프로파일 적용 순서 (공통 → 분야 → 기관 → 사이트) |
 
 `combining` 값 (참조 구현의 동작):

@@ -262,15 +262,16 @@ record M-08 "정책 관리" "검증 실패를 200으로 알림 (Rego 문법 오�
   "$( { [ "$st" = 200 ] && [ "$v" = false ] && [[ ",$codes," == *",rego_parse,"* ]]; } && echo 1 || echo 0)"
 
 jq -n --arg s "$POLICY_SET" --arg p "$POLICY" --slurpfile cur "$TMP/before.json" --slurpfile pol "$TMP/pol.json" \
-  --slurpfile r2 "$TMP/e02.json" --slurpfile r4 "$TMP/e04.json" '
+  --slurpfile r2 "$TMP/e02.json" --slurpfile r4 "$TMP/e04.json" --slurpfile r5 "$TMP/e05.json" '
   {policy_set: $s,
    draft: {policy_set: {policies: ([$cur[0].spec.policies[] | select(. != $p)] + [$p]), combining: $cur[0].spec.combining},
            policies: [{name: $p, spec: $pol[0].spec}]},
-   requests: [$r2[0], $r4[0]]}' >"$TMP/sim.json"
+   requests: [$r2[0], $r4[0], $r5[0]]}' >"$TMP/sim.json"
 st=$(mgmt POST /mgmt/v1:simulate "$TMP/sim.json")
-jq '.results[0]' "$TMP/body" >"$TMP/s0.json" 2>/dev/null; jq '.results[1]' "$TMP/body" >"$TMP/s1.json" 2>/dev/null
-record M-09 "정책 관리" "초안 미리보기 (Simulate draft)" "200, E-02·E-04와 같은 결과" "HTTP $st $(short "$TMP/s0.json") | $(short "$TMP/s1.json")" \
-  "$( { [ "$st" = 200 ] && chk "$TMP/s0.json" true permit_conditional ALLOW_POLICY watermark && chk "$TMP/s1.json" false deny DENY_ACCEPTANCE_PRIVATE; } && echo 1 || echo 0)"
+for i in 0 1 2; do jq ".results[$i]" "$TMP/body" >"$TMP/s$i.json" 2>/dev/null; done
+record M-09 "정책 관리" "초안 미리보기 (Simulate draft, 정책 모델 단계 포함)" "200, E-02·E-04·E-05와 같은 결과" \
+  "HTTP $st $(short "$TMP/s0.json") | $(short "$TMP/s1.json") | $(short "$TMP/s2.json")" \
+  "$( { [ "$st" = 200 ] && chk "$TMP/s0.json" true permit_conditional ALLOW_POLICY watermark && chk "$TMP/s1.json" false deny DENY_ACCEPTANCE_PRIVATE && chk "$TMP/s2.json" false pending STEP_UP_REQUIRED step_up; } && echo 1 || echo 0)"
 
 ev /access/v1/evaluation "$TMP/e01.json" >/dev/null; REV0=$(jq -r '.context.policy_revision // ""' "$TMP/body" 2>/dev/null)
 
@@ -291,6 +292,21 @@ summary=$(jq -r '[.results[]? | "\(.kind) v\(.version) \(.phase)"] | join(", ")'
 [ "$st" = 200 ] && APPLIED=1
 record M-11 "정책 관리" "정책 + 정책 세트 적용 (Apply)" "200, results 2개" "HTTP $st $summary" "$( { [ "$st" = 200 ] && [ -n "$SET_VER" ]; } && echo 1 || echo 0)"
 [ -n "$SET_VER" ] || finish
+
+# apply checks the policy like validate; combining takes the spec values; a policy in use is not deleted
+st=$(mgmt POST /mgmt/v1:apply "$TMP/bad.json"); c=$(code); ec=$(jq -r '[.errors[]?.code] | unique | join(",")' "$TMP/body" 2>/dev/null)
+gone=$(mgmt GET /mgmt/v1/policies/acceptance-bad)
+record M-14 "오류" "Rego 문법 오류 정책 적용" "422 validation_failed, rego_parse, 저장 안 됨" "HTTP $st $c $ec" \
+  "$( { [ "$st" = 422 ] && [ "$c" = validation_failed ] && [[ ",$ec," == *",rego_parse,"* ]] && [ "$gone" = 404 ]; } && echo 1 || echo 0)"
+jq -n --arg t "$TENANT" --arg p "$POLICY" '{resources: [{apiVersion: "kr.ztop/v1", kind: "PolicySet",
+  metadata: {tenant_id: $t, name: "acceptance-set"}, spec: {policies: [$p], combining: "majority"}}]}' >"$TMP/badset.json"
+st=$(mgmt POST /mgmt/v1:validate "$TMP/badset.json"); v=$(jq -r .valid "$TMP/body" 2>/dev/null)
+hasp=$(jq -r '[.results[].issues[]?.path] | index("/resources/0/spec/combining") != null' "$TMP/body" 2>/dev/null)
+record M-15 "오류" "정책 세트 combining 허용 값 밖 (majority) 검증" "200, valid false, /spec/combining" "HTTP $st valid $v" \
+  "$( { [ "$st" = 200 ] && [ "$v" = false ] && [ "$hasp" = true ]; } && echo 1 || echo 0)"
+st=$(mgmt DELETE "/mgmt/v1/policies/$POLICY"); c=$(code); ep=$(jq -r '.errors[0].path // ""' "$TMP/body" 2>/dev/null)
+record M-16 "오류" "정책 세트가 쓰는 정책 삭제" "409 in_use, errors[].path 정책 세트" "HTTP $st $c $ep" \
+  "$( { [ "$st" = 409 ] && [ "$c" = in_use ] && [ "$ep" = "/policy-sets/$POLICY_SET" ]; } && echo 1 || echo 0)"
 
 jq -n --arg s "$POLICY_SET" --argjson v "$SET_VER" '{policy_set: $s, version: $v}' >"$TMP/pub.json"
 st=$(mgmt POST /mgmt/v1:publish "$TMP/pub.json")

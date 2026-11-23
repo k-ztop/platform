@@ -168,7 +168,7 @@ curl -sS -X POST "$ZTOP_ADMIN_URL/mgmt/v1:apply" -H "Authorization: Bearer $TOKE
 - **이미 있는 리소스를 고칠 때는 지금의 `metadata.version`을 넣어야 합니다**(낙관적 잠금, optimistic lock). 빠지거나 다르면 `409`입니다. 처음 만드는 리소스에는 넣지 않습니다. 샘플은 먼저 조회해서 넣습니다.
 - `metadata.tenant_id`는 반드시 자기 테넌트 이름입니다. 빠지면 `422`, 다르면 `403 tenant_mismatch`입니다.
 - 내용이 같으면 판(`version`)이 올라가지 않습니다. 이때도 `metadata.version`은 넣어야 하고, 넣으면 다시 보내도 안전합니다.
-- **적용은 Rego 문법을 검사하지 않습니다.** 문법 오류 정책도 `Draft`로 저장되고 게시 때 `422`로 막히므로, 적용 전에 5.1의 검증을 먼저 하세요.
+- 적용할 때도 검증(5.1)과 같은 정책 검사를 합니다. Rego 문법 오류가 있으면 저장하지 않고 `422 validation_failed`와 `errors[]`(줄 번호)로 거절합니다.
 - 다음 단계 게시에는 응답의 정책 세트 `version`을 씁니다.
 - `Content-Type: application/yaml`로 여러 문서 YAML(`---` 구분)을 보내도 됩니다.
 
@@ -340,6 +340,7 @@ $ ./quickstart.sh
 | 403 | `tenant_mismatch` | `metadata.tenant_id`가 다른 테넌트 | 자기 테넌트 이름 사용 |
 | 404 | `not_found` | 이름이 없음, 또는 게시할 판이 없음 | 이름·판 확인 |
 | 409 | `version_conflict` | `metadata.version`이 빠졌거나 지금 판과 다름 | 다시 조회해 `version`을 넣고 적용 |
+| 409 | `in_use` | 지우려는 정책을 정책 세트가 쓰고 있음 (`errors[].path`가 그 정책 세트) | 정책 세트에서 빼고 게시한 뒤 지움 |
 | 422 | `validation_failed` | 스키마·정책 검사 실패, `tenant_id` 빠짐 | `errors[]` 확인, 먼저 `:validate`로 점검 |
 | 429 | `rate_limited` | 요청 한도 초과 | `Retry-After`만큼 기다림 |
 | 500, 503 | `internal_error`, `unavailable` | 서버 문제 | `request_id`와 함께 문의 |
@@ -385,5 +386,5 @@ $ ./quickstart.sh
 10. **`422`, `metadata.tenant_id is required`.** 모든 리소스에 `metadata.tenant_id`(테넌트 이름)를 넣으세요.
 11. **`429`가 난다.** 기관 주소마다 초당 약 10건(순간 20건)까지 받습니다. `Retry-After`(초)만큼 기다렸다가 다시 보내고, 동시 요청 수를 줄이세요. 판단 API도 같은 한도입니다.
 12. **Windows에서 bash 샘플이 안 된다.** WSL에 `jq`를 설치하거나 Python 샘플을 쓰세요. Windows 기본 curl(Schannel)은 PEM 클라이언트 인증서(`--cert`·`--key`)를 읽지 못해 판단 API 호출이 실패합니다.
-13. **정책을 미리 시험하고 싶다.** `POST /mgmt/v1:simulate`에 저장하지 않은 초안을 보내면 게시 없이 결과를 볼 수 있습니다([정책 작성 가이드 9절](policy-guide.md#9-시험하는-법)). 단 정책 모델 단계(`acr` 추가 인증, 등급 조건)는 빠집니다.
-14. **내 연동이 맞는지 확인하고 싶다.** `acceptance/acceptance.sh`(또는 `.py`)로 공통 시나리오 35개를 돌리고 보고서를 만드세요([검수 가이드](acceptance-guide.md)).
+13. **정책을 미리 시험하고 싶다.** `POST /mgmt/v1:simulate`에 저장하지 않은 초안을 보내면 게시 없이 결과를 볼 수 있습니다([정책 작성 가이드 9절](policy-guide.md#9-시험하는-법)). 판단 API와 같은 순서(정책 모델 → 정책 세트)로 판단하므로 결과도 같습니다.
+14. **내 연동이 맞는지 확인하고 싶다.** `acceptance/acceptance.sh`(또는 `.py`)로 공통 시나리오 38개를 돌리고 보고서를 만드세요([검수 가이드](acceptance-guide.md)).
