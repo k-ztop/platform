@@ -266,7 +266,7 @@ func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOpti
 		b.Combining = DenyOverrides
 	}
 	switch b.Combining {
-	case DenyOverrides, PermitOverrides, FirstApplicable:
+	case DenyOverrides, PermitOverrides, FirstApplicable, AllMustPermit: // same four as a tenant bundle's sets
 	default:
 		return nil, fmt.Errorf("combining %q is not supported", b.Combining)
 	}
