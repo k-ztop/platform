@@ -1,0 +1,15 @@
+K-ZTOP API quickstart - C sample
+Copyright 2026 SGA Solutions Co., Ltd.
+
+This sample is licensed under the Apache License, Version 2.0 (see LICENSE at the
+repository root).
+
+It includes the following third-party source code, unmodified:
+
+cJSON 1.7.19 (third_party/cjson/cJSON.c, third_party/cjson/cJSON.h)
+  https://github.com/DaveGamble/cJSON
+  Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
+  MIT License - full text in third_party/cjson/LICENSE
+
+The sample links at run time against libcurl (curl license) and OpenSSL (Apache License 2.0),
+which are not included here.

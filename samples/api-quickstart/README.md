@@ -16,10 +16,19 @@ API quickstart - create a policy on the K-ZTOP public demo and get decisions for
 
 | 경로 | 내용 |
 |---|---|
-| `docs/api-guide.md` | API 가이드: 단계별 요청·응답(curl), 오류 코드, 자주 막히는 점 |
+| `docs/README.md` | 문서 안내: 어떤 문서를 언제 읽나 |
+| `docs/api-guide.md` | API 가이드(빠른 시작): 단계별 요청·응답(curl), 오류 코드, 자주 막히는 점 |
 | `docs/usage-guide.md` | 이용 가이드: 접속 정보 받기, 테넌트 범위, 이용 시간·제한, 문의 |
+| `docs/api-reference.md` | API 레퍼런스: 함수별 경로·인증·요청/응답 필드·상태 코드·오류 코드 |
+| `docs/data-model.md` | 데이터 모델 레퍼런스: 리소스·판단 요청/결정·이벤트·카탈로그 |
+| `docs/policy-guide.md` | 정책 작성 가이드: Rego 판단 계약, 결합 규칙, 의무, 예제, 시험법 |
+| `docs/sdk-reference.md` | PEP SDK 레퍼런스 (Go·Java·TypeScript) |
+| `docs/acceptance-guide.md` | 검수 가이드: 시나리오·기대 결과, 체크리스트, 보고 형식 |
+| `acceptance/` | 검수 스크립트 `acceptance.sh`·`acceptance.py`, 검수 정책 `acceptance-rules.rego` |
 | `quickstart.sh` | ①~⑤ 한 번에 (bash, `curl`·`jq`) |
 | `quickstart.py` | 같은 흐름 (Python 3.9 이상, 표준 라이브러리만) |
+| `java/` | 같은 흐름 (Java 17 이상, JDK만). 판단은 HttpClient 직접 또는 Java PEP SDK - `java/README.md` |
+| `c/` | 같은 흐름 (C99, libcurl + OpenSSL, cJSON 포함) - `c/README.md` |
 | `env.example` | 환경 변수 예시 (비밀 값은 환경 변수로만) |
 | `policy/quickstart-rules.rego` | 샘플 정책: 결재는 approvers만, interns는 private 자원 거부 |
 | `requests/*.json` | 판단 요청 6개 |
@@ -33,6 +42,8 @@ set -a; . ./.env; set +a
 ./quickstart.sh         # 또는: python3 quickstart.py
 ./quickstart.sh --cleanup   # 샘플 정책 빼고 다시 게시
 ```
+
+Java·C는 같은 환경 변수로 `java/`·`c/` 폴더에서 빌드해 실행한다(각 README).
 
 기대 결과:
 

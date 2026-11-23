@@ -6,6 +6,7 @@
 - 바로 돌려 볼 샘플: 이 폴더의 `quickstart.sh`(bash), `quickstart.py`(Python)
 - 접속 정보 받는 법과 이용 조건: [이용 가이드](usage-guide.md)
 - 이 문서의 응답 예는 시험 서버에서 실제로 받은 응답을 줄인 것입니다(ID 값은 바꿈).
+- 함수별 상세는 [API 레퍼런스](api-reference.md), 필드 뜻은 [데이터 모델](data-model.md), 정책 쓰는 법은 [정책 작성 가이드](policy-guide.md), SDK는 [SDK 레퍼런스](sdk-reference.md), 연동 확인은 [검수 가이드](acceptance-guide.md)를 보세요. 전체 지도는 [문서 안내](README.md).
 
 ## 1. 전체 흐름
 
@@ -166,7 +167,8 @@ curl -sS -X POST "$ZTOP_ADMIN_URL/mgmt/v1:apply" -H "Authorization: Bearer $TOKE
 
 - **이미 있는 리소스를 고칠 때는 지금의 `metadata.version`을 넣어야 합니다**(낙관적 잠금, optimistic lock). 빠지거나 다르면 `409`입니다. 처음 만드는 리소스에는 넣지 않습니다. 샘플은 먼저 조회해서 넣습니다.
 - `metadata.tenant_id`는 반드시 자기 테넌트 이름입니다. 빠지면 `422`, 다르면 `403 tenant_mismatch`입니다.
-- 내용이 같으면 판(`version`)이 올라가지 않습니다. 다시 보내도 안전합니다.
+- 내용이 같으면 판(`version`)이 올라가지 않습니다. 이때도 `metadata.version`은 넣어야 하고, 넣으면 다시 보내도 안전합니다.
+- **적용은 Rego 문법을 검사하지 않습니다.** 문법 오류 정책도 `Draft`로 저장되고 게시 때 `422`로 막히므로, 적용 전에 5.1의 검증을 먼저 하세요.
 - 다음 단계 게시에는 응답의 정책 세트 `version`을 씁니다.
 - `Content-Type: application/yaml`로 여러 문서 YAML(`---` 구분)을 보내도 됩니다.
 
@@ -351,9 +353,9 @@ $ ./quickstart.sh
 | 400 | `body is not a JSON object` | JSON 형식 오류, `subject`·`resource`·`action` 빠짐 |
 | 401 | `client certificate required` | 클라이언트 인증서를 보내지 않음 |
 | 403 | `context.pep_id does not match the client certificate` | `context.pep_id`가 인증서와 다름, 등록이 취소됨 |
+| 500 | | 서버 문제 (`X-Request-ID`와 함께 문의) |
 
 다른 기관의 인증서를 보내면 HTTP 응답 없이 TLS 연결 단계에서 거절됩니다(curl `SSL` 오류). 판단 주소와 인증서가 같은 기관 것인지 확인하세요.
-| 500 | | 서버 문제 (`X-Request-ID`와 함께 문의) |
 
 ### 8.3 자주 보는 근거 코드
 
@@ -382,4 +384,6 @@ $ ./quickstart.sh
 9. **토큰 발급에서 `SSL certificate problem`이 난다.** 토큰 주소는 설치 CA 인증서를 씁니다. `ZTOP_CA_FILE`(받은 CA 파일)을 주세요. 반대로 기관 주소 호출에 `--cacert`로 CA 파일만 주면 공인 인증서를 믿지 못해 같은 오류가 납니다.
 10. **`422`, `metadata.tenant_id is required`.** 모든 리소스에 `metadata.tenant_id`(테넌트 이름)를 넣으세요.
 11. **`429`가 난다.** 기관 주소마다 초당 약 10건(순간 20건)까지 받습니다. `Retry-After`(초)만큼 기다렸다가 다시 보내고, 동시 요청 수를 줄이세요. 판단 API도 같은 한도입니다.
-12. **Windows에서 bash 샘플이 안 된다.** WSL 또는 Git Bash에 `jq`를 설치하거나 Python 샘플을 쓰세요.
+12. **Windows에서 bash 샘플이 안 된다.** WSL에 `jq`를 설치하거나 Python 샘플을 쓰세요. Windows 기본 curl(Schannel)은 PEM 클라이언트 인증서(`--cert`·`--key`)를 읽지 못해 판단 API 호출이 실패합니다.
+13. **정책을 미리 시험하고 싶다.** `POST /mgmt/v1:simulate`에 저장하지 않은 초안을 보내면 게시 없이 결과를 볼 수 있습니다([정책 작성 가이드 9절](policy-guide.md#9-시험하는-법)). 단 정책 모델 단계(`acr` 추가 인증, 등급 조건)는 빠집니다.
+14. **내 연동이 맞는지 확인하고 싶다.** `acceptance/acceptance.sh`(또는 `.py`)로 공통 시나리오 35개를 돌리고 보고서를 만드세요([검수 가이드](acceptance-guide.md)).

@@ -2,7 +2,7 @@
 
 K-ZTOP 공개 데모(`kztop.kr`)는 공동연구기관이 표준 판단 API와 정책 관리 API를 직접 호출해 보는 시험 환경입니다. 1차년도에는 **기본 정책을 만들고, 판단을 요청해, 정책대로 결과를 받는 것**까지를 시험합니다.
 
-API 사용법은 [API 가이드](api-guide.md)를 보세요.
+API 사용법은 [API 가이드](api-guide.md)(빠른 시작)와 [API 레퍼런스](api-reference.md), 연동을 마친 뒤 확인·보고는 [검수 가이드](acceptance-guide.md)를 보세요. 문서 전체는 [문서 안내](README.md)에 있습니다.
 
 ## 1. 접속 정보 받기
 
