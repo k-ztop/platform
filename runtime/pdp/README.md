@@ -8,10 +8,20 @@ Policy Decision Point
 
 ## 빌드 / Build
 
+저장소 맨 위 폴더에서 실행합니다.
+
 ```bash
-make go-test C=runtime/pdp     # 시험
-make go-build C=runtime/pdp    # bin/ztop-pdp
-make image C=runtime/pdp       # (보류) 컨테이너 이미지
+make build      # 전체 빌드. PDP는 .build/bin/ztop-pdp
+make run-pdp    # 시험용 정책으로 127.0.0.1:8181에 띄움 (개발용)
+```
+
+PDP만 시험하고 빌드하거나 `make`가 없을 때(예: Windows)는 Go 명령을 씁니다. 결과는 저장소 맨 위의 `.build/`에 생깁니다.
+
+```bash
+cd runtime/pdp
+go vet ./...
+go test ./...
+go build -o ../../.build/ ./cmd/ztop-pdp
 ```
 
 ## 동작 (2026-10-18)
