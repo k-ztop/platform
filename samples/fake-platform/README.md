@@ -23,7 +23,16 @@ Fake K-ZTOP platform for testing the caller and feed samples
 **데모 정책**: 공개(O) 허용 · 민감(S) 허용 + `mask` · 기밀(C) 인증 수준 3 필요(추가 인증) 뒤 허용 + `watermark`·`session_ttl` · 사건 `login_failure` 1분에 5번이면 민감도 추가 인증 · `av_off`이면 민감·기밀 `DENY_DEVICE` · `risky_ip`이면 `DENY_BLOCKED`. 같은 출처·ID의 사건은 한 번만.
 
 - **사건 뒤 F5 재평가**: PCH(예전 PIP) 수집이 사건을 받을 때마다 등록된 PEP Agent 모두에 `reevaluate user/<사용자>`를 보낸다(실제 플랫폼의 대응 엔진이 신호 뒤 하는 일). 그래서 Agent의 허용 캐시(5초)를 기다리지 않고 다음 요청이 새 판단을 받는다.
-- **자원 등록부** `-resources-file`(JSON `[{id 또는 name, n2sf_grade, obligations}]`): 관리 서버에 등록한 자원처럼 `resource.id` 또는 `properties.name`으로 등급을 주고, 허용 때의 의무를 등급 기본값 대신 정한다(예: PAM 서버는 `record`·`clipboard_block`). 예: ../pep-lab/conf/resources.json.
+- **자원 등록부** `-resources-file`(JSON `[{id 또는 name, n2sf_grade, obligations}]`): 관리 서버에 등록한 자원처럼 `resource.id` 또는 `properties.name`으로 등급을 주고, 허용 때의 의무를 등급 기본값 대신 정한다(예: PAM 서버는 `record`·`clipboard_block`). 아래 내용을 `resources.json`으로 저장하고 `-resources-file resources.json`으로 넘긴다.
+
+  ```json
+  [
+    {"id": "srv-01", "n2sf_grade": "S", "obligations": [{"type": "record"}, {"type": "clipboard_block"}]},
+    {"name": "notice", "n2sf_grade": "O"}
+  ]
+  ```
+
+  `id`는 요청의 `resource.id`, `name`은 `resource.properties.name`과 견준다. `n2sf_grade`는 `O`(공개)·`S`(민감)·`C`(기밀)이고, `obligations`를 빼면 등급 기본 의무를 쓴다.
 
 ```bash
 cd samples/fake-platform && go run ./cmd/ztop-sample-fake-platform -listen 127.0.0.1:8280 -grpc-listen 127.0.0.1:8281 -syslog-listen 127.0.0.1:6514
