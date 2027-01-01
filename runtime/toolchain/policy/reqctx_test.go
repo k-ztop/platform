@@ -205,6 +205,35 @@ func TestRequiredContextCatalog(t *testing.T) {
 	}
 }
 
+// device.registration (the PCH's device registry, G2') is in the standard catalog: a tenant
+// policy that requires a registered device builds against a tenant catalog without the entry,
+// reads it from the device only, and the PDP asks the PCH for it on the device.
+func TestDeviceRegistrationStandard(t *testing.T) {
+	src := regoHead + `decision := {"allow": false, "reason_codes": ["DENY_DEVICE_UNREGISTERED"]} if {
+  input.entity_attributes.device["device.registration"].registered == false
+}
+`
+	cat := map[string]CatalogEntry{"hr.zone": {Name: "hr.zone", EntityType: "user", ValueType: "string"}}
+	b, err := LoadWith(context.Background(), "r@1", legacyBundle(src), LoadOptions{StrictContext: true, Catalog: cat})
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	found := false
+	for _, r := range b.RequiredContextItems() {
+		if r.View == ViewDevice && r.Name == "device.registration" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("required context %+v lacks device.registration on the device", b.RequiredContextItems())
+	}
+	bad := regoHead + "decision := {\"allow\": true} if input.attributes[\"device.registration\"].registered\n"
+	if _, err := LoadWith(context.Background(), "r@1", legacyBundle(bad), LoadOptions{StrictContext: true, Catalog: cat}); err == nil ||
+		!strings.Contains(err.Error(), "read input.entity_attributes.device") {
+		t.Errorf("subject view: %v", err)
+	}
+}
+
 // A required attribute that is missing is an evaluation error before the policy runs; the PCH
 // reason follows the code. Without the declaration Rego sees it undefined, as before.
 func TestRequiredContextMissing(t *testing.T) {

@@ -25,6 +25,10 @@ import (
 
 // Registry holds the metrics of one process.
 type Registry struct {
+	// NoClientCert: the component's TLS listener has no client CA, so the collector cannot show a
+	// certificate (LocalOnly). Set it before Handler; the default asks for one over TLS.
+	NoClientCert bool
+
 	mu      sync.Mutex
 	order   []string
 	metrics map[string]metric
@@ -193,9 +197,9 @@ func (h *Histogram) write(w io.Writer, name string) {
 	}
 }
 
-// Handler serves GET /metrics.
+// Handler serves GET /metrics, to this server's own collector only (LocalOnly).
 func (r *Registry) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return LocalOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		r.mu.Lock()
 		names := append([]string(nil), r.order...)
@@ -207,7 +211,7 @@ func (r *Registry) Handler() http.Handler {
 		for i, n := range names {
 			ms[i].write(w, n)
 		}
-	})
+	}), r.NoClientCert)
 }
 
 func sortedKeys(m map[string]float64) []string {

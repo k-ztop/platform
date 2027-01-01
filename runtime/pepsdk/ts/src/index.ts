@@ -22,6 +22,8 @@ import type { Events } from "./events.ts";
 export type Failsafe = "deny" | "allow" | "cache";
 
 export const DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
+/** A PDP cut off from the centre, or the local PDP of a network segment, does not decide N2SF C and S resources. */
+export const DENY_GRADE_DISCONNECTED = "DENY_GRADE_DISCONNECTED";
 /** A permit decided twice on a context that changed meanwhile is not used. */
 export const POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";
 /** A permit is kept at most this long (seconds), whatever ttl the PDP gives (policy model v0.2). */
@@ -101,6 +103,14 @@ export interface Config {
   /** fetch with the PEP certificate (mTLS); default globalThis.fetch. */
   fetch?: typeof fetch;
   failsafe?: Failsafe;
+  /**
+   * Base URL of a PDP inside the application's network segment that decides on signed bundles
+   * brought to it (ztop-pdp -no-central-link). While the PDP cannot be reached, requests that are
+   * not N2SF C or S are decided there (source offline, not cached); C and S are denied. Unset =
+   * failsafe only. An application behind a PEP Agent leaves it out: the agent does this (its
+   * -local-pdp-url and -segment).
+   */
+  localPdp?: string;
   /** Per call, default 1000 ms. */
   timeoutMs?: number;
   /** Turns the decision cache off. */
@@ -115,6 +125,8 @@ interface Entry {
   d: Decision;
   expires: number;
   keys: [string, string, string];
+  /** The request did not say grade O: dropped at once when the PDP is away or cut off (dropGuarded). */
+  guarded: boolean;
 }
 
 const known = ["decision_id", "reason_codes", "obligations", "policy_revision", "ttl", "decision_token", "result"];
@@ -122,6 +134,7 @@ const known = ["decision_id", "reason_codes", "obligations", "policy_revision", 
 /** A PEP's connection to its PDP. */
 export class Client {
   private readonly pdp: string;
+  private readonly localPdp: string; // "" = none
   private readonly fetchFn: typeof fetch;
   private failsafeMode: Failsafe;
   private readonly timeoutMs: number;
@@ -144,6 +157,7 @@ export class Client {
     const mode = cfg.failsafe ?? "deny";
     if (!["deny", "allow", "cache"].includes(mode)) throw new Error(`failsafe ${mode}: want deny, allow or cache`);
     this.pdp = cfg.pdp.replace(/\/+$/, "");
+    this.localPdp = (cfg.localPdp ?? "").replace(/\/+$/, "");
     this.fetchFn = cfg.fetch ?? globalThis.fetch.bind(globalThis);
     this.failsafeMode = mode;
     this.timeoutMs = cfg.timeoutMs ?? 1000;
@@ -183,7 +197,7 @@ export class Client {
     } catch (e) {
       if (e instanceof ClientError) throw e;
     }
-    return this.failsafe(req);
+    return this.cutOff(req);
   }
 
   /** Answers a batch (AuthZEN 1.0 7, execute_all) in one call; cached requests are not sent. */
@@ -218,6 +232,7 @@ export class Client {
     const list = (res as { evaluations?: unknown[] } | undefined)?.evaluations;
     const ok = Array.isArray(list) && list.length === ask.length;
     const late: number[] = [];
+    const unanswered: number[] = [];
     ask.forEach((i, j) => {
       const d = ok ? parseDecision(list[j]) : undefined;
       if (d && (snaps[j] !== this.snapshot(entityKeys(reqs[i])) || this.oldContext(d))) {
@@ -228,9 +243,10 @@ export class Client {
         this.remember(keys[i], reqs[i], d);
         out[i] = d;
       } else {
-        out[i] = this.failsafe(reqs[i]);
+        unanswered.push(i);
       }
     });
+    for (const i of unanswered) out[i] = await this.cutOff(reqs[i]);
     for (const i of late) out[i] = await this.evaluate0(reqs[i]);
     return out;
   }
@@ -288,8 +304,8 @@ export class Client {
     this.failsafeMode = mode;
   }
 
-  private async post(path: string, body: unknown): Promise<unknown> {
-    const res = await this.fetchFn(this.pdp + path, {
+  private async post(path: string, body: unknown, base: string = this.pdp): Promise<unknown> {
+    const res = await this.fetchFn(base + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -317,7 +333,16 @@ export class Client {
     return { ...e.d, source: "cache" };
   }
 
+  /**
+   * Removes the cached permits that are not known to be for grade O resources: the PDP is away or
+   * cut off from the centre, and N2SF C and S are not permitted then.
+   */
+  private dropGuarded(): void {
+    for (const [k, e] of this.cache) if (e.guarded) this.cache.delete(k);
+  }
+
   private remember(key: string, req: Request, d: Decision): void {
+    if (d.context.reason_codes?.includes(DENY_GRADE_DISCONNECTED)) this.dropGuarded(); // the PDP is cut off from the centre
     if (d.context.policy_revision) this.lastRev = d.context.policy_revision;
     if (this.noCache || !(d.context.ttl > 0)) return;
     if (this.cache.size >= this.maxEntries) {
@@ -325,7 +350,27 @@ export class Client {
       for (const [k, e] of this.cache) if (now > e.expires) this.cache.delete(k);
       if (this.cache.size >= this.maxEntries) return; // full of live entries: ask the PDP rather than grow
     }
-    this.cache.set(key, { d, expires: Date.now() + Math.min(d.context.ttl, MAX_CACHE_TTL) * 1000, keys: entityKeys(req) });
+    const guarded = req.resource.properties?.["n2sf_grade"] !== "O";
+    this.cache.set(key, { d, expires: Date.now() + Math.min(d.context.ttl, MAX_CACHE_TTL) * 1000, keys: entityKeys(req), guarded });
+  }
+
+  /**
+   * The decision while the PDP cannot be reached. A C or S request gets the failsafe decision,
+   * which never permits it. Any other is decided by the local PDP on the bundle it holds when
+   * there is one; its answer is not cached, so the PDP decides again once it is back. Without a
+   * local PDP, or when it does not answer either: failsafe.
+   */
+  private async cutOff(req: Request): Promise<Decision> {
+    this.dropGuarded();
+    const grade = req.resource.properties?.["n2sf_grade"];
+    if (!this.localPdp || grade === "C" || grade === "S") return this.failsafe(req);
+    try {
+      const d = parseDecision(await this.post("/access/v1/evaluation", req, this.localPdp));
+      if (d) return { ...d, source: "offline" };
+    } catch {
+      // the local PDP gave no decision either: failsafe below
+    }
+    return this.failsafe(req);
   }
 
   private failsafe(req: Request): Decision {

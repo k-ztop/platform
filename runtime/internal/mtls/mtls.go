@@ -47,6 +47,10 @@ type Policy struct {
 	AllowPEP bool     // PEP certificates (urn:ztop:pep:) too, e.g. F3 for PEP Agent events
 	Paths    []string // path prefixes that need a certificate; empty = every path but GET /healthz
 	Except   []string // path prefixes inside Paths that check their callers themselves (PIP feeds)
+	// CheckPEP, with AllowPEP, says whether a PEP certificate (direct or forwarded) is taken; its
+	// error is told to the caller with 403. Component certificates are not asked. nil = every
+	// certificate that verifies.
+	CheckPEP func(r *http.Request, c *x509.Certificate) error
 	// Forwarded takes a client certificate a trusted TLS-terminating proxy forwarded (Traefik
 	// passTLSClientCert, IN-01) when the caller shows none of its own: trusted by the address of
 	// the direct peer only, never by X-Forwarded-For; nil = direct mTLS only.
@@ -91,6 +95,12 @@ func Require(next http.Handler, p Policy) http.Handler {
 			problem.Write(w, r, http.StatusForbidden, "forbidden", "PEP certificates may not call this service")
 			return
 		}
+		if p.CheckPEP != nil && IsPEP(c) {
+			if err := p.CheckPEP(r, c); err != nil {
+				problem.Write(w, r, http.StatusForbidden, "forbidden", err.Error())
+				return
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), certKey{}, c)))
 	})
 }
@@ -114,12 +124,19 @@ func (p Policy) protects(r *http.Request) bool {
 
 // IsPEP reports a PEP certificate.
 func IsPEP(c *x509.Certificate) bool {
+	_, ok := PEPID(c)
+	return ok
+}
+
+// PEPID is the PEP a certificate names (its first URI SAN urn:ztop:pep:<id>); false for a
+// certificate that is not a PEP's.
+func PEPID(c *x509.Certificate) (string, bool) {
 	for _, u := range c.URIs {
-		if strings.HasPrefix(u.String(), PEPPrefix) {
-			return true
+		if id, ok := strings.CutPrefix(u.String(), PEPPrefix); ok {
+			return id, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // Client returns an HTTP client presenting certFile/keyFile and trusting caFile (empty: system

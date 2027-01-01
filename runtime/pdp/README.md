@@ -47,10 +47,26 @@ go build -o ../../.build/ ./cmd/ztop-pdp
 - 설정: 플래그 또는 `ZTOP_PDP_<이름>` 환경 변수. `-listen`이 없으면 예전 껍데기처럼 포트 없이 대기(설치기 호환).
 - 시험: `server/conformance_test.go`가 testkit T-AZN·T-TOK·T-PERF를 mTLS로 돌림.
 - 번들 받기: `-bundle-url`·`-policy-set`이면 관리 서버 `GET /bundles/v1/{set}/latest`를 `If-None-Match`로 주기 조회(10초)하고, `X-Ztop-Bundle-Signatures`를 `-bundle-keys`(PEM 공개키) 키로 검증·본문 digest = ETag 확인 뒤 바꿔 끼움. 실패하면 이전 번들 유지. `stub-hs256`은 `-bundle-allow-stub`(개발용)에서만. 토큰은 `-bundle-token-file`(runtime 역할).
+- 파일 번들(분리망, `-bundle-file`): 서명된 형식 `{"format":"ztop-bundle-file/v1","manifest":{"type":"ztop-bundle-manifest/v1","revision","engine","digest","created_at","not_after"},"signatures":[{alg,kid,sig}],"content":{…}}`만 받음. `signatures`는 `manifest`의 정규 JSON(`policy.Canonical`)에 대한 ES256 서명(번들 서명 키, `-bundle-keys`로 검증), `manifest.digest`는 정규화한 `content`의 `sha256:<hex>`. 그래서 리비전·유효기간·내용이 한 서명에 묶임. `type`·`revision`·`digest`는 필수, 모르는 manifest 항목이 있으면 거부. 만드는 기준 구현은 `server.SignFileBundle`. 서명 없음·변조·신뢰하지 않는 키·형식 오류는 거부하고 이전 번들 유지(5초마다 파일 변경 확인). 시작할 때 거부되면 번들 없이 떠서 모두 `DENY_NO_POLICY`로 거부(파일을 읽을 수 없으면 종료). 서명 없는 예전 형식 `{revision, engine, content}`(testkit `fixture bundle`)과 `stub-hs256`은 `-bundle-allow-stub`(개발용)에서만.
+- 리비전 역행 거부(파일·가져오기 공통): 정책 세트(`<tenant>:<set>`)마다 적재한 가장 높은 `@n`보다 낮은 번들, 같은 리비전인데 내용(digest)이 다른 번들은 거부. `-bundle-state-file`(`ZTOP_PDP_BUNDLE_STATE_FILE`)을 주면 그 값을 파일에 남겨 재시작 뒤에도 거부하고, 기록에 실패하면 번들을 적재하지 않음. 없으면 프로세스가 사는 동안만(시작 때 경고). 상태 파일이 깨져 있으면 시작하지 않음. 관리 서버 DB가 되돌아가 리비전이 낮아지면 상태 파일을 지우고 PDP를 다시 시작해야 함. 가져오기 경로의 리비전은 서명 밖 헤더(`X-Ztop-Bundle-Revision`)라 TLS 구간 보호에 기댐.
+- 번들 유효기간: `manifest.not_after`(서명 대상, 없으면 만료 없음)가 지나도 `-bundle-expiry-grace`(`ZTOP_PDP_BUNDLE_EXPIRY_GRACE`, 기본 24h) 동안은 경고 로그를 남기며 계속 쓰고, 그 뒤에는 번들이 없는 것처럼 모든 판단을 `DENY_NO_POLICY`로 거부(오류 로그, 분당 1회). 더 새 번들이 적재되면 풀림. 이미 `not_after`+유예가 지난 번들은 적재하지 않음. 가져오기 경로의 번들은 유효기간이 없음(10초마다 관리 서버에서 받음).
 - PEP 속성 계약: `-bundle-url`이 있고 `-peps-file`이 없으면 관리 API `GET /mgmt/v1/peps`(runtime 역할 `Pep:list`, 번들과 같은 토큰)를 30초마다 모든 쪽을 읽어 바꿔 끼움. 읽기에 실패하면 마지막 목록으로 계속 판단(B8).
 - 주체 토큰: `-idp-file`(`[{name, issuer, jwks_uri, audiences, claim_mappings:[{from, to}]}]`)의 발급자가 낸 토큰을 PEP가 `subject.properties.id_token`으로 보내면 서명(JWKS, 모르는 kid면 다시 받음)·`iss`·`aud`·`exp`/`nbf`/`iat`(허용 오차 60초)·`sub`(=`subject.id`)를 확인하고 issuer·acr·amr·auth_time·sid·매핑 클레임(점 경로)을 주체 속성으로 씀 - PEP 속성 계약 필터 뒤에 넣으므로 계약 없는 PEP에서도 C·S 판단에 쓰임. 토큰 자체는 요청에서 지움. 확인 실패는 `DENY_TOKEN_INVALID`이고, 발급자 목록이 없는데 토큰이 오면 그것도 `DENY_TOKEN_INVALID`(검증 안 된 주체로 판단하지 않음). `-idp-file`이 없고 `-bundle-url`이 있으면 발급자 목록은 관리 API의 IdentityProvider(oidc, `issuer`·`trust.jwks_uri`가 있는 것)와 그것을 가리키는 ClaimMapping 규칙이고, `-mgmt-interval`(기본 30초)마다 다시 읽습니다(jwks_uri가 같은 발급자는 받은 키 유지). 리소스에 aud가 없어 `-idp-audiences`로 정합니다(비우면 확인 안 함).
 - 남은 것: 결정 캐시·F4 무효화, PEP 계약을 관리 API에서 읽기, 마스킹.
 - 정책 엔진 SPI: 허용 정책은 엔진 뒤에서 평가합니다. OPA(rego)는 내장이고, `engine: external` 정책은 `-engines`(`ZTOP_PDP_ENGINES`)로 켠 어댑터가 평가합니다. 어댑터는 `authzen`(외부 AuthZEN 1.0 PDP, `source.inline` = `{"type":"authzen","url":"https://…"}`)과 `provider`(엔진 Provider, `ztop.spi.engine.v1.PolicyEngineService`, mTLS는 `-mtls-*`, `{"type":"provider","provider":…,"endpoint":"host:port","server_name":…}`)입니다. 외부 엔진에는 AuthZEN 요청(subject·resource·action·context)만 갑니다. 답하지 못하면 평가 오류로 거부합니다(EVAL_POLICY_ERROR). 엔진이 켜지지 않은 PDP는 그 번들을 받지 않습니다. cedar·xacml은 0.9에 엔진이 없어 게시 검증(정책 도구 validate `engine_unavailable`)에서 거부합니다.
+
+## 중앙과 단절됐을 때
+
+중앙(관리 서버)과 끊긴 PDP 는 N2SF **C·S 등급 자원을 판단하지 않고 거부**하고(`DENY_GRADE_DISCONNECTED`, 의무·판단 토큰 없음, ttl 0), **O 등급은 갖고 있는 번들로 판단**한다. 등급은 번들이 정한 값(사이트 자원 카탈로그가 요청 값보다 우선)이라, PEP 가 등급을 빼고 물어도 C·S 는 로컬에서 허용되지 않는다. 번들 자체의 유효기간과 유예(`-bundle-expiry-grace`)가 끝나면 O 도 거부된다(`DENY_NO_POLICY`).
+
+| 옵션 | 뜻 |
+|---|---|
+| `-central-disconnect-after <기간>`(`ZTOP_PDP_CENTRAL_DISCONNECT_AFTER`) | `-bundle-url` 과 함께. 번들 폴링이 이 기간 동안 한 번도 성공하지 못하면 단절로 본다. 성공 = 200 또는 304 이고 받은 번들이 서명·다이제스트·리비전 검사를 통과. 오류 응답, 검사에 걸린 번들은 접촉으로 치지 않는다. 시작 직후 첫 성공 전에도 단절이다. 기본 60초(폴링은 10초마다), 0 = 이 규칙을 쓰지 않음. `-bundle-url` 이 없는 PDP(번들 파일, `-no-central-link`)에는 기본값이 적용되지 않고, 그런 PDP 에 이 옵션을 직접 주면 시작하지 않는다 |
+| `-no-central-link`(`ZTOP_PDP_NO_CENTRAL_LINK=true`) | 중앙 연결이 아예 없는 PDP(분리 구간 안에서 서명 번들 파일만 받는 로컬 PDP). 항상 O 만 판단하고 C·S 는 거부. `-bundle-url` 과 같이 줄 수 없다 |
+
+단절된 PDP 는 판단 결과와 상관없이 모든 F1 응답(단건·다건)에 `Ztop-Central-Link: down` 헤더를 붙인다. 이 헤더를 본 PEP 는 캐시에 남은 C·S 허용을 바로 버려야 한다.
+
+`-metrics` 가 켜져 있으면 `ztop_pdp_central_link_up`(1 연결, 0 단절). 상태가 바뀔 때 로그 한 줄(`central link down`/`central link up`). `/metrics` 는 같은 서버의 수집기에만 답한다(loopback 연결, 전달 헤더 없음, TLS면 `-client-ca` 가 확인한 구성요소 인증서). 나머지는 403.
 
 ## PCH 정책 컨텍스트 반영 (M3, 2026-10-20)
 

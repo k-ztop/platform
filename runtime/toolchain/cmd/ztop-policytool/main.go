@@ -6,8 +6,9 @@
 // Purpose: Entry point of the policy tool command run by the management server, JSON on stdin and stdout.
 
 // Command ztop-policytool is the Go policy tool run by the management server: one
-// JSON document on stdin, one on stdout (package policytool). The bundle signing key is the
-// PEM file named by ZTOP_BUNDLE_SIGNING_KEY until ztop-crypto signs (B6).
+// JSON document on stdin, one on stdout (package policytool). Installed servers
+// build unsigned and sign through ztop-crypto; ZTOP_BUNDLE_SIGNING_KEY names a PEM key file for
+// builds without it (tools, tests).
 package main
 
 import (

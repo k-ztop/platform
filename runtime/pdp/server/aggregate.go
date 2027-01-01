@@ -18,7 +18,7 @@ import "strings"
 // always written one by one. The summed decisions have no decision id or token jti of their own:
 // the window's event carries the first decision's id (its data is that decision's, with the count),
 // so the evidence lookup by decision id finds the first one.
-// Measured 2 KB per decision in the events table (dev04 2026-10-30): at 1,000 decisions a second
+// Measured 2 KB per decision in the events table: at 1,000 decisions a second
 // that is 180 GB a day, for the one-year floor of access records.
 
 // aggregable: a plain permit of grade O.

@@ -13,6 +13,8 @@ package idtoken
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +43,14 @@ type Issuer struct {
 	JWKSURI   string    `json:"jwks_uri"`
 	Audiences []string  `json:"audiences"` // accepted aud values; empty = not checked
 	Mappings  []Mapping `json:"claim_mappings"`
+	// AMRMap maps the issuer's amr values to K-ZTOP's (e.g. motp -> otp) before amr becomes a
+	// subject property; unlisted values are kept.
+	AMRMap map[string]string `json:"amr_map,omitempty"`
+	// CAFile: PEM CA certificates for this issuer's JWKS over https (a private CA); empty = the
+	// verifier's HTTP client as it is.
+	CAFile string `json:"ca_file,omitempty"`
+	// Discovery: the issuer's OIDC discovery URL (informational here; jwks_uri is used).
+	Discovery string `json:"discovery,omitempty"`
 }
 
 // LoadIssuers reads a JSON array of Issuer (-idp-file).
@@ -67,6 +77,7 @@ type issuer struct {
 	Issuer
 	keys    jose.JWKS
 	fetched time.Time
+	http    *http.Client // with CAFile: a client trusting it; nil = Verifier.HTTP
 }
 
 // New builds a verifier.
@@ -89,12 +100,20 @@ func (v *Verifier) SetIssuers(list []Issuer) error {
 		if i.Issuer == "" || i.JWKSURI == "" {
 			return fmt.Errorf("issuer %q needs issuer and jwks_uri", i.Name)
 		}
-		m[i.Issuer] = &issuer{Issuer: i}
+		is := &issuer{Issuer: i}
+		if i.CAFile != "" {
+			hc, err := caClient(i.CAFile, v.HTTP)
+			if err != nil {
+				return fmt.Errorf("issuer %q ca_file: %w", i.Name, err)
+			}
+			is.http = hc
+		}
+		m[i.Issuer] = is
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for k, is := range m {
-		if old := v.issuers[k]; old != nil && old.JWKSURI == is.JWKSURI {
+		if old := v.issuers[k]; old != nil && old.JWKSURI == is.JWKSURI && old.CAFile == is.CAFile {
 			is.keys, is.fetched = old.keys, old.fetched
 		}
 	}
@@ -195,12 +214,59 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Result, error) {
 			props[k] = x
 		}
 	}
+	if a, ok := props["amr"]; ok && len(is.AMRMap) > 0 {
+		props["amr"] = mapAMR(a, is.AMRMap)
+	}
 	for _, m := range is.Mappings {
 		if x, ok := claim(c, m.From); ok && m.To != "" {
 			props[m.To] = x
 		}
 	}
 	return &Result{Issuer: is.Name, Subject: sub, Properties: props}, nil
+}
+
+// VerifySigned checks a JWT of a trusted issuer without the access/ID token rules: signature
+// with the issuer's JWKS, audience (when the issuer lists some), exp when present, iat and nbf
+// not in the future. It returns the issuer's name and the claims; the caller checks the rest
+// (OIDC Back-Channel Logout logout_token: events, sid/sub, nonce, jti).
+func (v *Verifier) VerifySigned(ctx context.Context, token string) (string, map[string]any, error) {
+	j, err := jose.ParseJWS(token)
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(j.Payload, &c); err != nil {
+		return "", nil, fmt.Errorf("%w: claims", ErrInvalid)
+	}
+	iss, _ := c["iss"].(string)
+	v.mu.Lock()
+	is := v.issuers[iss]
+	v.mu.Unlock()
+	if is == nil {
+		return "", nil, fmt.Errorf("%w: issuer %q is not trusted", ErrInvalid, iss)
+	}
+	if err := v.check(ctx, is, j); err != nil {
+		return "", nil, err
+	}
+	now := time.Now()
+	if v.Now != nil {
+		now = v.Now()
+	}
+	skew := v.Skew
+	if skew == 0 {
+		skew = 60 * time.Second
+	}
+	n, sk := now.Unix(), int64(skew/time.Second)
+	if exp, ok := num(c["exp"]); ok && n > int64(exp)+sk {
+		return "", nil, fmt.Errorf("%w: expired", ErrInvalid)
+	}
+	if notBefore(c, n+sk) {
+		return "", nil, fmt.Errorf("%w: not yet valid", ErrInvalid)
+	}
+	if len(is.Audiences) > 0 && !audience(c["aud"], is.Audiences) {
+		return "", nil, fmt.Errorf("%w: audience", ErrInvalid)
+	}
+	return is.Name, c, nil
 }
 
 // check verifies the signature with the issuer's JWKS, fetching it again once for an unknown kid.
@@ -232,7 +298,11 @@ func (v *Verifier) keys(ctx context.Context, is *issuer, refresh bool) (jose.JWK
 	if err != nil {
 		return jose.JWKS{}, err
 	}
-	res, err := v.HTTP.Do(req) //nolint:gosec // see above
+	hc := v.HTTP
+	if is.http != nil {
+		hc = is.http
+	}
+	res, err := hc.Do(req) //nolint:gosec // see above
 	if err != nil {
 		if !is.fetched.IsZero() {
 			return is.keys, nil
@@ -249,6 +319,66 @@ func (v *Verifier) keys(ctx context.Context, is *issuer, refresh bool) (jose.JWK
 	}
 	is.keys, is.fetched = set, time.Now()
 	return set, nil
+}
+
+// Name returns the name of the trusted issuer with this iss ("" when it is not trusted).
+func (v *Verifier) Name(iss string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if is := v.issuers[iss]; is != nil {
+		return is.Name
+	}
+	return ""
+}
+
+// mapAMR maps amr values (an array, or one string) by m; values m does not name are kept, and a
+// value that maps onto one already present is not repeated.
+func mapAMR(a any, m map[string]string) any {
+	var in []any
+	switch x := a.(type) {
+	case []any:
+		in = x
+	case string:
+		in = []any{x}
+	default:
+		return a
+	}
+	out := make([]any, 0, len(in))
+	seen := map[string]bool{}
+	for _, v := range in {
+		s, ok := v.(string)
+		if !ok {
+			out = append(out, v)
+			continue
+		}
+		if to, ok := m[s]; ok && to != "" {
+			s = to
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// caClient: a client like base (timeout) whose TLS trusts only the CA certificates in file.
+func caClient(file string, base *http.Client) (*http.Client, error) {
+	pem, err := os.ReadFile(file) //nolint:gosec // operator's configuration
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s: no PEM certificate", file)
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	timeout := 10 * time.Second
+	if base != nil && base.Timeout != 0 {
+		timeout = base.Timeout
+	}
+	return &http.Client{Timeout: timeout, Transport: tr}, nil
 }
 
 func notBefore(c map[string]any, limit int64) bool {

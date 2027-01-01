@@ -246,7 +246,9 @@ BEFORE_PUB=$(jq -r 'if .status.phase == "Published" and .status.observed_version
 st=$(mgmt GET /mgmt/v1/policies "" "" ""); c=$(code)
 record M-04 "오류" "토큰 없이 관리 API" "401 unauthenticated" "HTTP $st $c" "$( { [ "$st" = 401 ] && [ "$c" = unauthenticated ]; } && echo 1 || echo 0)"
 st=$(mgmt GET /mgmt/v1/peps); c=$(code)
-record M-05 "오류" "권한 없는 종류(Pep) 조회" "403 forbidden" "HTTP $st $c" "$( { [ "$st" = 403 ] && [ "$c" = forbidden ]; } && echo 1 || echo 0)"
+# 공개 데모처럼 정책 경로만 여는 곳에서는 게이트웨이가 먼저 막아 RFC 9457 본문이 없는 403이 온다. 어느 쪽이든 막힌 것이다.
+[ "$st" = 403 ] && [ -z "$c" ] && c="(게이트웨이 차단)"
+record M-05 "오류" "권한 없는 종류(Pep) 조회" "403 forbidden 또는 게이트웨이 403" "HTTP $st $c" "$( { [ "$st" = 403 ] && { [ "$c" = forbidden ] || [ "$c" = "(게이트웨이 차단)" ]; }; } && echo 1 || echo 0)"
 st=$(mgmt GET "/mgmt/v1/policies?page_size=1"); n=$(jq '.items | length' "$TMP/body" 2>/dev/null || echo -1)
 record M-06 "정책 관리" "정책 목록 (List, page_size=1)" "200, items 1개 이하" "HTTP $st items $n" "$( { [ "$st" = 200 ] && [ "$n" -ge 0 ] && [ "$n" -le 1 ]; } && echo 1 || echo 0)"
 

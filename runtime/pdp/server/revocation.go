@@ -218,6 +218,32 @@ func (s *Server) revokeTokens(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(modelv1.TokenRevocationResponse{Revoked: len(toks), RevGen: int(gen)})
 }
 
+// revokeSession revokes the unexpired decision tokens of one session (an approved revoke_session).
+// The count and generation are logged; a store failure is logged (the PEP then keeps the tokens
+// until they expire).
+func (s *Server) revokeSession(session, reason string) (int, int64) {
+	if s.rev == nil || session == "" {
+		return 0, 0
+	}
+	toks := s.rev.match(session, "", nil)
+	gen := s.rev.gen.Load()
+	if len(toks) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		g, err := s.rev.store.Revoke(ctx, toks)
+		if err != nil {
+			s.cfg.Log.Error("session token revocation", "err", err, "reason", reason)
+			return 0, gen
+		}
+		if g > gen {
+			s.rev.gen.Store(g)
+			gen = g
+		}
+	}
+	s.cfg.Log.Info("decision tokens revoked", "revoked", len(toks), "rev_gen", gen, "session", true, "reason", reason)
+	return len(toks), gen
+}
+
 func deref(p *string) string {
 	if p == nil {
 		return ""

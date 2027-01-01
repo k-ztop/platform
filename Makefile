@@ -29,7 +29,7 @@ check: ## gofmt check + test (run before a pull request)
 .PHONY: run-pdp
 run-pdp: build ## run the decision point locally on 127.0.0.1:8181 with the sample policy
 	$(BIN)/ztop-testkit fixture bundle > .build/bundle.json
-	$(BIN)/ztop-pdp -listen 127.0.0.1:8181 -bundle-file .build/bundle.json -insecure
+	$(BIN)/ztop-pdp -listen 127.0.0.1:8181 -bundle-file .build/bundle.json -bundle-allow-stub -insecure
 
 .PHONY: clean
 clean: ## remove build output

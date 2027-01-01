@@ -134,9 +134,15 @@ func (e *ClientError) Error() string {
 
 // Config of a Client.
 type Config struct {
-	PDP      string        // tenant PDP base URL, or the local PEP Agent
-	HTTP     *http.Client  // with the PEP certificate (mTLS); nil = http.DefaultClient
-	Failsafe string        // deny (default) | allow | cache
+	PDP      string       // tenant PDP base URL, or the local PEP Agent
+	HTTP     *http.Client // with the PEP certificate (mTLS); nil = http.DefaultClient
+	Failsafe string       // deny (default) | allow | cache
+	// LocalPDP is the base URL of a PDP inside the application's network segment that decides on
+	// signed bundles brought to it (ztop-pdp -no-central-link). While PDP cannot be reached,
+	// requests that are not N2SF C or S are decided there (Source "offline", not cached); C and S
+	// are denied. "" = failsafe only. An application behind a PEP Agent leaves it empty: the
+	// agent does this (its -local-pdp-url and -segment).
+	LocalPDP string
 	Timeout  time.Duration // per call (default 1 s)
 	// NoCache turns the decision cache off (every request goes to the PDP).
 	NoCache bool
@@ -165,6 +171,9 @@ type entry struct {
 	d       Decision
 	expires time.Time
 	keys    [3]string // subject type/id, device/id, session/id
+	// guarded: the request did not say grade O (C, S or no grade). Dropped at once when the PDP
+	// does not answer or says it is cut off from the centre (dropGuarded).
+	guarded bool
 }
 
 // New builds a client.
@@ -245,8 +254,35 @@ func (c *Client) evaluate(ctx context.Context, req Request) (Decision, error) {
 				return d, nil
 			}
 		}
-		return c.failsafe(req), nil
+		return c.cutOff(ctx, req, body), nil
 	}
+}
+
+// DenyGradeDisconnected: a PDP cut off from the centre, or the local PDP of a network segment,
+// does not decide N2SF C and S resources.
+const DenyGradeDisconnected = "DENY_GRADE_DISCONNECTED"
+
+// cutOff is the decision while the PDP cannot be reached. A C or S request gets the failsafe
+// decision, which never permits it. Any other is decided by Config.LocalPDP on the bundle it
+// holds when there is one; its answer is not cached, so the PDP decides again once it is back.
+// A local permit for a resource the local PDP itself should have refused does not happen: the
+// grade was checked here first. Without a local PDP, or when it does not answer either: failsafe.
+func (c *Client) cutOff(ctx context.Context, req Request, body []byte) Decision {
+	c.dropGuarded()
+	grade, _ := req.Resource.Properties["n2sf_grade"].(string)
+	if c.cfg.LocalPDP == "" || grade == "C" || grade == "S" {
+		return c.failsafe(req)
+	}
+	out, err := c.postTo(ctx, c.cfg.LocalPDP, "/access/v1/evaluation", body)
+	if err != nil {
+		return c.failsafe(req)
+	}
+	d, err := parseDecision(out)
+	if err != nil {
+		return c.failsafe(req)
+	}
+	d.Source = "offline"
+	return d
 }
 
 type genSnap struct {
@@ -350,16 +386,21 @@ func (c *Client) evaluations(ctx context.Context, reqs []Request) ([]Decision, e
 				continue
 			}
 		}
-		out[i] = c.failsafe(reqs[i])
+		b, _ := json.Marshal(reqs[i])
+		out[i] = c.cutOff(ctx, reqs[i], b)
 	}
 	return out, nil
 }
 
 // post sends one F1 call. A 5xx, a transport error or a timeout is "unavailable".
 func (c *Client) post(ctx context.Context, path string, body []byte) ([]byte, error) {
+	return c.postTo(ctx, c.cfg.PDP, path, body)
+}
+
+func (c *Client) postTo(ctx context.Context, base, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.cfg.PDP, "/")+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -421,9 +462,28 @@ func (c *Client) cached(key string) (Decision, bool) {
 	return d, true
 }
 
+// dropGuarded removes the cached permits that are not known to be for grade O resources: the PDP
+// is away or cut off from the centre, and N2SF C and S are not permitted then.
+func (c *Client) dropGuarded() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dropGuardedLocked()
+}
+
+func (c *Client) dropGuardedLocked() {
+	for k, e := range c.cache {
+		if e.guarded {
+			delete(c.cache, k)
+		}
+	}
+}
+
 func (c *Client) remember(key string, req Request, d Decision) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if d.Has(DenyGradeDisconnected) {
+		c.dropGuardedLocked() // the PDP answers but is cut off from the centre
+	}
 	if d.Context.PolicyRevision != "" {
 		c.lastRev = d.Context.PolicyRevision
 	}
@@ -445,7 +505,8 @@ func (c *Client) remember(key string, req Request, d Decision) {
 	if ttl > MaxCacheTTL {
 		ttl = MaxCacheTTL
 	}
-	c.cache[key] = entry{d: d, expires: time.Now().Add(ttl), keys: entityKeys(req)}
+	grade, _ := req.Resource.Properties["n2sf_grade"].(string)
+	c.cache[key] = entry{d: d, expires: time.Now().Add(ttl), keys: entityKeys(req), guarded: grade != "O"}
 }
 
 // MaxCacheTTL bounds how long a permit is kept, whatever ttl the PDP gives (policy model v0.2:

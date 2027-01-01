@@ -275,6 +275,76 @@ public final class SdkTest {
         check(!down.evaluate(req("u-1", "O")).decision(), "cache mode without entry");
     }
 
+    /** The PDP is away: C and S denied without asking the local PDP, anything else decided there, never cached. */
+    static void cutOff() throws Exception {
+        String permit = "{\"decision\":true,\"context\":{\"decision_id\":\"d-local\",\"reason_codes\":[\"ALLOW_POLICY\"],\"ttl\":300}}";
+        try (Fake away = new Fake((p, b) -> new Answer(502, "{}")); Fake local = new Fake((p, b) -> {
+            check(p.equals("/pdp/access/v1/evaluation"), "local path " + p);
+            return new Answer(200, permit);
+        })) {
+            for (Failsafe mode : Failsafe.values()) {
+                Client c = new Client(Client.Config.of(away.url(), null).withFailsafe(mode).withLocalPdp(local.url() + "/"));
+                for (String g : List.of("C", "S")) {
+                    int before = local.calls.get();
+                    Decision d = c.evaluate(req("u-1", g));
+                    check(!d.decision() && d.has(Model.DENY_PDP_UNAVAILABLE) && d.source().equals("offline") && local.calls.get() == before,
+                        mode + " grade " + g + ": " + d);
+                }
+                int before = local.calls.get();
+                for (int i = 0; i < 2; i++) { // not cached: asked each time, so the PDP decides again once it is back
+                    Decision d = c.evaluate(req("u-1", "O"));
+                    check(d.decision() && d.source().equals("offline") && "d-local".equals(d.context().get("decision_id")), mode + " grade O: " + d);
+                }
+                check(local.calls.get() == before + 2, mode + ": local asked " + (local.calls.get() - before) + " times, want 2");
+                // a request without a grade goes to the local PDP too (it knows the resource's grade)
+                Request noGrade = new Request(new Entity("user", "u-1", Map.of()), new Entity("web_page", "/doc", null), new Action("read"), Map.of());
+                check(c.evaluate(noGrade).decision(), mode + " no grade");
+                // a batch follows the same rule per request
+                List<Decision> out = c.evaluations(List.of(req("u-2", "O"), req("u-2", "C")));
+                check(out.get(0).decision() && !out.get(1).decision(), mode + " batch " + out);
+            }
+            // the local PDP is away too, or refuses: failsafe as without one
+            Client both = new Client(Client.Config.of(away.url(), null).withFailsafe(Failsafe.ALLOW).withLocalPdp(away.url()));
+            check(both.evaluate(req("u-1", "O")).has(Model.ALLOW_FAILSAFE), "both away, grade O");
+            check(!both.evaluate(req("u-1", "S")).decision(), "both away, grade S");
+        }
+        try (Fake away = new Fake((p, b) -> new Answer(502, "{}")); Fake refuses = new Fake((p, b) -> new Answer(400, "{}"))) {
+            Decision d = new Client(Client.Config.of(away.url(), null).withLocalPdp(refuses.url())).evaluate(req("u-1", "O"));
+            check(!d.decision() && d.has(Model.DENY_PDP_UNAVAILABLE), "local PDP refuses: " + d);
+        }
+        // the PDP answers: the local PDP is never asked
+        try (Fake up = new Fake((p, b) -> new Answer(200, permit.replace("d-local", "d-central"))); Fake local = new Fake((p, b) -> new Answer(200, permit))) {
+            Decision d = new Client(Client.Config.of(up.url(), null).withLocalPdp(local.url())).evaluate(req("u-1", "O"));
+            check(d.source().equals("online") && "d-central".equals(d.context().get("decision_id")) && local.calls.get() == 0, "PDP up: " + d);
+        }
+    }
+
+    /** The PDP goes away or says it is cut off: cached permits not known to be grade O are dropped at once. */
+    static void cutOffDropsCache() throws Exception {
+        String permit = "{\"decision\":true,\"context\":{\"decision_id\":\"d\",\"reason_codes\":[\"ALLOW_POLICY\"],\"ttl\":300}}";
+        String cut = "{\"decision\":false,\"context\":{\"decision_id\":\"d\",\"reason_codes\":[\"DENY_GRADE_DISCONNECTED\"],\"ttl\":0}}";
+        for (int how = 1; how <= 2; how++) {
+            AtomicInteger state = new AtomicInteger(); // 0 up, 1 away, 2 cut off from the centre
+            try (Fake f = new Fake((p, b) -> state.get() == 1 ? new Answer(502, "{}") : new Answer(200, state.get() == 2 ? cut : permit))) {
+                Client c = new Client(Client.Config.of(f.url(), null));
+                Request noGrade = new Request(new Entity("user", "u-1", Map.of()), new Entity("web_page", "/doc", null), new Action("read"), Map.of());
+                List<Request> guarded = List.of(req("u-1", "C"), req("u-1", "S"), noGrade);
+                for (Request r : guarded) {
+                    check(c.evaluate(r).decision() && c.evaluate(r).source().equals("cache"), how + ": not cached");
+                }
+                check(c.evaluate(req("u-1", "O")).decision() && c.evaluate(req("u-1", "O")).source().equals("cache"), how + ": O not cached");
+                state.set(how);
+                c.evaluate(req("u-2", "C")); // this one has to ask and finds the centre away
+                for (Request r : guarded) {
+                    Decision d = c.evaluate(r);
+                    check(!d.decision() && !d.source().equals("cache"), how + ": still served from the cache: " + d);
+                }
+                Decision o = c.evaluate(req("u-1", "O"));
+                check(o.decision() && o.source().equals("cache"), how + ": grade O " + o);
+            }
+        }
+    }
+
     static void clientError() throws Exception {
         try (Fake f = new Fake((p, b) -> new Answer(400, "{\"title\":\"bad\"}"))) {
             try {
@@ -402,6 +472,8 @@ public final class SdkTest {
         batchLatePermit();
         localReevaluate();
         failsafe();
+        cutOff();
+        cutOffDropsCache();
         clientError();
         batch();
         enforcer();

@@ -33,6 +33,8 @@ public final class Model {
     }
 
     public static final String DENY_PDP_UNAVAILABLE = "DENY_PDP_UNAVAILABLE";
+    /** A PDP cut off from the centre, or the local PDP of a network segment, does not decide N2SF C and S resources. */
+    public static final String DENY_GRADE_DISCONNECTED = "DENY_GRADE_DISCONNECTED";
     public static final String ALLOW_FAILSAFE = "ALLOW_FAILSAFE";
     /** A permit decided twice on a context that changed meanwhile is not used. */
     public static final String POLICY_CONTEXT_INCOMPLETE = "POLICY_CONTEXT_INCOMPLETE";

@@ -20,7 +20,7 @@ import (
 // returns the process exit code for -healthcheck.
 func Probe(listen string, useTLS bool) int {
 	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // local liveness probe of our own process only
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}}} //nolint:gosec // local liveness probe of our own process only
 	scheme := "http"
 	if useTLS {
 		scheme = "https"

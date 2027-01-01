@@ -26,7 +26,9 @@ func TestExposition(t *testing.T) {
 	h.Observe(5*time.Millisecond, "mode", "online")
 	h.Observe(50*time.Millisecond, "mode", "online")
 	w := httptest.NewRecorder()
-	r.Handler().ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), "GET", "/metrics", nil))
+	scrape := httptest.NewRequestWithContext(context.Background(), "GET", "/metrics", nil)
+	scrape.RemoteAddr = "127.0.0.1:4000"
+	r.Handler().ServeHTTP(w, scrape)
 	out := w.Body.String()
 	for _, want := range []string{
 		"# TYPE ztop_decisions_total counter",

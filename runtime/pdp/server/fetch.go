@@ -42,8 +42,13 @@ type BundleFetcher struct {
 	// AllowStub accepts the management server's test signature (stub-hs256) without checking.
 	// Development only, never with real policies.
 	AllowStub bool
-	Interval  time.Duration
-	Log       *slog.Logger
+	// Guard refuses a revision older than the installed one (nil = not checked).
+	Guard *BundleGuard
+	// Link is told of every round: a round that ends without an error is a contact with the
+	// centre (nil = not tracked).
+	Link     *CentralLink
+	Interval time.Duration
+	Log      *slog.Logger
 
 	etag string
 }
@@ -91,7 +96,7 @@ func (f *BundleFetcher) Run(ctx context.Context, srv *Server) {
 		f.Interval = 10 * time.Second
 	}
 	for {
-		if err := f.Once(ctx, srv); err != nil {
+		if err := f.Round(ctx, srv); err != nil {
 			f.Log.Warn("bundle fetch", "err", err)
 		}
 		select {
@@ -100,6 +105,15 @@ func (f *BundleFetcher) Run(ctx context.Context, srv *Server) {
 		case <-time.After(f.Interval):
 		}
 	}
+}
+
+// Round is one poll: Once, and its result told to Link (a round without an error is a contact
+// with the centre; an answer that cannot be used - an error status, a bundle that fails a check -
+// is not, so the PDP does not count itself in contact with a centre it cannot take policy from).
+func (f *BundleFetcher) Round(ctx context.Context, srv *Server) error {
+	err := f.Once(ctx, srv)
+	f.Link.Report(err == nil)
+	return err
 }
 
 // Once fetches and installs the latest bundle if it changed.
@@ -160,11 +174,18 @@ func (f *BundleFetcher) Once(ctx context.Context, srv *Server) error {
 		}
 		f.Log.Warn("bundle accepted with the stub signature (development only)", "revision", rev)
 	}
-	b, err := policy.LoadWith(ctx, rev, content, srv.Engines())
-	if err != nil {
-		return fmt.Errorf("bundle %s: %w", rev, err)
+	if f.Guard != nil {
+		// the fetched form has no signed validity period: no expiry
+		if err := f.Guard.Install(ctx, srv, rev, digest, content, time.Time{}); err != nil {
+			return err
+		}
+	} else {
+		b, err := policy.LoadWith(ctx, rev, content, srv.Engines())
+		if err != nil {
+			return fmt.Errorf("bundle %s: %w", rev, err)
+		}
+		srv.SetBundle(b)
 	}
-	srv.SetBundle(b)
 	f.etag = res.Header.Get("ETag")
 	f.Log.Info("bundle installed", "revision", rev, "digest", digest)
 	return nil

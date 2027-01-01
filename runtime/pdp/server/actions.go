@@ -97,12 +97,21 @@ func (s *Server) actionDecisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev := s.cfg.Tenant + ":" + NoBundleRevision
-	if b := s.bundle.Load(); b != nil {
+	if b := s.Bundle(); b != nil {
 		rev = b.Revision
 	}
 	d := DecideAction(req, s.cfg.ActionPolicy, rev, time.Now().UTC())
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(d)
+	if d.Result == modelv1.ActionDecisionResultApprove && req.Action == "revoke_session" && req.Target.Type == "session" {
+		// The session's decision tokens end here too (also for requests from SSF or back-channel
+		// logout): a tenant without an enrolled PEP has no F5 target, and the PEP revocation feed
+		// (token_revocations) is the only way a PEP learns of it.
+		go s.revokeSession(req.Target.ID, "revoke_session "+req.RequestID)
+		if s.cfg.SessionRevoked != nil && !fromSignal(req) {
+			go s.cfg.SessionRevoked(req.RequestID, req.Target.ID)
+		}
+	}
 	s.cfg.Log.Info("action decision", "request", req.RequestID, "source", req.SourceID, "action", req.Action, "result", d.Result, "reasons", d.ReasonCodes)
 }
 
@@ -163,6 +172,18 @@ func DecideAction(req modelv1.ActionRequest, p ActionPolicy, revision string, no
 	d.Result = modelv1.ActionDecisionResultApprove
 	d.ReasonCodes = []string{"ALLOW_POLICY"}
 	return d
+}
+
+// fromSignal: the request answers a received security signal (the PIP reactor's evidence
+// set_event:<event>, e.g. an SSF session-revoked or an OIDC back-channel logout): it is not told
+// on as a session end, so an issuer never gets its own logout back.
+func fromSignal(req modelv1.ActionRequest) bool {
+	for _, e := range req.EvidenceRefs {
+		if strings.HasPrefix(e, "set_event:") {
+			return true
+		}
+	}
+	return false
 }
 
 // incompleteAction names the first required member an ActionRequest lacks ("" = complete).

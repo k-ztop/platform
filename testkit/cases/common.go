@@ -26,8 +26,15 @@ func All() []kit.Case {
 		eventCases(), pepCases(), disconnectCases(), f5Cases(), contractCases(), kisaCases(), mgmtCases(), providerCases(), cryptoCases(), tlsCases(), ldapCases(), nistCases(), perfCases()} {
 		out = append(out, group...)
 	}
+	for _, group := range extraCases {
+		out = append(out, group()...)
+	}
 	return out
 }
+
+// extraCases are case groups that files outside the core set register in init (edition-specific
+// cases kept in their own files).
+var extraCases []func() []kit.Case
 
 // Decision is the F1 response.
 type Decision struct {

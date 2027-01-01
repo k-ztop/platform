@@ -118,6 +118,12 @@ type Input struct {
 	// amr, auth_time, ClaimMapping results). They are set after the attribute contract filter:
 	// the PEP did not assert them.
 	Verified map[string]any
+	// VerifiedIdP is the name of the external issuer entry that verified the subject token
+	// (idtoken Result.Issuer); "" for no token or a token of the tenant realm (the caller maps
+	// the realm's entry to ""). With a name, only the LoaMappings whose spec.idp names it apply,
+	// to any acr (also one spelled like a K-ZTOP level); without such a mapping the acr is
+	// dropped: an external issuer's assurance is never read through the realm's rules.
+	VerifiedIdP string
 }
 
 var gradeRank = map[string]int{"O": 0, "S": 1, "C": 2}
@@ -144,7 +150,7 @@ func (b *Bundle) Decide(ctx context.Context, in Input) (Result, error) {
 	if len(in.Verified) > 0 {
 		req = withProperties(req, in.Verified)
 	}
-	req = b.normalizeLoa(req)
+	req = b.normalizeLoa(req, in.VerifiedIdP)
 	input := map[string]any{}
 	for k, v := range req {
 		input[k] = v
@@ -459,11 +465,16 @@ func parseDecision(v any) (ruleResult, error) {
 }
 
 // normalizeLoa replaces subject.properties.acr with loa1~loa3 by the LoaMapping rules (first
-// match wins) when the value is not already a K-ZTOP level. Without a match the acr is removed:
-// an unknown assurance level must not satisfy a minimum.
-func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
+// match wins). Without a match the acr is removed: an unknown assurance level must not satisfy a
+// minimum. idp "" (no token, or the realm's): the built-in rules, and an acr that is already a
+// K-ZTOP level is kept. idp named (an external issuer verified the token): the rules of the
+// LoaMappings naming it, applied to every acr; none = the acr is removed.
+func (b *Bundle) normalizeLoa(req map[string]any, idp string) map[string]any {
 	acr := str(path(req, "subject", "properties", "acr"))
-	if _, ok := acrRank[acr]; ok || len(b.loaRules) == 0 {
+	rules := b.loaRules
+	if idp != "" {
+		rules = b.loaByIdP[idp] // nil: no mapping for this issuer, the acr goes
+	} else if _, ok := acrRank[acr]; ok || len(rules) == 0 {
 		return req
 	}
 	amr := map[string]bool{}
@@ -475,7 +486,7 @@ func (b *Bundle) normalizeLoa(req map[string]any) map[string]any {
 		}
 	}
 	loa := ""
-	for _, r := range b.loaRules {
+	for _, r := range rules {
 		if r.Acr != nil && *r.Acr != "" && *r.Acr != acr {
 			continue
 		}

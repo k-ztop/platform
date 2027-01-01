@@ -97,11 +97,14 @@ const (
 
 // Bundle is a loaded, compiled bundle.
 type Bundle struct {
-	Revision   string
-	Combining  string
-	policies   []compiled
-	profile    Profile           // merged profile chain
-	loaRules   []modelv1.LoaRule // built-in IdP mapping (idp empty); other IdPs: 1.0 (draft)
+	Revision  string
+	Combining string
+	policies  []compiled
+	profile   Profile           // merged profile chain
+	loaRules  []modelv1.LoaRule // built-in IdP mapping (idp empty)
+	// loaByIdP: the rules of LoaMappings naming an IdP (spec.idp = the name of the issuer entry
+	// that verified the subject token, Input.VerifiedIdP); an IdP without any uses loaRules.
+	loaByIdP   map[string][]modelv1.LoaRule
 	exceptions []exception
 	sets       map[string]*policySet // tenant bundle policy sets by name
 	models     *models               // nil: legacy bundle (no policy model)
@@ -305,6 +308,11 @@ func LoadWith(ctx context.Context, revision string, content []byte, opt LoadOpti
 	for _, n := range names {
 		if m := c.LoaMappings[n]; m.Idp == nil || *m.Idp == "" {
 			b.loaRules = append(b.loaRules, m.Rules...)
+		} else {
+			if b.loaByIdP == nil {
+				b.loaByIdP = map[string][]modelv1.LoaRule{}
+			}
+			b.loaByIdP[*m.Idp] = append(b.loaByIdP[*m.Idp], m.Rules...)
 		}
 	}
 	if b.exceptions, err = loadExceptions(c.TrustExceptions); err != nil {

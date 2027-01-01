@@ -13,8 +13,9 @@
 //	simulate  {revision, content, requests,    -> {decisions: [Decision]}  (no decision tokens)
 //	           attributes?, peps?}
 //	build     {revision, engine, content,      -> {bundle: Bundle, content: canonical JSON}
-//	           catalog?}                       (computed attribute keys refused; with catalog, every
-//	                                           attribute a policy reads checked against it)
+//	           catalog?, unsigned?}            (computed attribute keys refused; with catalog, every
+//	                                           attribute a policy reads checked against it;
+//	                                           unsigned: signatures empty, the caller signs)
 //	model-check {kind: PolicyModel|Site, resource, base?, model?} -> {issues: [ValidationIssue]}
 //	          (meta-policy of policy models and sites, D127: invalid, hierarchy, relaxed, not_relaxable)
 //	version                                    -> {version, engine}
@@ -45,7 +46,7 @@ const Version = "ztop-policytool/0.9.0-dev opa-v1.21"
 
 // Options for the build command.
 type Options struct {
-	Signer *policy.Signer // nil: build refuses to run
+	Signer *policy.Signer // nil: build runs only with unsigned
 	Now    func() time.Time
 }
 
@@ -213,11 +214,14 @@ func build(in []byte, stdout io.Writer, opt Options) error {
 		// Catalog is the tenant's attribute catalog (CatalogEntry.spec, or whole resources with
 		// spec): the policies' required_context is checked against it before the bundle is signed.
 		Catalog []json.RawMessage `json:"catalog"`
+		// Unsigned: the caller signs the returned content itself (the management server through
+		// ztop-crypto); signatures comes back empty.
+		Unsigned bool `json:"unsigned"`
 	}
 	if err := json.Unmarshal(in, &req); err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
-	if opt.Signer == nil {
+	if opt.Signer == nil && !req.Unsigned {
 		return errors.New("no bundle signing key (ZTOP_BUNDLE_SIGNING_KEY)")
 	}
 	lo := policy.LoadOptions{StrictContext: true}
@@ -247,9 +251,13 @@ func build(in []byte, stdout io.Writer, opt Options) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
-	sig, err := opt.Signer.Sign([]byte(c))
-	if err != nil {
-		return err
+	sigs := []policy.Signature{}
+	if !req.Unsigned {
+		sig, err := opt.Signer.Sign([]byte(c))
+		if err != nil {
+			return err
+		}
+		sigs = append(sigs, sig)
 	}
 	var content policy.Content
 	_ = json.Unmarshal(req.Content, &content)
@@ -261,7 +269,7 @@ func build(in []byte, stdout io.Writer, opt Options) error {
 	}
 	bundle := map[string]any{
 		"revision": req.Revision, "engine": req.Engine, "digest": policy.Digest(c),
-		"signatures": []policy.Signature{sig}, "created_at": opt.Now().UTC().Format(time.RFC3339),
+		"signatures": sigs, "created_at": opt.Now().UTC().Format(time.RFC3339),
 		"source_versions": versions,
 	}
 	return emit(stdout, map[string]any{"bundle": bundle, "content": c})

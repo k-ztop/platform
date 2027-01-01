@@ -38,7 +38,7 @@ SDK 없이 HTTP로 직접 부르는 예는 이 폴더의 `quickstart.sh`·`quick
 | 항목 | Go | Java | TypeScript |
 |---|---|---|---|
 | 이름·좌표 | 모듈 `github.com/k-ztop/platform/runtime/pepsdk` (패키지 `pepsdk`, 하위 패키지 `.../pepsdk/dtoken`, `.../pepsdk/jws`) | Gradle `group = "kr.ztop"`, 프로젝트 이름 `ztop-pepsdk`, `version = "0.9.0-dev"`, 패키지 `kr.ztop.pepsdk` | npm `@k-ztop/pepsdk`, `version` `0.9.0-dev`, ES 모듈(`"type": "module"`), 진입점 `./dist/index.js`·`./dist/index.d.ts` |
-| 최소 버전 | `go 1.27` (`toolchain go1.27.4`) | 바이트코드 Java 17 (`options.release = 17`) | Node.js 20 이상 (`"engines": { "node": ">=20" }`), 브라우저(Web Crypto) |
+| 최소 버전 | `go 1.27` (`toolchain go1.27.5`) | 바이트코드 Java 17 (`options.release = 17`) | Node.js 20 이상 (`"engines": { "node": ">=20" }`), 브라우저(Web Crypto) |
 | 외부 의존성 | 없음 (표준 라이브러리만, `go.mod`에 `require` 없음) | 없음 (JDK만) | 없음 (`dependencies` 없음) |
 | 빌드·시험 | `go test ./...` | `gradle build` (`check`가 `selfTest` 실행, 일반 `test` 작업은 꺼짐) | `npm run build` (`tsc -p .`), `npm test` (`node --test test/*.test.ts`) |
 | mTLS 넣는 곳 | `Config.HTTP` (`*http.Client`) | `Client.Config.http` (`HttpClient`, `SSLContext`에 인증서) | `Config.fetch` (`typeof fetch`) |
@@ -305,8 +305,6 @@ Go는 `Decision.Source`(JSON에는 나가지 않음), Java는 `Decision.source()
 | 그 밖 | 처리 안 함 | `ok` false, `error_code` = `unsupported_capability`, `detail` = `the application does not take <type>` |
 
 `caps`에는 항상 `reevaluate`가 들어가고, `Ends`(Java `ends`, TS `ends`)에 적은 이름이 덧붙습니다. Agent는 `caps`에 적은 명령만 넘깁니다.
-
----
 
 ## 3. 언어별 레퍼런스: Go
 

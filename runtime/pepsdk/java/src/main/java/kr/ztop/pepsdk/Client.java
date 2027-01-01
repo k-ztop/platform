@@ -46,31 +46,49 @@ import kr.ztop.pepsdk.Model.Request;
  */
 public final class Client {
     /** Configuration. */
-    public record Config(String pdp, HttpClient http, Failsafe failsafe, Duration timeout, boolean noCache, int maxEntries) {
-        /** PDP URL with the defaults: deny, 1 s, cache on, 10000 entries. */
+    public record Config(String pdp, HttpClient http, Failsafe failsafe, Duration timeout, boolean noCache, int maxEntries, String localPdp) {
+        /** Without a local PDP (the configuration before {@link #withLocalPdp}). */
+        public Config(String pdp, HttpClient http, Failsafe failsafe, Duration timeout, boolean noCache, int maxEntries) {
+            this(pdp, http, failsafe, timeout, noCache, maxEntries, null);
+        }
+
+        /** PDP URL with the defaults: deny, 1 s, cache on, 10000 entries, no local PDP. */
         public static Config of(String pdp, HttpClient http) {
-            return new Config(pdp, http, Failsafe.DENY, Duration.ofSeconds(1), false, 10000);
+            return new Config(pdp, http, Failsafe.DENY, Duration.ofSeconds(1), false, 10000, null);
         }
 
         public Config withFailsafe(Failsafe f) {
-            return new Config(pdp, http, f, timeout, noCache, maxEntries);
+            return new Config(pdp, http, f, timeout, noCache, maxEntries, localPdp);
         }
 
         public Config withTimeout(Duration t) {
-            return new Config(pdp, http, failsafe, t, noCache, maxEntries);
+            return new Config(pdp, http, failsafe, t, noCache, maxEntries, localPdp);
         }
 
         public Config withNoCache(boolean n) {
-            return new Config(pdp, http, failsafe, timeout, n, maxEntries);
+            return new Config(pdp, http, failsafe, timeout, n, maxEntries, localPdp);
+        }
+
+        /**
+         * Base URL of a PDP inside the application's network segment that decides on signed bundles
+         * brought to it (ztop-pdp -no-central-link). While the PDP cannot be reached, requests that
+         * are not N2SF C or S are decided there (source offline, not cached); C and S are denied.
+         * null or empty = failsafe only. An application behind a PEP Agent leaves it out: the agent
+         * does this (its -local-pdp-url and -segment).
+         */
+        public Config withLocalPdp(String url) {
+            return new Config(pdp, http, failsafe, timeout, noCache, maxEntries, url);
         }
     }
 
-    private record Entry(Decision d, long expires, List<String> keys) {
+    /** guarded: the request did not say grade O; dropped at once when the PDP is away or cut off ({@link #dropGuarded}). */
+    private record Entry(Decision d, long expires, List<String> keys, boolean guarded) {
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final String pdp;
+    private final String localPdp; // "" = none
     private final HttpClient http;
     private final Duration timeout;
     private final boolean noCache;
@@ -101,6 +119,7 @@ public final class Client {
             throw new IllegalArgumentException("PDP URL is required");
         }
         this.pdp = cfg.pdp().replaceAll("/+$", "");
+        this.localPdp = cfg.localPdp() == null ? "" : cfg.localPdp().replaceAll("/+$", "");
         this.http = cfg.http() != null ? cfg.http() : HttpClient.newHttpClient();
         this.failsafe = cfg.failsafe() != null ? cfg.failsafe() : Failsafe.DENY;
         this.timeout = cfg.timeout() != null ? cfg.timeout() : Duration.ofSeconds(1);
@@ -130,7 +149,7 @@ public final class Client {
             List<String> keys = entityKeys(req);
             for (int attempt = 0;; attempt++) {
                 List<Long> snap = snapshot(keys);
-                Decision d = parse(post("/access/v1/evaluation", Json.write(req, false)));
+                Decision d = parse(post(pdp, "/access/v1/evaluation", Json.write(req, false)));
                 if (d == null) {
                     break;
                 }
@@ -152,7 +171,7 @@ public final class Client {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        return failsafe(req);
+        return cutOff(req);
     }
 
     /** Answers a batch (AuthZEN 1.0 7, execute_all) in one call; cached requests are not sent. */
@@ -186,7 +205,7 @@ public final class Client {
             ask.forEach(i -> snaps.add(snapshot(entityKeys(reqs.get(i)))));
             Object res = null;
             try {
-                res = Json.parse(post("/access/v1/evaluations", Json.write(Map.of("evaluations", items), false)));
+                res = Json.parse(post(pdp, "/access/v1/evaluations", Json.write(Map.of("evaluations", items), false)));
             } catch (ClientError e) {
                 if (e.status() != 404 && e.status() != 405) {
                     throw e;
@@ -213,7 +232,7 @@ public final class Client {
                     remember(keys[i], reqs.get(i), d);
                     out[i] = d;
                 } else {
-                    out[i] = failsafe(reqs.get(i));
+                    out[i] = cutOff(reqs.get(i));
                 }
             }
         }
@@ -280,8 +299,8 @@ public final class Client {
         this.failsafe = f;
     }
 
-    private String post(String path, String body) throws IOException, InterruptedException, ClientError {
-        HttpRequest r = HttpRequest.newBuilder(URI.create(pdp + path)).timeout(timeout)
+    private String post(String base, String path, String body) throws IOException, InterruptedException, ClientError {
+        HttpRequest r = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
         HttpResponse<String> res = http.send(r, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -326,7 +345,22 @@ public final class Client {
         return e.d().withSource("cache");
     }
 
+    private static Object grade(Request req) {
+        return req.resource().properties() == null ? null : req.resource().properties().get("n2sf_grade");
+    }
+
+    /**
+     * Removes the cached permits that are not known to be for grade O resources: the PDP is away
+     * or cut off from the centre, and N2SF C and S are not permitted then.
+     */
+    private void dropGuarded() {
+        cache.values().removeIf(Entry::guarded);
+    }
+
     private void remember(String key, Request req, Decision d) {
+        if (d.has(Model.DENY_GRADE_DISCONNECTED)) {
+            dropGuarded(); // the PDP answers but is cut off from the centre
+        }
         if (!d.policyRevision().isEmpty()) {
             lastRev = d.policyRevision();
         }
@@ -340,7 +374,7 @@ public final class Client {
                 return; // full of live entries: ask the PDP rather than grow
             }
         }
-        cache.put(key, new Entry(d, now + Math.min(d.ttl(), MAX_CACHE_TTL_SECONDS) * 1000, entityKeys(req)));
+        cache.put(key, new Entry(d, now + Math.min(d.ttl(), MAX_CACHE_TTL_SECONDS) * 1000, entityKeys(req), !"O".equals(grade(req))));
     }
 
     /** A permit is kept at most this long, whatever ttl the PDP gives (policy model v0.2). */
@@ -359,6 +393,31 @@ public final class Client {
         cx.put("result", "deny");
         cx.put("ttl", 0L);
         return new Decision(false, cx, d.source());
+    }
+
+    /**
+     * The decision while the PDP cannot be reached. A C or S request gets the failsafe decision,
+     * which never permits it. Any other is decided by the local PDP on the bundle it holds when
+     * there is one; its answer is not cached, so the PDP decides again once it is back. Without a
+     * local PDP, or when it does not answer either: failsafe.
+     */
+    private Decision cutOff(Request req) {
+        dropGuarded();
+        Object grade = grade(req);
+        if (localPdp.isEmpty() || "C".equals(grade) || "S".equals(grade)) {
+            return failsafe(req);
+        }
+        try {
+            Decision d = parse(post(localPdp, "/access/v1/evaluation", Json.write(req, false)));
+            if (d != null) {
+                return new Decision(d.decision(), d.context(), "offline");
+            }
+        } catch (ClientError | IOException | RuntimeException e) {
+            // the local PDP gave no decision either: failsafe below
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return failsafe(req);
     }
 
     private Decision failsafe(Request req) {

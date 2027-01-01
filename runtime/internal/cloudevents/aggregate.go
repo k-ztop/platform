@@ -19,7 +19,7 @@ import (
 // first event of a key in a window is written in full by the caller; the same events after it in
 // the window are only counted, and when the window ends one more event carries the count
 // (data.aggregate {count, first_time, last_time, window_s}, the first event's data and
-// extensions otherwise). Measured in the events table: 2 KB per decision (dev04 2026-10-30) and
+// extensions otherwise). Measured in the events table: 2 KB per decision and
 // 1.2 KB per enforcement (2026-11-02); with both for every request, 1,000 requests a second are
 // about 285 GB a day, for the one-year floor of access records.
 

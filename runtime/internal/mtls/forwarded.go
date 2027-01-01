@@ -115,6 +115,28 @@ func (f *Forwarded) Cert(r *http.Request) *x509.Certificate {
 	return c
 }
 
+// Relayed verifies a certificate that a trusted platform component relays for its caller (a
+// gateway relaying the PEP it authenticated): the same checks as a forwarded certificate
+// (Roots, client authentication, validity now, revocation). Who may relay is the caller's rule,
+// not this method's. nil = not valid, or no Roots configured.
+func (f *Forwarded) Relayed(v string) *x509.Certificate {
+	if f == nil || f.Roots == nil || v == "" {
+		return nil
+	}
+	first, _, _ := strings.Cut(v, ",")
+	now := time.Now()
+	c := f.remembered(first, now)
+	if c == nil {
+		if c = f.verify(first, now); c == nil {
+			return nil
+		}
+	}
+	if f.Revoked.Has(c) {
+		return nil
+	}
+	return c
+}
+
 func (f *Forwarded) remembered(v string, now time.Time) *x509.Certificate {
 	if f.Remember < 0 {
 		return nil

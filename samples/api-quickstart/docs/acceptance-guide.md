@@ -114,7 +114,7 @@ K-ZTOP 검수 acceptance/1.0 - 테넌트 kisa, 2026-11-22 22:55:27 UTC
 | | 틀린 비밀 값 | 같은 호출, 틀린 비밀 값 | `401`, OAuth 오류(`error`) |
 | | 정책 세트 조회 | `GET /mgmt/v1/policy-sets/ztop-base` | `200`, `metadata.version` |
 | | 토큰 없음 | `GET /mgmt/v1/policies` (토큰 없이) | `401 unauthenticated` |
-| | 권한 없는 종류 | `GET /mgmt/v1/peps` | `403 forbidden` |
+| | 권한 없는 종류 | `GET /mgmt/v1/peps` | `403 forbidden` (공개 데모는 게이트웨이가 먼저 막아 본문 없는 `403`도 통과) |
 | | 목록·페이지 | `GET /mgmt/v1/policies?page_size=1` | `200`, `items` 1개 이하 |
 | | 검증 통과 | `POST /mgmt/v1:validate` (검수 정책) | `200`, `valid: true` |
 | | 검증 실패 | `POST /mgmt/v1:validate` (문법 오류 정책) | **`200`**, `valid: false`, `rego_parse` |
@@ -214,7 +214,7 @@ go run ./cmd/ztop-testkit run -only T-AZN -fixture \
 ```
 
 - 결과는 `PASS`·`FAIL`·`NOTIMPL`(대상에 그 기능이 없음)·`SKIP`(이번 실행에 설정 안 됨)입니다.
-- 대상 PDP는 `testkit fixture bundle`로 만든 고정 정책 번들을 읽고 있어야 합니다(`ztop-pdp -bundle-file`). 자세한 것은 `testkit/README.md`.
+- 대상 PDP는 `testkit fixture bundle`로 만든 고정 정책 번들을 읽고 있어야 합니다(`ztop-pdp -bundle-file`, 서명 없는 시험 번들이므로 `-bundle-allow-stub`). 자세한 것은 `testkit/README.md`.
 - 기관이 판단 API를 직접 구현한 경우(예: 자체 PDP를 K-ZTOP 형식으로 노출) `T-AZN` 결과를 보고서에 함께 붙이면 상호운용 근거가 됩니다.
 
 ## 6. 체크리스트

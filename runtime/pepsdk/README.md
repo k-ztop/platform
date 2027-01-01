@@ -35,6 +35,24 @@ if o, step := pepsdk.StepUp(d); step { /* acr_values·max_age로 다시 로그�
 | 결정 토큰 | `dtoken.Verify`(검증 프로파일 그대로, `ztop_obl` 포함). PEP Agent의 `dtoken`은 이 패키지의 별칭 |
 | 서명 검증 | `jws`: ES256·ES384·EdDSA·RS256·PS256만, none·HMAC 거부 |
 
+## PDP 가 끊겼을 때 로컬 PDP 로 (Go·Java·TypeScript, 2026-12-25)
+
+구간 안 PDP(서명 번들로 판단, `ztop-pdp -no-central-link`) 주소를 주면, `PDP` 가 응답하지 못할 때 N2SF C·S 요청은 로컬 PDP 에 묻지 않고 거부(`DENY_PDP_UNAVAILABLE`)하고 나머지(O, 등급 없음)는 로컬 PDP 에 묻는다. 그 답은 `Source` `offline` 이고 캐시하지 않아서, PDP 가 돌아오면 바로 PDP 가 다시 판단한다. 로컬 PDP 도 응답하지 못하거나 요청을 거절하면 failsafe. 단건·다건 모두 같다. PEP Agent 뒤의 앱은 비워 둔다(Agent 가 `-local-pdp-url`·`-segment` 로 한다).
+
+```go
+c, _ := pepsdk.New(pepsdk.Config{PDP: pdpURL, LocalPDP: "https://pdp.plant.example", HTTP: mtlsClient})
+```
+
+```java
+Client c = new Client(Client.Config.of(pdpUrl, mtlsHttpClient).withLocalPdp("https://pdp.plant.example"));
+```
+
+```ts
+const c = new Client({ pdp: pdpUrl, localPdp: "https://pdp.plant.example", fetch: mtlsFetch });
+```
+
+PDP 가 응답하지 못하거나 `DENY_GRADE_DISCONNECTED` 로 답하면(PDP 가 중앙과 단절), 캐시에 남은 허용 중 O 등급으로 확인되지 않은 것(요청의 `n2sf_grade` 가 C·S 이거나 없는 것)을 ttl 을 기다리지 않고 바로 버린다. O 허용은 남는다. 로컬 PDP 설정과 상관없이 세 언어 모두 같다. PDP 의 `Ztop-Central-Link` 헤더와 주기적 확인은 PEP Agent 에만 있다.
+
 ## 집행 이벤트 보내기 (F3, 2026-10-22, Go·Java·TypeScript)
 
 **어느 길을 쓰나**: PEP Agent 없이 테넌트 PDP에 직접 묻는 SDK 앱은 아래 `Events`(자기 PEP 인증서로 ztop-events에 직접). 같은 서버의 PEP Agent 뒤에서 묻는 앱은 Agent가 판단(online)을 이미 내므로, 앱이 따로 보낼 것은 Agent의 로컬 이벤트 창구(`POST /pep/v1/local/events`, 로컬 명령 경로와 같은 인증 - 들어오는 대로 SDK가 그 창구를 쓰게 바꿈)로 보낸다.
@@ -58,8 +76,6 @@ Client c = new Client(Client.Config.of(pdpUrl, mtlsHttpClient), ev);   // 끝낼
 const events = new Events({ url: "https://127.0.0.1:8183", tenant: "default", pepId: "my-app-pep", fetch: mtlsFetch });
 const c = new Client({ pdp: pdpUrl, fetch: mtlsFetch, events });      // 끝낼 때 await events.flush(); events.close()
 ```
-
-실서버 확인(dev01, 설치기판, Go): 테넌트 PDP에 직접 묻는 SDK 앱의 O 허용(online)·같은 요청(cache)·C 거부(online, `DENY_GRADE`)가 ztop-events `enforcement`에 판단 id·세션 id와 함께 들어감. 같은 서버 PEP Agent의 로컬 명령 경로로 SOAR `reevaluate`가 SDK 앱 `OnReevaluate`까지 옴(`context_revision`, 조치 applied).
 
 ## PEP Agent의 재평가 받기 (로컬 명령 경로)
 

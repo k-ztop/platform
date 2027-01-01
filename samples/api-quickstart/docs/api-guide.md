@@ -341,7 +341,7 @@ $ ./quickstart.sh
 | 404 | `not_found` | 이름이 없음, 또는 게시할 판이 없음 | 이름·판 확인 |
 | 409 | `version_conflict` | `metadata.version`이 빠졌거나 지금 판과 다름 | 다시 조회해 `version`을 넣고 적용 |
 | 409 | `in_use` | 지우려는 정책을 정책 세트가 쓰고 있음 (`errors[].path`가 그 정책 세트) | 정책 세트에서 빼고 게시한 뒤 지움 |
-| 422 | `validation_failed` | 스키마·정책 검사 실패, `tenant_id` 빠짐 | `errors[]` 확인, 먼저 `:validate`로 점검 |
+| 422 | `validation_failed` | 스키마·정책 검사 실패, `tenant_id` 빠짐, 문자열 길이·목록 개수가 상한을 넘음(`errors[].code` `max_length`·`max_items`) | `errors[]` 확인, 먼저 `:validate`로 점검 |
 | 429 | `rate_limited` | 요청 한도 초과 | `Retry-After`만큼 기다림 |
 | 500, 503 | `internal_error`, `unavailable` | 서버 문제 | `request_id`와 함께 문의 |
 

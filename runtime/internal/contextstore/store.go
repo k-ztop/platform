@@ -258,7 +258,7 @@ func retractEvent(r Retraction, names []string, id string, revision int64, at ti
 
 func contextEvent(source, tenant string, ent map[string]any, names []string, revision int64, cause, origin, id string, at time.Time) json.RawMessage {
 	data := map[string]any{
-		"tenant_id": tenant, "actor": map[string]any{"type": "workload", "id": "ztop-pip"},
+		"tenant_id": tenant, "actor": map[string]any{"type": "workload", "id": "pip"},
 		"action": "context_changed", "outcome": "success", "severity": "info",
 		"entity": ent, "changed_attributes": names, "context_revision": revision, "cause": cause,
 	}

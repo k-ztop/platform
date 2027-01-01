@@ -9,6 +9,14 @@ Thank you for contributing to the K-ZTOP platform. This repository is the first-
 - PR 전에 `make check`(gofmt 검사 + 시험)를 돌려 주세요.
 - Go 1.27 or later. Build and test with `make build` and `make test`; run `make check` before opening a pull request.
 
+## 참여 순서 / How to contribute
+
+1. [이슈](https://github.com/k-ztop/platform/issues)에서 할 일을 고르거나 새로 만듭니다. 처음이라면 `good first issue` 라벨을 보세요.
+2. 저장소를 포크하고 브랜치를 만듭니다.
+3. Pull request를 보냅니다. 받아들인 변경은 메인테이너가 개발 저장소에도 옮겨 다음 공개판에 이어집니다.
+
+Pick or open an issue, fork, and send a pull request. Accepted changes are carried into the development tree, so later public editions keep them.
+
 ## PR 규칙 / Pull requests
 
 1. **작게, 하나씩.** 한 PR에는 한 가지 변경만 넣습니다. / One change per pull request.

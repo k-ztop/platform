@@ -26,12 +26,16 @@ const NoBundleRevision = "none@0"
 // decide runs one request and returns the F1 response body.
 func (s *Server) decide(ctx context.Context, req map[string]any, c caller, requestID string, start time.Time) (map[string]any, error) {
 	id := newUUIDv7()
-	b := s.bundle.Load()
+	b := s.Bundle()
 	rev := s.cfg.Tenant + ":" + NoBundleRevision
 	pep := c.pepID
+	record := pep // the decision record's pepid: a component's public name, never its certificate name
+	if c.component {
+		record = recordName(pep, s.cfg.Tenant)
+	}
 	if c.x5t == "" && s.cfg.Insecure {
 		if p := str(path(req, "context", "pep_id")); p != "" {
-			pep = p
+			pep, record = p, p
 		}
 	}
 	var res policy.Result
@@ -41,8 +45,9 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	} else {
 		rev = b.Revision
 		var verified map[string]any
+		var verifiedIdP string
 		var tokErr error
-		req, verified, tokErr = s.subjectToken(ctx, req)
+		req, verified, verifiedIdP, tokErr = s.subjectToken(ctx, req)
 		if tokErr != nil {
 			s.cfg.Log.Info("subject token refused", "err", tokErr)
 			res = policy.Result{ReasonCodes: []string{policy.DenyTokenInvalid}, Grade: "O"}
@@ -53,7 +58,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 				a = s.attributes(ctx, req, s.cfg.Peps.Contract(pep), b.RequiredContextItems())
 				var err error
 				res, err = b.Decide(ctx, policy.Input{Request: req, Attributes: a.values, Entities: a.entities, Contract: s.cfg.Peps.Contract(pep),
-					AttributesUntil: a.until, Missing: a.missing, EntityMissing: a.entityMissing, RiskIncomplete: a.riskIncomplete, Verified: verified,
+					AttributesUntil: a.until, Missing: a.missing, EntityMissing: a.entityMissing, RiskIncomplete: a.riskIncomplete, Verified: verified, VerifiedIdP: verifiedIdP,
 					Capabilities: s.cfg.Peps.Capabilities(pep), DeviceAssurance: a.deviceAssurance})
 				if err != nil {
 					return nil, err
@@ -65,6 +70,12 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 					res = policy.Result{ReasonCodes: []string{"POLICY_CONTEXT_INCOMPLETE"}, Grade: res.Grade}
 					break
 				}
+			}
+			// Cut off from the centre: C and S are not decided here, whatever the local bundle says.
+			// The grade is the one the bundle settled on (the site's resource catalog wins over the
+			// request), so a PEP cannot get a local decision by leaving the grade out.
+			if (res.Grade == "C" || res.Grade == "S") && s.cfg.CentralLink.Disconnected() {
+				res = policy.Result{ReasonCodes: []string{DenyGradeDisconnected}, Grade: res.Grade}
 			}
 			if res.EvalError != "" {
 				s.cfg.Log.Warn("policy not evaluated, denied", "code", policy.EvalPolicyError, "err", res.EvalError, "revision", b.Revision)
@@ -109,7 +120,7 @@ func (s *Server) decide(ctx context.Context, req map[string]any, c caller, reque
 	}
 	if s.cfg.Events != nil {
 		s.cfg.Events.Decision(req, res, decisionMeta{
-			id: id, rev: rev, pep: pep, requestID: requestID, jti: jti,
+			id: id, rev: rev, pep: record, requestID: requestID, jti: jti,
 			latency: time.Since(start),
 		})
 	}
@@ -368,13 +379,14 @@ func (s *Server) revisionsChanged(ctx context.Context, a attrSet) bool {
 // removed from the request (it never reaches policies, events or the decision token). A token
 // that does not verify, or whose sub is not subject.id, is an error: the request is denied with
 // DENY_TOKEN_INVALID. Without a verifier a token is also refused: a PEP that passes a
-// token relies on the PDP to verify it, so its unverified subject must not be decided.
-func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[string]any, map[string]any, error) {
+// token relies on the PDP to verify it, so its unverified subject must not be decided. It also
+// returns the name of the issuer entry that verified the token (its LoaMapping).
+func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[string]any, map[string]any, string, error) {
 	sub, _ := req["subject"].(map[string]any)
 	props, _ := sub["properties"].(map[string]any)
 	tok, _ := props["id_token"].(string)
 	if tok == "" {
-		return req, nil, nil
+		return req, nil, "", nil
 	}
 	np := map[string]any{}
 	for k, v := range props {
@@ -393,17 +405,21 @@ func (s *Server) subjectToken(ctx context.Context, req map[string]any) (map[stri
 	}
 	out["subject"] = ns
 	if s.cfg.IDTokens == nil {
-		return out, nil, errors.New("subject token given but no token issuers are configured (-idp-file)")
+		return out, nil, "", errors.New("subject token given but no token issuers are configured (-idp-file)")
 	}
 	r, err := s.cfg.IDTokens.Verify(ctx, tok)
 	if err != nil {
-		return out, nil, err
+		return out, nil, "", err
 	}
 	if id := str(ns["id"]); id != "" && id != r.Subject {
-		return out, nil, fmt.Errorf("subject.id %q is not the token sub", id)
+		return out, nil, "", fmt.Errorf("subject.id %q is not the token sub", id)
 	}
 	ns["id"] = r.Subject
-	return out, r.Properties, nil
+	idp := r.Issuer
+	if idp == s.cfg.RealmIdP {
+		idp = "" // the realm's token: the built-in LoaMapping
+	}
+	return out, r.Properties, idp, nil
 }
 
 // mergeSubject sets subject properties on a copy of the request.

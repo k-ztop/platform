@@ -51,34 +51,54 @@ type Config struct {
 	Insecure bool
 	PIP      AttributeSource // nil: no F2 (risk and clearance stages see no values)
 	Events   *Publisher      // nil: no decision events
-	Peps     *PepRegistry
-	Signer   *TokenSigner
+	// CentralLink, when set, is the link to the central management server: while it is down
+	// N2SF C and S resources are denied (DenyGradeDisconnected) and grade O is decided on the
+	// installed bundle. nil = the rule is off.
+	CentralLink *CentralLink
+	Peps        *PepRegistry
+	Signer      *TokenSigner
 	// Revocations records revoked decision tokens; nil = no revocation endpoint and
 	// rev_gen 0 in every token.
 	Revocations RevocationStore
 	// IDTokens verifies subject tokens (subject.properties.id_token) of the trusted issuers;
 	// nil = tokens are not accepted (the property is dropped).
 	IDTokens *idtoken.Verifier
+	// RealmIdP is the name of the tenant realm's entry among IDTokens' issuers: its tokens are
+	// normalized by the built-in LoaMapping (policy.Input.VerifiedIdP ""), every other issuer
+	// only by a LoaMapping naming it. "" = every issuer is external.
+	RealmIdP string
 	// Metrics turns on GET /metrics (RT-28, optional profile); nil = off.
 	Metrics *metrics.Registry
 	Log     *slog.Logger
 	// PIPTimeout bounds the F2 call inside a decision.
 	PIPTimeout time.Duration
+	// OnBehalfOf are the component certificate names (certificate identity, e.g.
+	// ztop-api-gateway-<tenant>) that may call for a PEP they authenticated, relaying its
+	// certificate in OnBehalfOfHeader. The PDP verifies that certificate itself (Forwarded
+	// roots, PEP identity, enrolment pin) and decides, records and binds tokens (cnf) as that PEP.
+	// Empty = nobody may.
+	OnBehalfOf []string
 	// ActionCallers are the component certificate names that may ask for action decisions
 	// (the management server's client certificate); empty = any K-ZTOP component, never a PEP.
 	ActionCallers []string
 	// ActionPolicy is the response policy for action requests.
 	ActionPolicy ActionPolicy
+	// SessionRevoked, when set, is told (in its own goroutine) of every approved revoke_session on
+	// a session that does not answer a received signal: the PIP's SSF transmitter sends
+	// session-revoked to its receivers.
+	SessionRevoked func(requestID, session string)
 }
 
 // Server is the HTTP handler.
 type Server struct {
-	cfg    Config
-	bundle atomic.Pointer[policy.Bundle]
-	mux    *http.ServeMux
-	rev    *revocations
-	mDec   *metrics.Counter
-	mLat   *metrics.Histogram
+	cfg                Config
+	bundle             atomic.Pointer[installedBundle]
+	now                func() time.Time // the clock of the bundle validity period (tests replace it)
+	expWarn, graceWarn warnEvery
+	mux                *http.ServeMux
+	rev                *revocations
+	mDec               *metrics.Counter
+	mLat               *metrics.Histogram
 	// noIssuer: PEPs already told about (their permits carry no decision token)
 	noIssuer sync.Map
 	pipWarn  warnEvery
@@ -99,6 +119,11 @@ type warnEvery struct {
 }
 
 func (w *warnEvery) note(log *slog.Logger, err error) {
+	w.do(func(n int) { log.Warn("F2 attributes unavailable", "err", err, "unavailable_since_last_warning", n) })
+}
+
+// do runs f the first time, then at most once per ContextWarnEvery, with the calls since.
+func (w *warnEvery) do(f func(n int)) {
 	now := time.Now()
 	w.mu.Lock()
 	w.n++
@@ -109,7 +134,7 @@ func (w *warnEvery) note(log *slog.Logger, err error) {
 	n := w.n
 	w.last, w.n = now, 0
 	w.mu.Unlock()
-	log.Warn("F2 attributes unavailable", "err", err, "unavailable_since_last_warning", n)
+	f(n)
 }
 
 // New builds the server. Load a bundle with SetBundle before serving decisions.
@@ -135,6 +160,14 @@ func New(cfg Config) *Server {
 		s.mLat = cfg.Metrics.Histogram("ztop_pdp_decision_seconds", "Time to decide one request.", nil)
 		s.mPIPErr = cfg.Metrics.Counter("ztop_pdp_context_unavailable_total", "Decisions whose attributes could not be read (PIP or PCH error or time limit).")
 		s.mux.Handle("GET /metrics", cfg.Metrics.Handler())
+		if l := cfg.CentralLink; l != nil {
+			cfg.Metrics.Gauge("ztop_pdp_central_link_up", "1 while the PDP is in contact with the central management server, 0 while it is cut off (N2SF C and S denied).", func() float64 {
+				if l.Disconnected() {
+					return 0
+				}
+				return 1
+			})
+		}
 		if ev := cfg.Events; ev != nil && ev.Publisher != nil {
 			// decision events are access records: a loss must show
 			cfg.Metrics.Gauge("ztop_pdp_decision_events_dropped", "Decision events dropped since start (queue full, or ztop-events did not take the batch after the retries).", func() float64 { return float64(ev.Dropped()) })
@@ -181,11 +214,58 @@ func (s *Server) SetBundle(b *policy.Bundle) {
 			s.cfg.Log.Warn("bundle accepted with a warning", "revision", b.Revision, "warning", w)
 		}
 	}
-	s.bundle.Store(b)
+	s.bundle.Store(&installedBundle{b: b})
 }
 
-// Bundle returns the current bundle (nil before the first load).
-func (s *Server) Bundle() *policy.Bundle { return s.bundle.Load() }
+// installedBundle is the bundle in use with its validity period (zero times = no expiry).
+type installedBundle struct {
+	b        *policy.Bundle
+	notAfter time.Time // the signed end of the validity period
+	deadline time.Time // notAfter + grace: from here on the bundle is not used
+}
+
+// SetBundleUntil switches to a bundle that is used until deadline (its not_after plus the grace
+// time). After it the server decides as without a bundle: every request is denied with
+// DENY_NO_POLICY until a newer bundle is installed. Zero times mean no expiry.
+func (s *Server) SetBundleUntil(b *policy.Bundle, notAfter, deadline time.Time) {
+	s.SetBundle(b)
+	if b != nil {
+		s.bundle.Store(&installedBundle{b: b, notAfter: notAfter, deadline: deadline})
+	}
+}
+
+// SetClock replaces the clock of the bundle validity period (tests).
+func (s *Server) SetClock(now func() time.Time) { s.now = now }
+
+// Bundle returns the bundle decisions use: nil before the first load, and nil again once the
+// bundle's validity period and grace time are over.
+func (s *Server) Bundle() *policy.Bundle {
+	i := s.bundle.Load()
+	if i == nil || i.b == nil {
+		return nil
+	}
+	if i.deadline.IsZero() {
+		return i.b
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	if !now.Before(i.deadline) {
+		s.expWarn.do(func(n int) {
+			s.cfg.Log.Error("bundle expired and the grace time is over: every request is denied until a newer bundle is installed",
+				"revision", i.b.Revision, "not_after", i.notAfter.UTC().Format(time.RFC3339), "denied_since_last_message", n)
+		})
+		return nil
+	}
+	if !now.Before(i.notAfter) {
+		s.graceWarn.do(func(int) {
+			s.cfg.Log.Warn("bundle is past its not_after; used until the grace time ends",
+				"revision", i.b.Revision, "not_after", i.notAfter.UTC().Format(time.RFC3339), "denied_from", i.deadline.UTC().Format(time.RFC3339))
+		})
+	}
+	return i.b
+}
 
 // ServeHTTP echoes X-Request-ID (AuthZEN 10.1) and dispatches.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -216,15 +296,43 @@ func (s *Server) jwks(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 }
 
+// OnBehalfOfHeader carries the PEP certificate (base64 DER or PEM) a component of Config.OnBehalfOf
+// relays for the PEP it authenticated.
+const OnBehalfOfHeader = "X-Ztop-On-Behalf-Of-Cert"
+
 // caller is the authenticated PEP.
 type caller struct {
 	pepID string
 	x5t   string // x5t#S256 of the client certificate, "" without one
+	via   string // the component that called on the PEP's behalf, "" for a direct call
+	// component: a platform component's own certificate (no PEP identity); its decisions are
+	// recorded under its public name (recordName), never the certificate name
+	component bool
+}
+
+// recordName is the public name a component's decisions are recorded under: the certificate name
+// without the ztop- prefix, the -<tenant> suffix and a -gateway/-adapter suffix
+// (ztop-api-gateway-<t> -> api, ztop-radius-<t> -> radius). Internal names stay out of records.
+func recordName(id, tenant string) string {
+	n := strings.TrimPrefix(id, "ztop-")
+	if tenant != "" {
+		n = strings.TrimSuffix(n, "-"+tenant)
+	}
+	for _, suf := range []string{"-gateway", "-adapter"} {
+		n = strings.TrimSuffix(n, suf)
+	}
+	if n == "" {
+		return id
+	}
+	return n
 }
 
 // authenticate derives the PEP from the client certificate (mTLS, E5). Without a certificate
 // only Insecure mode accepts the request and takes context.pep_id as given.
 func (s *Server) authenticate(r *http.Request, claimed string) (caller, int, string) {
+	if relayed := r.Header.Get(OnBehalfOfHeader); relayed != "" {
+		return s.onBehalfOf(r, relayed, claimed)
+	}
 	if cert := s.cfg.Forwarded.Cert(r); cert != nil {
 		id := certIdentity(cert)
 		if claimed != "" && claimed != id {
@@ -241,12 +349,48 @@ func (s *Server) authenticate(r *http.Request, claimed string) (caller, int, str
 				return caller{}, http.StatusForbidden, "the PEP is not enrolled with the tenant with this certificate (not registered, enrollment re-issued or revoked)"
 			}
 		}
-		return caller{pepID: id, x5t: base64.RawURLEncoding.EncodeToString(sum[:])}, 0, ""
+		return caller{pepID: id, x5t: base64.RawURLEncoding.EncodeToString(sum[:]), component: !mtls.IsPEP(cert)}, 0, ""
 	}
 	if s.cfg.Insecure {
 		return caller{pepID: claimed}, 0, ""
 	}
 	return caller{}, http.StatusUnauthorized, "client certificate required"
+}
+
+// onBehalfOf authenticates a call a platform component makes for a PEP: the component's own
+// certificate (mTLS, never a PEP's) must be one of Config.OnBehalfOf, and the relayed certificate
+// must be a valid PEP certificate (Forwarded roots, PEP identity) of a PEP enrolled with it pinned.
+// The caller is then that PEP: decisions are recorded under it and decision tokens bound (cnf) to
+// its certificate, so the PEP can use them where its certificate is checked.
+func (s *Server) onBehalfOf(r *http.Request, relayed, claimed string) (caller, int, string) {
+	comp := s.cfg.Forwarded.Cert(r)
+	if comp == nil || mtls.IsPEP(comp) || !slices.Contains(s.cfg.OnBehalfOf, certIdentity(comp)) {
+		s.cfg.Log.Warn("on-behalf-of call refused", "caller", callerName(comp))
+		return caller{}, http.StatusForbidden, "this caller may not call on behalf of a PEP"
+	}
+	pc := s.cfg.Forwarded.Relayed(relayed)
+	if pc == nil || !mtls.IsPEP(pc) {
+		return caller{}, http.StatusForbidden, "the relayed PEP certificate is not valid"
+	}
+	id := certIdentity(pc)
+	if claimed != "" && claimed != id {
+		return caller{}, http.StatusForbidden, "context.pep_id does not match the relayed PEP certificate"
+	}
+	sum := sha256.Sum256(pc.Raw)
+	if s.cfg.Peps != nil {
+		if ok, _ := s.cfg.Peps.Registered(r.Context(), id, "sha256:"+hex.EncodeToString(sum[:])); !ok {
+			s.cfg.Log.Warn("relayed PEP not enrolled with this certificate", "pep_id", id, "via", certIdentity(comp))
+			return caller{}, http.StatusForbidden, "the PEP is not enrolled with the tenant with this certificate (not registered, enrollment re-issued or revoked)"
+		}
+	}
+	return caller{pepID: id, x5t: base64.RawURLEncoding.EncodeToString(sum[:]), via: certIdentity(comp)}, 0, ""
+}
+
+func callerName(c *x509.Certificate) string {
+	if c == nil {
+		return "(no certificate)"
+	}
+	return certIdentity(c)
 }
 
 // certIdentity is the PEP ID in a client certificate: the first URI SAN of the form
@@ -282,7 +426,15 @@ func (s *Server) evaluation(w http.ResponseWriter, r *http.Request) {
 		authzenError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	s.linkHeader(w)
 	writeJSON(w, http.StatusOK, d)
+}
+
+// linkHeader tells the PEP that this PDP is cut off from the centre (CentralLinkHeader).
+func (s *Server) linkHeader(w http.ResponseWriter) {
+	if s.cfg.CentralLink.Disconnected() {
+		w.Header().Set(CentralLinkHeader, "down")
+	}
 }
 
 func (s *Server) evaluations(w http.ResponseWriter, r *http.Request) {
@@ -343,6 +495,7 @@ func (s *Server) evaluations(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	s.linkHeader(w)
 	writeJSON(w, http.StatusOK, map[string]any{"evaluations": out})
 }
 

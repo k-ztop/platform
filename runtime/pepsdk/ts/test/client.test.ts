@@ -71,6 +71,76 @@ test("failsafe: deny, allow except C and S, cache", async () => {
   s.close();
 });
 
+test("PDP away: C and S denied, anything else decided by the local PDP, never cached", async () => {
+  const away = await pdp((_p, _b, res) => json(res, 502, {}));
+  const local = await pdp((path, _b, res) => {
+    assert.equal(path, "/pdp/access/v1/evaluation");
+    json(res, 200, { decision: true, context: { decision_id: "d-local", reason_codes: ["ALLOW_POLICY"], ttl: 300 } });
+  });
+  for (const mode of ["deny", "allow", "cache"] as const) {
+    const c = new Client({ pdp: away.url, localPdp: local.url + "/", failsafe: mode });
+    for (const g of ["C", "S"]) {
+      const before = local.calls();
+      const d = await c.evaluate(req("u-1", g));
+      assert.deepEqual([d.decision, d.source, d.context.reason_codes], [false, "offline", ["DENY_PDP_UNAVAILABLE"]], `${mode} grade ${g}`);
+      assert.equal(local.calls(), before, `${mode} grade ${g}: the local PDP was asked`);
+    }
+    const before = local.calls();
+    for (let i = 0; i < 2; i++) {
+      // not cached: asked each time, so the PDP decides again once it is back
+      const d = await c.evaluate(req("u-1"));
+      assert.deepEqual([d.decision, d.source, d.context.decision_id], [true, "offline", "d-local"], `${mode} grade O`);
+    }
+    assert.equal(local.calls(), before + 2, `${mode}: local PDP calls`);
+    // a request without a grade goes to the local PDP too (it knows the resource's grade)
+    const noGrade: Request = { subject: { type: "user", id: "u-1" }, resource: { type: "web_page", id: "/doc" }, action: { name: "read" } };
+    assert.equal((await c.evaluate(noGrade)).decision, true, `${mode} no grade`);
+    // a batch follows the same rule per request
+    const out = await c.evaluations([req("u-2"), req("u-2", "C")]);
+    assert.deepEqual(out.map((d) => [d.decision, d.source]), [[true, "offline"], [false, "offline"]], `${mode} batch`);
+  }
+  // the local PDP is away too, or refuses: failsafe as without one
+  const both = new Client({ pdp: away.url, localPdp: away.url, failsafe: "allow" });
+  assert.equal((await both.evaluate(req("u-1"))).context.reason_codes?.[0], "ALLOW_FAILSAFE");
+  assert.equal((await both.evaluate(req("u-1", "S"))).decision, false);
+  const refuses = await pdp((_p, _b, res) => json(res, 400, {}));
+  const r = await new Client({ pdp: away.url, localPdp: refuses.url }).evaluate(req("u-1"));
+  assert.deepEqual([r.decision, r.context.reason_codes], [false, ["DENY_PDP_UNAVAILABLE"]]);
+  // the PDP answers: the local PDP is never asked
+  const up = await pdp((_p, _b, res) => json(res, 200, { decision: true, context: { decision_id: "d-central", ttl: 0 } }));
+  const calls = local.calls();
+  const d = await new Client({ pdp: up.url, localPdp: local.url }).evaluate(req("u-1"));
+  assert.deepEqual([d.source, d.context.decision_id, local.calls()], ["online", "d-central", calls]);
+  for (const s of [away, local, refuses, up]) s.close();
+});
+
+test("PDP away or cut off: cached permits not known to be grade O are dropped at once", async () => {
+  for (const how of [1, 2]) {
+    let state = 0; // 0 up, 1 away, 2 cut off from the centre
+    const s = await pdp((_p, _b, res) => {
+      if (state === 1) return json(res, 502, {});
+      if (state === 2) return json(res, 200, { decision: false, context: { decision_id: "d", reason_codes: ["DENY_GRADE_DISCONNECTED"], ttl: 0 } });
+      json(res, 200, { decision: true, context: { decision_id: "d", reason_codes: ["ALLOW_POLICY"], ttl: 300 } });
+    });
+    const c = new Client({ pdp: s.url });
+    const noGrade: Request = { subject: { type: "user", id: "u-1" }, resource: { type: "web_page", id: "/doc" }, action: { name: "read" } };
+    const guarded = [req("u-1", "C"), req("u-1", "S"), noGrade];
+    for (const r of [...guarded, req("u-1")]) {
+      assert.equal((await c.evaluate(r)).decision, true);
+      assert.equal((await c.evaluate(r)).source, "cache");
+    }
+    state = how;
+    await c.evaluate(req("u-2", "C")); // this one has to ask and finds the centre away
+    for (const r of guarded) {
+      const d = await c.evaluate(r);
+      assert.deepEqual([d.decision, d.source === "cache"], [false, false], `${how}: still served from the cache`);
+    }
+    const o = await c.evaluate(req("u-1"));
+    assert.deepEqual([o.decision, o.source], [true, "cache"], `${how}: grade O`);
+    s.close();
+  }
+});
+
 test("4xx is an error, not failsafe", async () => {
   const s = await pdp((_p, _b, res) => json(res, 400, { title: "bad" }));
   await assert.rejects(new Client({ pdp: s.url }).evaluate(req("u-1")), (e) => e instanceof ClientError && e.status === 400);

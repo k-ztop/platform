@@ -279,7 +279,10 @@ def main():
     r = Mgmt(None).call("GET", "/mgmt/v1/policies")
     record("M-04", "오류", "토큰 없이 관리 API", "401 unauthenticated", f"HTTP {r.status} {r.code()}", r.status == 401 and r.code() == "unauthenticated")
     r = m.call("GET", "/mgmt/v1/peps")
-    record("M-05", "오류", "권한 없는 종류(Pep) 조회", "403 forbidden", f"HTTP {r.status} {r.code()}", r.status == 403 and r.code() == "forbidden")
+    # 공개 데모처럼 정책 경로만 여는 곳에서는 게이트웨이가 먼저 막아 RFC 9457 본문이 없는 403이 온다. 어느 쪽이든 막힌 것이다.
+    c = r.code() or ("(게이트웨이 차단)" if r.status == 403 else "")
+    record("M-05", "오류", "권한 없는 종류(Pep) 조회", "403 forbidden 또는 게이트웨이 403", f"HTTP {r.status} {c}",
+           r.status == 403 and c in ("forbidden", "(게이트웨이 차단)"))
     r = m.call("GET", "/mgmt/v1/policies?page_size=1")
     lst = r.json() if r.status == 200 else None
     record("M-06", "정책 관리", "정책 목록 (List, page_size=1)", "200, items 1개 이하",

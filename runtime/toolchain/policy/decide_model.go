@@ -90,7 +90,7 @@ func (b *Bundle) decideModel(ctx context.Context, in Input, req map[string]any, 
 	if len(in.Verified) > 0 {
 		req = withProperties(req, in.Verified)
 	}
-	req = b.normalizeLoa(req)
+	req = b.normalizeLoa(req, in.VerifiedIdP)
 	b.models.cell(&r, req, in.Attributes)
 	res := Result{Grade: or(str(path(req, "resource", "properties", "n2sf_grade")), "O"), Acr: str(path(req, "subject", "properties", "acr")),
 		Model: r.ModelName, ModelVersion: r.Model.ModelVersion, Site: r.Site, Level: r.Level, Classes: r.Classes}

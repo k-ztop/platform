@@ -67,6 +67,7 @@ API마다 인증 방식이 다릅니다. 섞어 쓸 수 없습니다.
 | `X-Request-ID` | 요청·응답 | 모두 | 요청 식별자(최대 128자). 보내면 같은 값을 돌려줌. 정책 관리 API는 안 보내면 서버가 만들어(UUIDv7) 돌려줌. 판단 API는 보냈을 때만 돌려줌. 관련 이벤트의 `requestid`가 됨 |
 | `Accept-Language` | 요청 | 정책 관리 API | 오류 `title`의 언어: `ko`(기본) 또는 `en` |
 | `Retry-After` | 응답 | `429` | 다시 보낼 때까지 기다릴 초 |
+| `Ztop-Central-Link` | 응답 | 판단 API | PDP가 중앙(관리 서버)과 단절됐을 때만 `down`. 헤더가 없으면 정상 (3.1) |
 
 장애를 문의할 때는 `X-Request-ID`(또는 오류 본문의 `request_id`)와 판단이면 `decision_id`를 함께 보내 주세요.
 
@@ -133,7 +134,7 @@ API마다 인증 방식이 다릅니다. 섞어 쓸 수 없습니다.
 | 대상 | 규칙 | 예 |
 |---|---|---|
 | `metadata.tenant_id` | `^[a-z][a-z0-9-]{2,31}$`, 요청 호스트의 테넌트와 같아야 함 | `kisa` |
-| `metadata.name` | `^a-z0-9?$`(소문자·숫자·`.`·`_`·`-`, 253자 이하) | `hr-approval.v2` |
+| `metadata.name` | `^[a-z0-9]([a-z0-9._-]{0,251}[a-z0-9])?$`(소문자·숫자·`.`·`_`·`-`, 253자 이하) | `hr-approval.v2` |
 | 경로의 `{kind}` | 종류 이름의 kebab-case 복수형 | `Policy` → `policies`, `PolicySet` → `policy-sets`, `PolicyModel` → `policy-models` |
 | 사유 코드 | `^[A-Z][A-Z0-9_]*$` | `DENY_TIME` |
 | 의무 종류 | `^[a-z][a-z0-9_]*$` | `watermark` |
@@ -374,6 +375,7 @@ curl -sS "$ZTOP_EVAL_URL" --cert "$ZTOP_PEP_CERT" --key "$ZTOP_PEP_KEY" \
 
 - 공개 데모의 S(민감)·C(기밀) 등급 자원은 기기·위험 점수 정보원이 없어 정책과 관계없이 `DENY_DEVICE`(S)·`EVAL_ATTRIBUTE_MISSING`(C)로 닫힙니다. 1차년도 시험은 O 등급으로 합니다.
 - `policy_revision`의 번들 이름은 판단에서는 `tenant`(테넌트 전체 번들), 게시 응답에서는 정책 세트 이름입니다. 숫자는 서로 다른 순번입니다. "게시 뒤 올라갔는지"만 비교하세요.
+- 응답 헤더에 `Ztop-Central-Link: down`이 있으면 PDP가 중앙과 단절된 상태입니다. 이때 C·S 등급은 `DENY_GRADE_DISCONNECTED`로 거부되고 O 등급은 갖고 있는 번들로 판단됩니다. PEP는 보관 중인 C·S 등급 허용을 `ttl`이 남았어도 버리세요.
 - 의무를 수행하지 못하는 PEP는 허용을 쓰지 말고 거부해야 합니다(사유 `DENY_OBLIGATION_UNSUPPORTED`). SDK의 `Enforcer`가 이 규칙을 지킵니다.
 - 판단 요청에 토큰(ID 토큰·접근 토큰)을 주체로 넣지 마세요. PEP가 확인한 `{type, id, properties}`를 보냅니다.
 
@@ -475,7 +477,7 @@ PEP가 판단 주소를 설정 파일에 고정하지 않고, 시작할 때 이 
 
 - 허용 알고리즘: ES256·ES384·EdDSA·RS256·PS256. `none`과 HMAC(HS*)은 거부하세요.
 - 토큰 헤더의 `kid`가 목록에 없으면 한 번 다시 받아 보고, 그래도 없으면 거부합니다.
-- 서명만 맞다고 믿으면 안 됩니다. 검증 프로파일(발급자·자원·작업·주체·만료·인증서 결합 `cnf.x5t#S256`·폐기 세대)을 모두 확인해야 합니다. 클레임은 [데이터 모델 3.4](data-model.md#34-결정-토큰-클레임), 검증 함수는 [SDK 레퍼런스](sdk-reference.md)의 `dtoken`을 보세요.
+- 서명만 맞다고 믿으면 안 됩니다. 검증 프로파일(발급자·자원·작업·주체·만료·인증서 결합 `cnf.x5t#S256`·폐기 세대)을 모두 확인해야 합니다. 클레임은 [데이터 모델 3.4](data-model.md#34-결정-토큰-클레임-decision_token_claimsv1), 검증 함수는 [SDK 레퍼런스](sdk-reference.md)의 `dtoken`을 보세요.
 
 ### 3.5 gRPC `ztop.access.v1.AccessService`
 
@@ -701,6 +703,7 @@ curl -sS -X POST "$ZTOP_ADMIN_URL/mgmt/v1:apply" -H "Authorization: Bearer $TOKE
 | 422 | `validation_failed` (`errors[].code` `required`) | `metadata.tenant_id is required; on this server it is "sandslab".` | `tenant_id` 빠짐 |
 | 422 | `validation_failed` (`errors[].code` `rego_parse` 등) | `The policy does not pass validation.` | 정책이 컴파일되지 않음 (`:validate`와 같은 검사, 4.6) |
 | 422 | `validation_failed` (`errors[].code` `enum`) | `combining "majority" is not supported; ...` | 정책 세트 `combining`이 허용 값이 아님 |
+| 422 | `validation_failed` (`errors[].code` `max_length`, `max_items`) | | 문자열 길이나 목록 개수가 명세의 상한을 넘음. `errors[].path`가 그 항목 |
 
 주의:
 
@@ -921,7 +924,7 @@ curl -sS -X DELETE "$ZTOP_ADMIN_URL/mgmt/v1/policies/quickstart-rules?version=1"
 | `unsupported_function` | 501 | 지원하지 않는 함수 | |
 | `unavailable` | 503 | 일시 사용 불가 | 잠시 뒤 다시 |
 
-`errors[].code`로 오는 값 (실측): `required`, `const`, `enum`, `tenant_mismatch`, `version_conflict`, `in_use`, `missing_permission`, `granting_role`, `invalid_filter`, `rego_parse`, `no_decision_rule`, `not_found`.
+`errors[].code`로 오는 값: `required`, `const`, `enum`, `max_length`, `max_items`, `tenant_mismatch`, `version_conflict`, `in_use`, `missing_permission`, `granting_role`, `invalid_filter`, `rego_parse`, `no_decision_rule`, `not_found`.
 
 판단 API 오류 문자열과 원인은 [3.1](#31-evaluate--post-accessv1evaluation)의 상태 코드 표를, 사유 코드(거부 이유)는 [데이터 모델 5.1](data-model.md#51-사유-코드-reason_codes)을 보세요.
 

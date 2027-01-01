@@ -34,7 +34,7 @@ K-ZTOP 표준 API(F1~F5, M1~M9)와 B과제(KISA 통합연동) 시험 항목을 �
 | 파일 | 내용 | 읽는 쪽 |
 |---|---|---|
 | `conformance.rego` | 정책 규칙(Trust Algorithm ①). 판단 계약 | 번들 안 |
-| `ztop-testkit fixture bundle` | 번들 `{revision, engine, content}` - 관리 서버 정책 세트 내용 형식 + `profiles` | `ztop-pdp -bundle-file` |
+| `ztop-testkit fixture bundle` | 번들 `{revision, engine, content}` - 관리 서버 정책 세트 내용 형식 + `profiles` | `ztop-pdp -bundle-file -bundle-allow-stub`(서명 없는 개발용 형식) |
 | `ztop-testkit fixture attributes` | PIP 씨앗 값(risk.score·n2sf.clearance·hr.department) | `ztop-pip -seed-file` |
 | `ztop-testkit fixture peps` | PEP 속성 계약(Pep.spec.attribute_contract) | `ztop-pdp -peps-file` |
 | `contract/canonical.json` | 정규 JSON 벡터 - 관리 서버 `Canonical`과 Go 정책 도구가 같은 파일로 시험 | Java·Go 양쪽 |

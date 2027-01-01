@@ -34,6 +34,7 @@ import (
 	"github.com/k-ztop/platform/testkit/cases"
 	"github.com/k-ztop/platform/testkit/fixtures"
 	"github.com/k-ztop/platform/testkit/kit"
+	modelv1 "github.com/k-ztop/spec/gen/go/model/v1"
 )
 
 // seedPIP answers F2 from the testkit fixture.
@@ -366,8 +367,9 @@ func TestSubjectToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// "partner" as the tenant realm here: its acr is read as before (built-in mapping)
 	srv := server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true,
-		PIP: newSeedPIP(), IDTokens: v, Peps: server.NewPepRegistry()})
+		PIP: newSeedPIP(), IDTokens: v, Peps: server.NewPepRegistry(), RealmIdP: "partner"})
 	content, _ := json.Marshal(fixtures.BundleContent())
 	bundle, _ := policy.Load(context.Background(), fixtures.Revision, content)
 	srv.SetBundle(bundle)
@@ -407,6 +409,41 @@ func TestSubjectToken(t *testing.T) {
 	claims["aud"] = "someone-else"
 	if ok, r := ask(sign(k, claims)); ok || r[0] != policy.DenyTokenInvalid {
 		t.Errorf("wrong audience: %v %v", ok, r)
+	}
+	// "partner" as an external issuer (no RealmIdP). Without a LoaMapping naming it,
+	// even its acr "loa3" is dropped (the realm's rules never read an external issuer's acr)
+	srv = server.New(server.Config{Tenant: fixtures.Tenant, PublicBase: "https://default.test", Insecure: true,
+		PIP: newSeedPIP(), IDTokens: v, Peps: server.NewPepRegistry()})
+	srv.SetBundle(bundle)
+	ts = httptest.NewServer(srv)
+	defer ts.Close()
+	claims["aud"] = "ztop"
+	if ok, r := ask(sign(k, claims)); ok {
+		t.Errorf("external issuer without a LoaMapping: acr loa3 taken: %v", r)
+	}
+	// the LoaMapping naming the issuer entry that verified the token ("partner") normalizes its
+	// acr; the built-in one would not reach loa3 with these values
+	c := fixtures.BundleContent()
+	c["loa_mappings"] = map[string]any{
+		"builtin": map[string]any{"rules": []any{map[string]any{"amr_any": []any{"pwd"}, "loa": "loa1"}}},
+		"partner": map[string]any{"idp": "partner", "rules": []any{map[string]any{"acr": "2", "amr_all": []any{"pwd", "otp"}, "loa": "loa3"}}},
+	}
+	content, _ = json.Marshal(c)
+	bundle, err = policy.Load(context.Background(), fixtures.Revision, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetBundle(bundle)
+	claims["aud"], claims["acr"], claims["amr"] = "ztop", "2", []any{"pwd", "otp"}
+	if ok, r := ask(sign(k, claims)); !ok {
+		t.Errorf("partner acr 2 + otp by the partner LoaMapping = loa3: %v", r)
+	}
+	c["loa_mappings"].(map[string]any)["partner"].(map[string]any)["idp"] = "another-idp"
+	content, _ = json.Marshal(c)
+	bundle, _ = policy.Load(context.Background(), fixtures.Revision, content)
+	srv.SetBundle(bundle)
+	if ok, _ := ask(sign(k, claims)); ok {
+		t.Error("another IdP's LoaMapping applied to the partner token")
 	}
 }
 
@@ -503,4 +540,60 @@ func TestPolicyModelBundle(t *testing.T) {
 	if c := ask("pep-b", "S", "loa2"); c["result"] != "deny" || c["reason_codes"].([]any)[0] != policy.DenyObligationUnsupported {
 		t.Errorf("hi loa2 pep-b: %v", c)
 	}
+}
+
+// An approved revoke_session also revokes the session's decision tokens at the PDP (token_revocations,
+// the PEP revocation feed), also when no PEP can carry the F5 command.
+func TestRevokeSessionActionRevokesTokens(t *testing.T) {
+	env, _ := startPDP(t)
+	issue := func() map[string]any {
+		req, _ := json.Marshal(fixtures.Request("carol", "secret", "read", true))
+		hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/access/v1/evaluation", strings.NewReader(string(req)))
+		res, err := env.HTTP.Do(hreq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var d struct {
+			Context struct {
+				Token string `json:"decision_token"`
+			} `json:"context"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&d)
+		if d.Context.Token == "" {
+			t.Fatal("no decision token")
+		}
+		b, _ := base64.RawURLEncoding.DecodeString(strings.Split(d.Context.Token, ".")[1])
+		var c map[string]any
+		_ = json.Unmarshal(b, &c)
+		return c
+	}
+	if issue()["rev_gen"] != 0.0 {
+		t.Fatal("first token rev_gen not 0")
+	}
+	now := time.Now().UTC()
+	r := actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) {
+		r.TenantID, r.Target.ID, r.RequestID = fixtures.Tenant, "s-carol", "req-term-1"
+	})
+	body, _ := json.Marshal(r)
+	hreq, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, env.URL(kit.TargetPDP)+"/context/v1/action-decisions", strings.NewReader(string(body)))
+	res, err := env.HTTP.Do(hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Result string `json:"result"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&d)
+	_ = res.Body.Close()
+	if d.Result != "approve" {
+		t.Fatalf("revoke_session decision %q, want approve", d.Result)
+	}
+	for i := 0; i < 50; i++ {
+		if issue()["rev_gen"] == 1.0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("approved revoke_session did not revoke the session's decision tokens (rev_gen still 0)")
 }

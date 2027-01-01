@@ -147,3 +147,54 @@ func TestActionDecisionsRefusePEP(t *testing.T) {
 		t.Fatalf("no certificate: %d", w.Code)
 	}
 }
+
+// An approved revoke_session on a session is told to the PIP (its SSF transmitter
+// sends session-revoked); one answering a received signal, a rejected one or another action is not.
+func TestActionDecisionsTellSessionRevoked(t *testing.T) {
+	type call struct{ req, session string }
+	got := make(chan call, 8)
+	pip := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if r.URL.Path != server.SessionRevokedPath {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		got <- call{b["request_id"], b["session_id"]}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer pip.Close()
+	srv := server.New(server.Config{Tenant: "default", PublicBase: "https://default.test", Insecure: true, Peps: server.NewPepRegistry(),
+		SessionRevoked: server.SessionRevokedToPIP(pip.URL, pip.Client(), nil)})
+	srv.SetBundle(riskBundle(t))
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	post := func(r modelv1.ActionRequest) {
+		b, _ := json.Marshal(r)
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/context/v1/action-decisions", strings.NewReader(string(b)))
+		res, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+	}
+	now := time.Now().UTC()
+	post(actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) { r.RequestID, r.Target.ID = "req-1", "sid-9" }))
+	select {
+	case c := <-got:
+		if c.req != "req-1" || c.session != "sid-9" {
+			t.Errorf("told %+v", c)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("approved revoke_session not told to the PIP")
+	}
+	post(actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) {
+		r.RequestID, r.EvidenceRefs = "sig-1", []string{"set_event:session-revoked"}
+	}))
+	post(actionReq("revoke_session", "session", "once", now, func(r *modelv1.ActionRequest) { r.RequestID, r.EvidenceRefs = "rej-1", nil }))
+	post(actionReq("reevaluate", "session", "once", now, func(r *modelv1.ActionRequest) { r.RequestID = "re-1" }))
+	select {
+	case c := <-got:
+		t.Errorf("told %+v (signal answer, rejected or not revoke_session)", c)
+	case <-time.After(300 * time.Millisecond):
+	}
+}

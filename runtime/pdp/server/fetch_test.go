@@ -29,6 +29,7 @@ type bundleServer struct {
 	content []byte
 	sigs    []policy.Signature
 	etag    string
+	rev     string // "" = fixtures.Revision
 	hits    atomic.Int64
 	notMod  atomic.Int64
 }
@@ -46,7 +47,11 @@ func (b *bundleServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	sj, _ := json.Marshal(b.sigs)
 	w.Header().Set("ETag", b.etag)
-	w.Header().Set("X-Ztop-Bundle-Revision", fixtures.Revision)
+	rev := b.rev
+	if rev == "" {
+		rev = fixtures.Revision
+	}
+	w.Header().Set("X-Ztop-Bundle-Revision", rev)
 	w.Header().Set("X-Ztop-Bundle-Signatures", base64.RawURLEncoding.EncodeToString(sj))
 	_, _ = w.Write(b.content)
 }

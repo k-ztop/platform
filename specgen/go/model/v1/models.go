@@ -1142,7 +1142,9 @@ type AuthnAdmission struct {
 
 // kr.ztop.authn.v1 - login, MFA and token state. OCSF:
 // Authentication (3002); MFA enroll/change Account Change (3001). [draft] type
-// fields.
+// fields. target.id of a login through one of the platform's shared clients is a
+// public name (console, manager, platform, ldap, ciba); a tenant's own client
+// keeps its client id.
 type AuthnEventData struct {
 	// Acr corresponds to the JSON schema field "acr".
 	Acr *Loa `json:"acr,omitempty,omitzero"`
@@ -1811,7 +1813,8 @@ type CertificateSpec struct {
 // Management (3005); management API calls API Activity (6003). [draft] type
 // fields. The IdP extension (KC-01) also reports user and group changes here: kind
 // User or Group, operation create/update/delete/membership, actor type idp (DS-2
-// 3.1); ztop-scim consumes them.
+// 3.1); ztop-scim consumes them. Changes made through the tenant directory API are
+// reported the same way, with the API client as actor.
 type ChangeEventData struct {
 	// Action corresponds to the JSON schema field "action".
 	Action string `json:"action"`
@@ -1871,6 +1874,7 @@ const ChangeOperationApply ChangeOperation = "apply"
 const ChangeOperationApprove ChangeOperation = "approve"
 const ChangeOperationCreate ChangeOperation = "create"
 const ChangeOperationDelete ChangeOperation = "delete"
+const ChangeOperationExecute ChangeOperation = "execute"
 const ChangeOperationLogin ChangeOperation = "login"
 const ChangeOperationMembership ChangeOperation = "membership"
 const ChangeOperationOps ChangeOperation = "ops"
@@ -2020,7 +2024,10 @@ type CloudEvent struct {
 	// User session.
 	Sessionid *string `json:"sessionid,omitempty,omitzero"`
 
-	// /ztop/<tenant>/<component>/<instance>, e.g. /ztop/default/pdp/pdp-0.
+	// /ztop/<tenant>/<component>/<instance>, e.g. /ztop/default/pdp/pdp-0. Component
+	// and instance are logical names (e.g. idp/idp-0, pdp/pdp-0), never a host name
+	// or an internal service name. Actor ids of platform components are
+	// public names too (manager, pip, crypto, scim, scim-provisioning, idp-sync).
 	Source string `json:"source"`
 
 	// Specversion corresponds to the JSON schema field "specversion".
@@ -2058,7 +2065,8 @@ type CommandWebhook struct {
 	URL string `json:"url"`
 }
 
-// RFC 7800 confirmation (certificate binding). [draft] required.
+// RFC 7800 confirmation (certificate binding): the PEP's certificate, also when a
+// listed platform component called on its behalf. [draft] required.
 type ConfirmationClaim struct {
 	// SHA-256 thumbprint of the presenter's mTLS certificate (RFC 8705, RFC 7800).
 	X5TS256 string `json:"x5t#S256"`
@@ -4851,6 +4859,7 @@ const PlatformResourceKindBackupSchedule PlatformResourceKind = "BackupSchedule"
 const PlatformResourceKindBranding PlatformResourceKind = "Branding"
 const PlatformResourceKindCertificate PlatformResourceKind = "Certificate"
 const PlatformResourceKindContainer PlatformResourceKind = "Container"
+
 const PlatformResourceKindMailSetting PlatformResourceKind = "MailSetting"
 const PlatformResourceKindNotification PlatformResourceKind = "Notification"
 const PlatformResourceKindNotificationPreference PlatformResourceKind = "NotificationPreference"
@@ -6095,11 +6104,14 @@ const ResourceKindApprovalDelegation ResourceKind = "ApprovalDelegation"
 const ResourceKindApprovalLine ResourceKind = "ApprovalLine"
 const ResourceKindApprovalRequest ResourceKind = "ApprovalRequest"
 const ResourceKindAuditExport ResourceKind = "AuditExport"
+
 const ResourceKindCasClient ResourceKind = "CasClient"
 const ResourceKindCatalogEntry ResourceKind = "CatalogEntry"
 const ResourceKindChangeRequest ResourceKind = "ChangeRequest"
 const ResourceKindClaimMapping ResourceKind = "ClaimMapping"
+
 const ResourceKindDetectionRule ResourceKind = "DetectionRule"
+
 const ResourceKindIdentityProvider ResourceKind = "IdentityProvider"
 const ResourceKindKey ResourceKind = "Key"
 const ResourceKindLdapDirectory ResourceKind = "LdapDirectory"
@@ -6124,6 +6136,7 @@ const ResourceKindRetentionPolicy ResourceKind = "RetentionPolicy"
 const ResourceKindRiskRule ResourceKind = "RiskRule"
 const ResourceKindRiskScore ResourceKind = "RiskScore"
 const ResourceKindRole ResourceKind = "Role"
+
 const ResourceKindSecret ResourceKind = "Secret"
 const ResourceKindSetting ResourceKind = "Setting"
 const ResourceKindSiemTarget ResourceKind = "SiemTarget"
@@ -8243,129 +8256,211 @@ type Source struct {
 	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
-type PlatformDiagnosticResultAuditStorage_0 = AuditStorage
+// Source.spec.config of the collection feed slots pip.syslog, pip.rest, pip.bulk
+// and pip.kafka (DS-9 I1~I4). Every feed takes the same path: receive,
+// deduplicate, map (Source.spec.mappings), store; the received record itself is
+// never stored (DS9-Q4). [draft]
+type SourceFeedConfig struct {
+	// Required for transport tcp or udp: plain syslog only as an explicit dual
+	// allowance (DS9-Q3).
+	AllowInsecure *bool `json:"allow_insecure,omitempty,omitzero"`
 
-type TenantState string
+	// Auth corresponds to the JSON schema field "auth".
+	Auth *FeedAuth `json:"auth,omitempty,omitzero"`
 
-const TenantStateActive TenantState = "active"
-const TenantStateSuspended TenantState = "suspended"
+	// pip.kafka bootstrap brokers host:port of the institution's Kafka.
+	Brokers []string `json:"brokers,omitempty,omitzero"`
 
-type TenantSpec struct {
-	// Policy-change approval flow of the tenant (approval.enabled, D3, PF-03).
-	// Changed only through PlatformOperation tenant_approval. [draft]
-	ApprovalEnabled bool `json:"approval_enabled,omitempty,omitzero"`
+	// CA of the brokers (installer-managed path).
+	CaFile *string `json:"ca_file,omitempty,omitzero"`
 
-	// Branding override of this tenant: only the items to change
-	// (name, logos, accent color, footer, first pages); the platform Branding gives
-	// the rest. GET /branding/v1?tenant=<id> answers the two merged. [draft]
-	Branding *BrandingSpec `json:"branding,omitempty,omitzero"`
+	// Format corresponds to the JSON schema field "format".
+	Format *FeedFormat `json:"format,omitempty,omitzero"`
 
-	// Entry host <tenant>.<server>. Set by the platform from the server
-	// address; a value sent is ignored.
-	Host *string `json:"host,omitempty,omitzero"`
+	// Consumer group; offsets are committed after processing.
+	Group *string `json:"group,omitempty,omitzero"`
 
-	// ID corresponds to the JSON schema field "id".
-	ID string `json:"id"`
+	// JSON Pointer of the record id; repeated ids within 24 h are dropped.
+	IDFrom *string `json:"id_from,omitempty,omitzero"`
 
-	// Name corresponds to the JSON schema field "name".
+	// pip.syslog listen address, e.g. :6514.
+	Listen *string `json:"listen,omitempty,omitzero"`
+
+	// Records per second on average (pip.rest, pip.bulk); over it 429 + Retry-After.
+	// Default 50000 (NF-PERF-06).
+	MaxEps *int `json:"max_eps,omitempty,omitzero"`
+
+	// Sasl corresponds to the JSON schema field "sasl".
+	Sasl *KafkaSasl `json:"sasl,omitempty,omitzero"`
+
+	// pip.syslog sender IP addresses; empty = any.
+	Senders []string `json:"senders,omitempty,omitzero"`
+
+	// JSON Pointer of the observation time (RFC 3339, or epoch seconds or
+	// milliseconds); default: syslog or Kafka time, else receipt time.
+	TimeFrom *string `json:"time_from,omitempty,omitzero"`
+
+	// TLS to the brokers.
+	Tls *bool `json:"tls,omitempty,omitzero"`
+
+	// Topic corresponds to the JSON schema field "topic".
+	Topic *string `json:"topic,omitempty,omitzero"`
+
+	// pip.syslog: tls = RFC 5425 (default), tcp = RFC 5424 with octet counting or
+	// newline framing (RFC 6587), udp = RFC 5426/3164.
+	Transport *SyslogTransport `json:"transport,omitempty,omitzero"`
+}
+
+// One value of a source mapped to a catalog attribute (DS-3 2.3). [draft]
+type SourceMapping struct {
+	// Entity corresponds to the JSON schema field "entity".
+	Entity MappedEntity `json:"entity"`
+
+	// JSON Pointer of the entity id in the record.
+	EntityFrom string `json:"entity_from"`
+
+	// Value table for transform enum_map.
+	EnumMap SourceMappingEnumMap `json:"enum_map,omitempty,omitzero"`
+
+	// JSON Pointer into the collected record or event data, e.g. /department.
+	From string `json:"from"`
+
+	// For transform score: the model_version of one of the Source's score_models that
+	// converts the raw score or level. [draft]
+	ScoreModel *string `json:"score_model,omitempty,omitzero"`
+
+	// Catalog attribute name; values for names outside the catalog are dropped.
+	To string `json:"to"`
+
+	// Transform corresponds to the JSON schema field "transform".
+	Transform *MappingTransform `json:"transform,omitempty,omitzero"`
+}
+
+// Value table for transform enum_map.
+type SourceMappingEnumMap map[string]string
+
+type SourceSpec struct {
+	// Response actions this Source may request (POST /context/v1/action-requests):
+	// revoke_session, reevaluate, block_subject, quarantine_device, restrict,
+	// release_control. Being allowed to request is not approval; the PDP still
+	// decides. [draft]
+	AllowedActions []string `json:"allowed_actions,omitempty,omitzero"`
+
+	// Catalog attributes this Source may write as observations; a trailing .* allows
+	// a namespace (e.g. risk.*). Empty or absent = none through /context/v1. [draft]
+	AllowedAttributes []string `json:"allowed_attributes,omitempty,omitzero"`
+
+	// Entity types this Source may write about or target (user, device, session,
+	// workload ...). Absent = any type the catalog or action allows. [draft]
+	AllowedEntityTypes []string `json:"allowed_entity_types,omitempty,omitzero"`
+
+	// Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
+	// data-model/source_feed_config.v1. [draft]
+	Config SourceSpecConfig `json:"config,omitempty,omitzero"`
+
+	// This Source may also send observations straight to the PDP's context ingress,
+	// with the same checks and store as the PCH. [draft]
+	DirectPdp bool `json:"direct_pdp,omitempty,omitzero"`
+
+	// Endpoint corresponds to the JSON schema field "endpoint".
+	Endpoint *string `json:"endpoint,omitempty,omitzero"`
+
+	// How the values of this source become catalog attributes (DS-3 2.3). Internal
+	// events have built-in mappings in the PIP. [draft]
+	Mappings []SourceMapping `json:"mappings,omitempty,omitzero"`
+
+	// Longest effect (lease) this Source may request, in seconds. Absent = 86400.
+	// Permanent controls cannot be requested. [draft]
+	MaxActionSeconds *int `json:"max_action_seconds,omitempty,omitzero"`
+
+	// Upper bound for expires_at of this Source's observations, in seconds after
+	// observed_at. [draft]
+	MaxTTLSeconds *int `json:"max_ttl_seconds,omitempty,omitzero"`
+
+	// Authenticated senders that may write or request as this Source: OAuth client
+	// IDs (ApiClient) or registered certificate subjects. A body naming this Source
+	// from any other sender is refused (403 source_not_authorized). Names starting
+	// with pch- are reserved for the PCH itself and cannot be registered. [draft]
+	Principals []string `json:"principals,omitempty,omitzero"`
+
+	// Risk score scales this Source sends (design 01 5.4, PCH-T18). Set = every
+	// risk.score of the Source names one of them (provenance.model_version; feeds:
+	// mapping score_model) and is converted onto the common scale of risk.v1 before
+	// any merge; another model is refused (score_model_not_registered). Empty = the
+	// Source sends the common scale. [draft]
+	ScoreModels []ScoreModel `json:"score_models,omitempty,omitzero"`
+
+	// SecretRef corresponds to the JSON schema field "secret_ref".
+	SecretRef *string `json:"secret_ref,omitempty,omitzero"`
+
+	// pip.*, signal.* or cti.*
+	Slot string `json:"slot"`
+
+	// SSF corresponds to the JSON schema field "ssf".
+	SSF *SSFTransmitter `json:"ssf,omitempty,omitzero"`
+}
+
+// Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
+// data-model/source_feed_config.v1. [draft]
+type SourceSpecConfig map[string]interface{}
+
+type StandardMapping struct {
+	// Control or clause ID (e.g. DA-3(2), 800-63B-4 2.2.3, scenario C-4).
+	Clause *string `json:"clause,omitempty,omitzero"`
+
+	// Model item, e.g. matrix.user.C.device or response.RR-4.
+	Item string `json:"item"`
+
+	// Note corresponds to the JSON schema field "note".
+	Note *string `json:"note,omitempty,omitzero"`
+
+	// N2SF, NIST SP 800-207, NIST SP 800-63-4, NIST SP 1800-35, KISA ZT 2.0 ...
+	Standard string `json:"standard"`
+
+	// Strength corresponds to the JSON schema field "strength".
+	Strength ClaimStrength `json:"strength"`
+}
+
+type SubjectClass struct {
+	// Kind corresponds to the JSON schema field "kind".
+	Kind SubjectClassKind `json:"kind"`
+
+	// Match corresponds to the JSON schema field "match".
+	Match *SubjectMatch `json:"match,omitempty,omitzero"`
+
+	// e.g. user, admin, external, workload.
 	Name string `json:"name"`
 
-	// State corresponds to the JSON schema field "state".
-	State *TenantState `json:"state,omitempty,omitzero"`
+	// Title corresponds to the JSON schema field "title".
+	Title LocalizedText `json:"title,omitempty,omitzero"`
 }
 
-// Tenant (D19, platform only).
-type Tenant struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
+type SubjectClassKind string
 
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
+const SubjectClassKindHuman SubjectClassKind = "human"
+const SubjectClassKindWorkload SubjectClassKind = "workload"
 
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
+// A subject is in the class when every listed key matches (a key left out matches
+// all). [draft]
+type SubjectMatch struct {
+	// Catalog attribute name -> value, all must match.
+	Attributes SubjectMatchAttributes `json:"attributes,omitempty,omitzero"`
 
-	// Spec corresponds to the JSON schema field "spec".
-	Spec TenantSpec `json:"spec"`
+	// Any of these groups.
+	Groups []string `json:"groups,omitempty,omitzero"`
 
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+	// Any of these organizations (subject.properties.org).
+	Orgs []string `json:"orgs,omitempty,omitzero"`
+
+	// Any of these roles.
+	Roles []string `json:"roles,omitempty,omitzero"`
+
+	// AuthZEN subject.type values (user, service, workload ...).
+	SubjectTypes []string `json:"subject_types,omitempty,omitzero"`
 }
 
-const TimeConditionKindCount TimeConditionKind = "count"
-const TimeConditionKindSustained TimeConditionKind = "sustained"
-const TimeConditionKindSequence TimeConditionKind = "sequence"
-
-type TenantAdmissionSpec struct {
-	// AllowedGroups corresponds to the JSON schema field "allowed_groups".
-	AllowedGroups []string `json:"allowed_groups,omitempty,omitzero"`
-
-	// MinLoa corresponds to the JSON schema field "min_loa".
-	MinLoa *Loa `json:"min_loa,omitempty,omitzero"`
-
-	// OnReject corresponds to the JSON schema field "on_reject".
-	OnReject AdmissionRejectAction `json:"on_reject"`
-
-	// RiskMax corresponds to the JSON schema field "risk_max".
-	RiskMax *int `json:"risk_max,omitempty,omitzero"`
-
-	// ValidUntil corresponds to the JSON schema field "valid_until".
-	ValidUntil *time.Time `json:"valid_until,omitempty,omitzero"`
-}
-
-// Tenant admission settings.
-type TenantAdmission struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
-
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
-
-	// Spec corresponds to the JSON schema field "spec".
-	Spec TenantAdmissionSpec `json:"spec"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
-}
-
-type TenantAssignmentSpec struct {
-	// AssignedAt corresponds to the JSON schema field "assigned_at".
-	AssignedAt *time.Time `json:"assigned_at,omitempty,omitzero"`
-
-	// AssignedBy corresponds to the JSON schema field "assigned_by".
-	AssignedBy *string `json:"assigned_by,omitempty,omitzero"`
-
-	// type user or group; user id is the principal ID.
-	Principal EntityRef `json:"principal"`
-
-	// TenantID corresponds to the JSON schema field "tenant_id".
-	TenantID string `json:"tenant_id"`
-}
-
-// User or group assignment to a tenant (D19, platform only).
-type TenantAssignment struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
-
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
-
-	// Spec corresponds to the JSON schema field "spec".
-	Spec TenantAssignmentSpec `json:"spec"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
-}
-
-const TimeConditionKindVelocity TimeConditionKind = "velocity"
-const TimeConditionKindHours TimeConditionKind = "hours"
-const TimeConditionKindRate TimeConditionKind = "rate"
+// Catalog attribute name -> value, all must match.
+type SubjectMatchAttributes map[string]string
 
 // Properties outside the sender's attribute contract (Pep.attribute_contract) are
 // not used for C/S grade decisions.
@@ -8402,30 +8497,361 @@ type SubjectProperties struct {
 	Roles []string `json:"roles,omitempty,omitzero"`
 }
 
-type TimeConditionKind string
+// kr.ztop.sync.v1 - PEP enrollment, state, bundle sync and disconnection (TTA-4
+// 5.5.7). OCSF: Device Config State Change (5019). [draft] type fields.
+type SyncEventData struct {
+	// Action corresponds to the JSON schema field "action".
+	Action string `json:"action"`
 
-type VolumeUsage struct {
-	// GrowthBytesPerDay corresponds to the JSON schema field "growth_bytes_per_day".
-	GrowthBytesPerDay *int `json:"growth_bytes_per_day,omitempty,omitzero"`
+	// Acting subject.
+	Actor EntityRef `json:"actor"`
+
+	// BundleRevision corresponds to the JSON schema field "bundle_revision".
+	BundleRevision *string `json:"bundle_revision,omitempty,omitzero"`
+
+	// DisconnectedAt corresponds to the JSON schema field "disconnected_at".
+	DisconnectedAt *time.Time `json:"disconnected_at,omitempty,omitzero"`
+
+	// Event corresponds to the JSON schema field "event".
+	Event SyncEventKind `json:"event"`
+
+	// LagMs corresponds to the JSON schema field "lag_ms".
+	LagMs *int `json:"lag_ms,omitempty,omitzero"`
+
+	// N2SfGrade corresponds to the JSON schema field "n2sf_grade".
+	N2SfGrade *N2SFGrade `json:"n2sf_grade,omitempty,omitzero"`
+
+	// Outcome corresponds to the JSON schema field "outcome".
+	Outcome EventOutcome `json:"outcome"`
+
+	// ReasonCodes corresponds to the JSON schema field "reason_codes".
+	ReasonCodes []string `json:"reason_codes,omitempty,omitzero"`
+
+	// ReconnectedAt corresponds to the JSON schema field "reconnected_at".
+	ReconnectedAt *time.Time `json:"reconnected_at,omitempty,omitzero"`
+
+	// Severity corresponds to the JSON schema field "severity".
+	Severity EventSeverity `json:"severity"`
+
+	// Target resource.
+	Target *EntityRef `json:"target,omitempty,omitzero"`
+
+	// Tenant (same as tenantid).
+	TenantID string `json:"tenant_id"`
+}
+
+type SyncEventKind string
+
+const SyncEventKindBundleApplied SyncEventKind = "bundle_applied"
+const SyncEventKindDisconnected SyncEventKind = "disconnected"
+const SyncEventKindEnrolled SyncEventKind = "enrolled"
+const SyncEventKindOutOfSync SyncEventKind = "out_of_sync"
+const SyncEventKindReconnected SyncEventKind = "reconnected"
+
+type SyslogTransport string
+
+const SyslogTransportTcp SyslogTransport = "tcp"
+const SyslogTransportTls SyslogTransport = "tls"
+const SyslogTransportUdp SyslogTransport = "udp"
+
+// Tenant (D19, platform only).
+type Tenant struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec TenantSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+}
+
+// Tenant admission settings.
+type TenantAdmission struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec TenantAdmissionSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+}
+
+type TenantAdmissionSpec struct {
+	// AllowedGroups corresponds to the JSON schema field "allowed_groups".
+	AllowedGroups []string `json:"allowed_groups,omitempty,omitzero"`
+
+	// MinLoa corresponds to the JSON schema field "min_loa".
+	MinLoa *Loa `json:"min_loa,omitempty,omitzero"`
+
+	// OnReject corresponds to the JSON schema field "on_reject".
+	OnReject AdmissionRejectAction `json:"on_reject"`
+
+	// RiskMax corresponds to the JSON schema field "risk_max".
+	RiskMax *int `json:"risk_max,omitempty,omitzero"`
+
+	// ValidUntil corresponds to the JSON schema field "valid_until".
+	ValidUntil *time.Time `json:"valid_until,omitempty,omitzero"`
+}
+
+// User or group assignment to a tenant (D19, platform only).
+type TenantAssignment struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec TenantAssignmentSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+}
+
+type TenantAssignmentSpec struct {
+	// AssignedAt corresponds to the JSON schema field "assigned_at".
+	AssignedAt *time.Time `json:"assigned_at,omitempty,omitzero"`
+
+	// AssignedBy corresponds to the JSON schema field "assigned_by".
+	AssignedBy *string `json:"assigned_by,omitempty,omitzero"`
+
+	// type user or group; user id is the principal ID.
+	Principal EntityRef `json:"principal"`
+
+	// TenantID corresponds to the JSON schema field "tenant_id".
+	TenantID string `json:"tenant_id"`
+}
+
+type TenantSpec struct {
+	// Policy-change approval flow of the tenant (approval.enabled, D3, PF-03).
+	// Changed only through PlatformOperation tenant_approval. [draft]
+	ApprovalEnabled bool `json:"approval_enabled,omitempty,omitzero"`
+
+	// Branding override of this tenant: only the items to change
+	// (name, logos, accent color, footer, first pages); the platform Branding gives
+	// the rest. GET /branding/v1?tenant=<id> answers the two merged. [draft]
+	Branding *BrandingSpec `json:"branding,omitempty,omitzero"`
+
+	// Entry host <tenant>.<server>. Set by the platform from the server
+	// address; a value sent is ignored.
+	Host *string `json:"host,omitempty,omitzero"`
+
+	// ID corresponds to the JSON schema field "id".
+	ID string `json:"id"`
 
 	// Name corresponds to the JSON schema field "name".
 	Name string `json:"name"`
 
-	// SizeBytes corresponds to the JSON schema field "size_bytes".
-	SizeBytes *int `json:"size_bytes,omitempty,omitzero"`
-
-	// UsedBytes corresponds to the JSON schema field "used_bytes".
-	UsedBytes *int `json:"used_bytes,omitempty,omitzero"`
+	// State corresponds to the JSON schema field "state".
+	State *TenantState `json:"state,omitempty,omitzero"`
 }
 
-type UploadPurpose string
+type TenantState string
 
-const WebhookAuthHMAC WebhookAuth = "hmac"
-const WebhookAuthMTLS WebhookAuth = "mtls"
+const TenantStateActive TenantState = "active"
+const TenantStateSuspended TenantState = "suspended"
 
-type WebhookAuth string
+type TimeCondition struct {
+	// count: events needed (1 = every event).
+	Count *int `json:"count,omitempty,omitzero"`
 
-const UploadPurposeLogo UploadPurpose = "logo"
+	// Kind corresponds to the JSON schema field "kind".
+	Kind TimeConditionKind `json:"kind"`
+
+	// Events this many seconds late are still counted (default 300).
+	LateTolerance *int `json:"late_tolerance,omitempty,omitzero"`
+
+	// count: window in seconds (by event time).
+	Within *int `json:"within,omitempty,omitzero"`
+}
+
+type TimeConditionKind string
+
+const TimeConditionKindCount TimeConditionKind = "count"
+const TimeConditionKindHours TimeConditionKind = "hours"
+const TimeConditionKindRate TimeConditionKind = "rate"
+const TimeConditionKindSequence TimeConditionKind = "sequence"
+const TimeConditionKindSustained TimeConditionKind = "sustained"
+const TimeConditionKindVelocity TimeConditionKind = "velocity"
+
+type TimeSync struct {
+	// OffsetMs corresponds to the JSON schema field "offset_ms".
+	OffsetMs *float64 `json:"offset_ms,omitempty,omitzero"`
+
+	// Source corresponds to the JSON schema field "source".
+	Source *string `json:"source,omitempty,omitzero"`
+
+	// Synced corresponds to the JSON schema field "synced".
+	Synced *bool `json:"synced,omitempty,omitzero"`
+}
+
+type TlsVersion string
+
+const TlsVersionA12 TlsVersion = "1.2"
+const TlsVersionA13 TlsVersion = "1.3"
+
+// Revoke the decision tokens the PDP issued: every unexpired token of
+// a session, of a subject, or the listed jti. The PDP records them in
+// token_revocations (new rev_gen) and PEPs get them as RevocationUpdate over F5.
+// [draft] At least one of session_id, subject or jtis.
+type TokenRevocationRequest struct {
+	// Jtis corresponds to the JSON schema field "jtis".
+	Jtis []string `json:"jtis,omitempty,omitzero"`
+
+	// Why, for the audit record (e.g. the ResponseAction name).
+	Reason *string `json:"reason,omitempty,omitzero"`
+
+	// Revoke the tokens of this session (sid).
+	SessionID *string `json:"session_id,omitempty,omitzero"`
+
+	// Revoke the tokens of this subject (sub).
+	Subject *EntityRef `json:"subject,omitempty,omitzero"`
+}
+
+// Result of a revocation: how many tokens were revoked and the revocation
+// generation that now covers them. [draft]
+type TokenRevocationResponse struct {
+	// RevGen corresponds to the JSON schema field "rev_gen".
+	RevGen int `json:"rev_gen"`
+
+	// Revoked corresponds to the JSON schema field "revoked".
+	Revoked int `json:"revoked"`
+}
+
+type TopologyMode string
+
+const TopologyModeActiveStandby TopologyMode = "active_standby"
+const TopologyModeCluster TopologyMode = "cluster"
+const TopologyModeSingle TopologyMode = "single"
+
+type TopologyRole string
+
+const TopologyRoleControlPlane TopologyRole = "control_plane"
+const TopologyRolePrimary TopologyRole = "primary"
+const TopologyRoleStandby TopologyRole = "standby"
+
+type TopologyServer struct {
+	// Address corresponds to the JSON schema field "address".
+	Address string `json:"address"`
+
+	// HeartbeatAddress corresponds to the JSON schema field "heartbeat_address".
+	HeartbeatAddress *string `json:"heartbeat_address,omitempty,omitzero"`
+
+	// HoldsVip corresponds to the JSON schema field "holds_vip".
+	HoldsVip *bool `json:"holds_vip,omitempty,omitzero"`
+
+	// LastHeartbeatAt corresponds to the JSON schema field "last_heartbeat_at".
+	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty,omitzero"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name string `json:"name"`
+
+	// DB replication lag of a standby (active_standby only). Over the limit (5 s,
+	// draft) ha_switchover is refused with 409 replication_lag: switching to a
+	// lagging standby loses data.
+	ReplicationLagSeconds *float64 `json:"replication_lag_seconds,omitempty,omitzero"`
+
+	// Role corresponds to the JSON schema field "role".
+	Role TopologyRole `json:"role"`
+
+	// SshUser corresponds to the JSON schema field "ssh_user".
+	SshUser *string `json:"ssh_user,omitempty,omitzero"`
+
+	// State corresponds to the JSON schema field "state".
+	State TopologyServerState `json:"state"`
+}
+
+type TopologyServerState string
+
+const TopologyServerStateActive TopologyServerState = "active"
+const TopologyServerStateNotReady TopologyServerState = "not_ready"
+const TopologyServerStateReady TopologyServerState = "ready"
+const TopologyServerStateStandby TopologyServerState = "standby"
+const TopologyServerStateUnreachable TopologyServerState = "unreachable"
+
+type TrustAlgorithmStep string
+
+const TrustAlgorithmStepDevicePosture TrustAlgorithmStep = "device_posture"
+const TrustAlgorithmStepRiskThreshold TrustAlgorithmStep = "risk_threshold"
+
+// Trust exception request. State is shown in status.phase:
+// InReview -> Approved/Rejected -> Published -> Retired.
+type TrustException struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec TrustExceptionSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+}
+
+// Decision steps waived by the exception. [draft]
+type TrustExceptionConditions struct {
+	// SkipSteps corresponds to the JSON schema field "skip_steps".
+	SkipSteps []TrustAlgorithmStep `json:"skip_steps"`
+}
+
+type TrustExceptionSpec struct {
+	// ApprovalRequestID corresponds to the JSON schema field "approval_request_id".
+	ApprovalRequestID *string `json:"approval_request_id,omitempty,omitzero"`
+
+	// Conditions corresponds to the JSON schema field "conditions".
+	Conditions TrustExceptionConditions `json:"conditions"`
+
+	// Reason corresponds to the JSON schema field "reason".
+	Reason string `json:"reason"`
+
+	// Principal ID.
+	RequestedBy *string `json:"requested_by,omitempty,omitzero"`
+
+	// Resources corresponds to the JSON schema field "resources".
+	Resources []EntityRef `json:"resources"`
+
+	// id is the principal ID.
+	Subject EntityRef `json:"subject"`
+
+	// ValidFrom corresponds to the JSON schema field "valid_from".
+	ValidFrom time.Time `json:"valid_from"`
+
+	// ValidUntil corresponds to the JSON schema field "valid_until".
+	ValidUntil time.Time `json:"valid_until"`
+}
+
+type UiLanguage string
+
+const UiLanguageEn UiLanguage = "en"
+const UiLanguageKo UiLanguage = "ko"
+
+type UiTheme string
+
+const UiThemeDark UiTheme = "dark"
+const UiThemeLight UiTheme = "light"
+const UiThemeSystem UiTheme = "system"
 
 // A file put on the platform server for a later Apply: its id goes
 // into the field that needs it (Appearance.logo_ref, and later certificate and
@@ -8452,6 +8878,30 @@ type UploadInfo struct {
 
 	// Size corresponds to the JSON schema field "size".
 	Size int `json:"size"`
+}
+
+type UploadPurpose string
+
+const UploadPurposeLogo UploadPurpose = "logo"
+
+// User account in the shared IdP, managed from the platform. Accounts
+// from an organization IdP or SCIM cannot be edited here. Secrets never travel in
+// the resource; the temporary password is delivered by mail or shown once. [draft]
+type User struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec UserSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
 }
 
 type UserSession struct {
@@ -8520,103 +8970,21 @@ type UserSpec struct {
 	Username string `json:"username"`
 }
 
-// User account in the shared IdP, managed from the platform. Accounts
-// from an organization IdP or SCIM cannot be edited here. Secrets never travel in
-// the resource; the temporary password is delivered by mail or shown once. [draft]
-type User struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
-
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
-
-	// Spec corresponds to the JSON schema field "spec".
-	Spec UserSpec `json:"spec"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
-}
-
-type TimeCondition struct {
-	// count: events needed (1 = every event).
-	Count *int `json:"count,omitempty,omitzero"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind TimeConditionKind `json:"kind"`
-
-	// Events this many seconds late are still counted (default 300).
-	LateTolerance *int `json:"late_tolerance,omitempty,omitzero"`
-
-	// count: window in seconds (by event time).
-	Within *int `json:"within,omitempty,omitzero"`
-}
-
-type WebhookSpec struct {
-	// Enabled corresponds to the JSON schema field "enabled".
-	Enabled bool `json:"enabled,omitempty,omitzero"`
-
-	// EventTypes corresponds to the JSON schema field "event_types".
-	EventTypes []string `json:"event_types"`
-
-	// AIP-160 expression.
-	Filter *string `json:"filter,omitempty,omitzero"`
-
-	// Retry corresponds to the JSON schema field "retry".
-	Retry *RetryPolicy `json:"retry,omitempty,omitzero"`
-
-	// Signing secret reference.
-	SecretRef *string `json:"secret_ref,omitempty,omitzero"`
-
-	// HTTPS, inside the allow list; internal, loopback and metadata addresses
-	// refused.
-	URL string `json:"url"`
-}
-
-// Event webhook. [draft] fields.
-type Webhook struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
-
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
-
-	// Spec corresponds to the JSON schema field "spec".
-	Spec WebhookSpec `json:"spec"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
-}
-
 // M5 Validate: syntax, conflict, schema and connection test.
 type ValidateRequest struct {
 	// Resources corresponds to the JSON schema field "resources".
 	Resources []ResourceEnvelope `json:"resources"`
 }
 
-type TimeSync struct {
-	// OffsetMs corresponds to the JSON schema field "offset_ms".
-	OffsetMs *float64 `json:"offset_ms,omitempty,omitzero"`
+// M5 Validate response. Connection tests go through the egress policy and only
+// show success/failure and an error class. [draft]
+type ValidateResponse struct {
+	// Results corresponds to the JSON schema field "results".
+	Results []ValidationResult `json:"results"`
 
-	// Source corresponds to the JSON schema field "source".
-	Source *string `json:"source,omitempty,omitzero"`
-
-	// Synced corresponds to the JSON schema field "synced".
-	Synced *bool `json:"synced,omitempty,omitzero"`
+	// Valid corresponds to the JSON schema field "valid".
+	Valid bool `json:"valid"`
 }
-
-type ValidationSeverity string
-
-const ValidationSeverityError ValidationSeverity = "error"
-
-type WorkloadIdentity string
-
-const ValidationSeverityWarning ValidationSeverity = "warning"
 
 type ValidationIssue struct {
 	// Code corresponds to the JSON schema field "code".
@@ -8649,451 +9017,10 @@ type ValidationResult struct {
 	Valid bool `json:"valid"`
 }
 
-// M5 Validate response. Connection tests go through the egress policy and only
-// show success/failure and an error class. [draft]
-type ValidateResponse struct {
-	// Results corresponds to the JSON schema field "results".
-	Results []ValidationResult `json:"results"`
+type ValidationSeverity string
 
-	// Valid corresponds to the JSON schema field "valid".
-	Valid bool `json:"valid"`
-}
-
-const WorkloadIdentityMTLS WorkloadIdentity = "mtls"
-const WorkloadIdentityWorkloadToken WorkloadIdentity = "workload_token"
-
-// Workload classes: service identity instead of loa (800-207A). [draft]
-type WorkloadRequirement struct {
-	// Identity proofs that are all required (mtls, workload_token); the PEP passes
-	// the presented ones in subject.properties.identity_proofs (KR-28 draft name).
-	Identity []WorkloadIdentity `json:"identity"`
-
-	// Allowed paths or network zones.
-	Paths []string `json:"paths,omitempty,omitzero"`
-
-	// Longest credential lifetime accepted in seconds (subject.properties.token_ttl,
-	// KR-28 draft name).
-	TokenTTLMax *int `json:"token_ttl_max,omitempty,omitzero"`
-}
-
-type StandardMapping struct {
-	// Control or clause ID (e.g. DA-3(2), 800-63B-4 2.2.3, scenario C-4).
-	Clause *string `json:"clause,omitempty,omitzero"`
-
-	// Model item, e.g. matrix.user.C.device or response.RR-4.
-	Item string `json:"item"`
-
-	// Note corresponds to the JSON schema field "note".
-	Note *string `json:"note,omitempty,omitzero"`
-
-	// N2SF, NIST SP 800-207, NIST SP 800-63-4, NIST SP 1800-35, KISA ZT 2.0 ...
-	Standard string `json:"standard"`
-
-	// Strength corresponds to the JSON schema field "strength".
-	Strength ClaimStrength `json:"strength"`
-}
-
-type SubjectClassKind string
-
-const SubjectClassKindHuman SubjectClassKind = "human"
-const SubjectClassKindWorkload SubjectClassKind = "workload"
-
-// Catalog attribute name -> value, all must match.
-type SubjectMatchAttributes map[string]string
-
-// A subject is in the class when every listed key matches (a key left out matches
-// all). [draft]
-type SubjectMatch struct {
-	// Catalog attribute name -> value, all must match.
-	Attributes SubjectMatchAttributes `json:"attributes,omitempty,omitzero"`
-
-	// Any of these groups.
-	Groups []string `json:"groups,omitempty,omitzero"`
-
-	// Any of these organizations (subject.properties.org).
-	Orgs []string `json:"orgs,omitempty,omitzero"`
-
-	// Any of these roles.
-	Roles []string `json:"roles,omitempty,omitzero"`
-
-	// AuthZEN subject.type values (user, service, workload ...).
-	SubjectTypes []string `json:"subject_types,omitempty,omitzero"`
-}
-
-type SubjectClass struct {
-	// Kind corresponds to the JSON schema field "kind".
-	Kind SubjectClassKind `json:"kind"`
-
-	// Match corresponds to the JSON schema field "match".
-	Match *SubjectMatch `json:"match,omitempty,omitzero"`
-
-	// e.g. user, admin, external, workload.
-	Name string `json:"name"`
-
-	// Title corresponds to the JSON schema field "title".
-	Title LocalizedText `json:"title,omitempty,omitzero"`
-}
-
-// Source.spec.config of the collection feed slots pip.syslog, pip.rest, pip.bulk
-// and pip.kafka (DS-9 I1~I4). Every feed takes the same path: receive,
-// deduplicate, map (Source.spec.mappings), store; the received record itself is
-// never stored (DS9-Q4). [draft]
-type SourceFeedConfig struct {
-	// Required for transport tcp or udp: plain syslog only as an explicit dual
-	// allowance (DS9-Q3).
-	AllowInsecure *bool `json:"allow_insecure,omitempty,omitzero"`
-
-	// Auth corresponds to the JSON schema field "auth".
-	Auth *FeedAuth `json:"auth,omitempty,omitzero"`
-
-	// pip.kafka bootstrap brokers host:port of the institution's Kafka.
-	Brokers []string `json:"brokers,omitempty,omitzero"`
-
-	// CA of the brokers (installer-managed path).
-	CaFile *string `json:"ca_file,omitempty,omitzero"`
-
-	// Format corresponds to the JSON schema field "format".
-	Format *FeedFormat `json:"format,omitempty,omitzero"`
-
-	// Consumer group; offsets are committed after processing.
-	Group *string `json:"group,omitempty,omitzero"`
-
-	// JSON Pointer of the record id; repeated ids within 24 h are dropped.
-	IDFrom *string `json:"id_from,omitempty,omitzero"`
-
-	// pip.syslog listen address, e.g. :6514.
-	Listen *string `json:"listen,omitempty,omitzero"`
-
-	// Records per second on average (pip.rest, pip.bulk); over it 429 + Retry-After.
-	// Default 50000 (NF-PERF-06).
-	MaxEps *int `json:"max_eps,omitempty,omitzero"`
-
-	// Sasl corresponds to the JSON schema field "sasl".
-	Sasl *KafkaSasl `json:"sasl,omitempty,omitzero"`
-
-	// pip.syslog sender IP addresses; empty = any.
-	Senders []string `json:"senders,omitempty,omitzero"`
-
-	// JSON Pointer of the observation time (RFC 3339, or epoch seconds or
-	// milliseconds); default: syslog or Kafka time, else receipt time.
-	TimeFrom *string `json:"time_from,omitempty,omitzero"`
-
-	// TLS to the brokers.
-	Tls *bool `json:"tls,omitempty,omitzero"`
-
-	// Topic corresponds to the JSON schema field "topic".
-	Topic *string `json:"topic,omitempty,omitzero"`
-
-	// pip.syslog: tls = RFC 5425 (default), tcp = RFC 5424 with octet counting or
-	// newline framing (RFC 6587), udp = RFC 5426/3164.
-	Transport *SyslogTransport `json:"transport,omitempty,omitzero"`
-}
-
-type PlatformDiagnosticResultRecordings_0 = RecordingUsage
-
-type TlsVersion string
-
-const TlsVersionA12 TlsVersion = "1.2"
-const TlsVersionA13 TlsVersion = "1.3"
-
-type SourceSpec struct {
-	// Response actions this Source may request (POST /context/v1/action-requests):
-	// revoke_session, reevaluate, block_subject, quarantine_device, restrict,
-	// release_control. Being allowed to request is not approval; the PDP still
-	// decides. [draft]
-	AllowedActions []string `json:"allowed_actions,omitempty,omitzero"`
-
-	// Catalog attributes this Source may write as observations; a trailing .* allows
-	// a namespace (e.g. risk.*). Empty or absent = none through /context/v1. [draft]
-	AllowedAttributes []string `json:"allowed_attributes,omitempty,omitzero"`
-
-	// Entity types this Source may write about or target (user, device, session,
-	// workload ...). Absent = any type the catalog or action allows. [draft]
-	AllowedEntityTypes []string `json:"allowed_entity_types,omitempty,omitzero"`
-
-	// Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
-	// data-model/source_feed_config.v1. [draft]
-	Config SourceSpecConfig `json:"config,omitempty,omitzero"`
-
-	// This Source may also send observations straight to the PDP's context ingress,
-	// with the same checks and store as the PCH. [draft]
-	DirectPdp bool `json:"direct_pdp,omitempty,omitzero"`
-
-	// Endpoint corresponds to the JSON schema field "endpoint".
-	Endpoint *string `json:"endpoint,omitempty,omitzero"`
-
-	// How the values of this source become catalog attributes (DS-3 2.3). Internal
-	// events have built-in mappings in the PIP. [draft]
-	Mappings []SourceMapping `json:"mappings,omitempty,omitzero"`
-
-	// Longest effect (lease) this Source may request, in seconds. Absent = 86400.
-	// Permanent controls cannot be requested. [draft]
-	MaxActionSeconds *int `json:"max_action_seconds,omitempty,omitzero"`
-
-	// Upper bound for expires_at of this Source's observations, in seconds after
-	// observed_at. [draft]
-	MaxTTLSeconds *int `json:"max_ttl_seconds,omitempty,omitzero"`
-
-	// Authenticated senders that may write or request as this Source: OAuth client
-	// IDs (ApiClient) or registered certificate subjects. A body naming this Source
-	// from any other sender is refused (403 source_not_authorized). Names starting
-	// with pch- are reserved for the PCH itself and cannot be registered. [draft]
-	Principals []string `json:"principals,omitempty,omitzero"`
-
-	// Risk score scales this Source sends (design 01 5.4, PCH-T18). Set = every
-	// risk.score of the Source names one of them (provenance.model_version; feeds:
-	// mapping score_model) and is converted onto the common scale of risk.v1 before
-	// any merge; another model is refused (score_model_not_registered). Empty = the
-	// Source sends the common scale. [draft]
-	ScoreModels []ScoreModel `json:"score_models,omitempty,omitzero"`
-
-	// SecretRef corresponds to the JSON schema field "secret_ref".
-	SecretRef *string `json:"secret_ref,omitempty,omitzero"`
-
-	// pip.*, signal.* or cti.*
-	Slot string `json:"slot"`
-
-	// SSF corresponds to the JSON schema field "ssf".
-	SSF *SSFTransmitter `json:"ssf,omitempty,omitzero"`
-}
-
-type TrustAlgorithmStep string
-
-const TrustAlgorithmStepRiskThreshold TrustAlgorithmStep = "risk_threshold"
-const TrustAlgorithmStepDevicePosture TrustAlgorithmStep = "device_posture"
-
-// Decision steps waived by the exception. [draft]
-type TrustExceptionConditions struct {
-	// SkipSteps corresponds to the JSON schema field "skip_steps".
-	SkipSteps []TrustAlgorithmStep `json:"skip_steps"`
-}
-
-type TrustExceptionSpec struct {
-	// ApprovalRequestID corresponds to the JSON schema field "approval_request_id".
-	ApprovalRequestID *string `json:"approval_request_id,omitempty,omitzero"`
-
-	// Conditions corresponds to the JSON schema field "conditions".
-	Conditions TrustExceptionConditions `json:"conditions"`
-
-	// Reason corresponds to the JSON schema field "reason".
-	Reason string `json:"reason"`
-
-	// Principal ID.
-	RequestedBy *string `json:"requested_by,omitempty,omitzero"`
-
-	// Resources corresponds to the JSON schema field "resources".
-	Resources []EntityRef `json:"resources"`
-
-	// id is the principal ID.
-	Subject EntityRef `json:"subject"`
-
-	// ValidFrom corresponds to the JSON schema field "valid_from".
-	ValidFrom time.Time `json:"valid_from"`
-
-	// ValidUntil corresponds to the JSON schema field "valid_until".
-	ValidUntil time.Time `json:"valid_until"`
-}
-
-// Trust exception request. State is shown in status.phase:
-// InReview -> Approved/Rejected -> Published -> Retired.
-type TrustException struct {
-	// APIVersion corresponds to the JSON schema field "apiVersion".
-	APIVersion string `json:"apiVersion"`
-
-	// Kind corresponds to the JSON schema field "kind".
-	Kind string `json:"kind"`
-
-	// Metadata corresponds to the JSON schema field "metadata".
-	Metadata ObjectMeta `json:"metadata"`
-
-	// Spec corresponds to the JSON schema field "spec".
-	Spec TrustExceptionSpec `json:"spec"`
-
-	// Status corresponds to the JSON schema field "status".
-	Status *ResourceStatus `json:"status,omitempty,omitzero"`
-}
-
-// Slot settings. For the feed slots pip.syslog, pip.rest, pip.bulk and pip.kafka:
-// data-model/source_feed_config.v1. [draft]
-type SourceSpecConfig map[string]interface{}
-
-// One value of a source mapped to a catalog attribute (DS-3 2.3). [draft]
-type SourceMapping struct {
-	// Entity corresponds to the JSON schema field "entity".
-	Entity MappedEntity `json:"entity"`
-
-	// JSON Pointer of the entity id in the record.
-	EntityFrom string `json:"entity_from"`
-
-	// Value table for transform enum_map.
-	EnumMap SourceMappingEnumMap `json:"enum_map,omitempty,omitzero"`
-
-	// JSON Pointer into the collected record or event data, e.g. /department.
-	From string `json:"from"`
-
-	// For transform score: the model_version of one of the Source's score_models that
-	// converts the raw score or level. [draft]
-	ScoreModel *string `json:"score_model,omitempty,omitzero"`
-
-	// Catalog attribute name; values for names outside the catalog are dropped.
-	To string `json:"to"`
-
-	// Transform corresponds to the JSON schema field "transform".
-	Transform *MappingTransform `json:"transform,omitempty,omitzero"`
-}
-
-// Value table for transform enum_map.
-type SourceMappingEnumMap map[string]string
-
-type TopologyMode string
-
-const TopologyModeSingle TopologyMode = "single"
-const TopologyModeActiveStandby TopologyMode = "active_standby"
-const TopologyModeCluster TopologyMode = "cluster"
-
-type TopologyRole string
-
-const TopologyRolePrimary TopologyRole = "primary"
-const TopologyRoleStandby TopologyRole = "standby"
-const TopologyRoleControlPlane TopologyRole = "control_plane"
-
-type TopologyServerState string
-
-const TopologyServerStateActive TopologyServerState = "active"
-const TopologyServerStateStandby TopologyServerState = "standby"
-const TopologyServerStateReady TopologyServerState = "ready"
-const TopologyServerStateNotReady TopologyServerState = "not_ready"
-const TopologyServerStateUnreachable TopologyServerState = "unreachable"
-
-type TopologyServer struct {
-	// Address corresponds to the JSON schema field "address".
-	Address string `json:"address"`
-
-	// HeartbeatAddress corresponds to the JSON schema field "heartbeat_address".
-	HeartbeatAddress *string `json:"heartbeat_address,omitempty,omitzero"`
-
-	// HoldsVip corresponds to the JSON schema field "holds_vip".
-	HoldsVip *bool `json:"holds_vip,omitempty,omitzero"`
-
-	// LastHeartbeatAt corresponds to the JSON schema field "last_heartbeat_at".
-	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty,omitzero"`
-
-	// Name corresponds to the JSON schema field "name".
-	Name string `json:"name"`
-
-	// DB replication lag of a standby (active_standby only). Over the limit (5 s,
-	// draft) ha_switchover is refused with 409 replication_lag: switching to a
-	// lagging standby loses data.
-	ReplicationLagSeconds *float64 `json:"replication_lag_seconds,omitempty,omitzero"`
-
-	// Role corresponds to the JSON schema field "role".
-	Role TopologyRole `json:"role"`
-
-	// SshUser corresponds to the JSON schema field "ssh_user".
-	SshUser *string `json:"ssh_user,omitempty,omitzero"`
-
-	// State corresponds to the JSON schema field "state".
-	State TopologyServerState `json:"state"`
-}
-
-// Revoke the decision tokens the PDP issued: every unexpired token of
-// a session, of a subject, or the listed jti. The PDP records them in
-// token_revocations (new rev_gen) and PEPs get them as RevocationUpdate over F5.
-// [draft] At least one of session_id, subject or jtis.
-type TokenRevocationRequest struct {
-	// Jtis corresponds to the JSON schema field "jtis".
-	Jtis []string `json:"jtis,omitempty,omitzero"`
-
-	// Why, for the audit record (e.g. the ResponseAction name).
-	Reason *string `json:"reason,omitempty,omitzero"`
-
-	// Revoke the tokens of this session (sid).
-	SessionID *string `json:"session_id,omitempty,omitzero"`
-
-	// Revoke the tokens of this subject (sub).
-	Subject *EntityRef `json:"subject,omitempty,omitzero"`
-}
-
-// Result of a revocation: how many tokens were revoked and the revocation
-// generation that now covers them. [draft]
-type TokenRevocationResponse struct {
-	// RevGen corresponds to the JSON schema field "rev_gen".
-	RevGen int `json:"rev_gen"`
-
-	// Revoked corresponds to the JSON schema field "revoked".
-	Revoked int `json:"revoked"`
-}
-
-const SyslogTransportUdp SyslogTransport = "udp"
-const SyslogTransportTcp SyslogTransport = "tcp"
-const SyslogTransportTls SyslogTransport = "tls"
-
-type SyslogTransport string
-
-const UiThemeSystem UiTheme = "system"
-const UiThemeDark UiTheme = "dark"
-const UiThemeLight UiTheme = "light"
-
-type UiTheme string
-
-const UiLanguageEn UiLanguage = "en"
-const UiLanguageKo UiLanguage = "ko"
-
-type UiLanguage string
-
-type SyncEventKind string
-
-const SyncEventKindEnrolled SyncEventKind = "enrolled"
-const SyncEventKindBundleApplied SyncEventKind = "bundle_applied"
-const SyncEventKindOutOfSync SyncEventKind = "out_of_sync"
-const SyncEventKindDisconnected SyncEventKind = "disconnected"
-const SyncEventKindReconnected SyncEventKind = "reconnected"
-
-// kr.ztop.sync.v1 - PEP enrollment, state, bundle sync and disconnection (TTA-4
-// 5.5.7). OCSF: Device Config State Change (5019). [draft] type fields.
-type SyncEventData struct {
-	// Action corresponds to the JSON schema field "action".
-	Action string `json:"action"`
-
-	// Acting subject.
-	Actor EntityRef `json:"actor"`
-
-	// BundleRevision corresponds to the JSON schema field "bundle_revision".
-	BundleRevision *string `json:"bundle_revision,omitempty,omitzero"`
-
-	// DisconnectedAt corresponds to the JSON schema field "disconnected_at".
-	DisconnectedAt *time.Time `json:"disconnected_at,omitempty,omitzero"`
-
-	// Event corresponds to the JSON schema field "event".
-	Event SyncEventKind `json:"event"`
-
-	// LagMs corresponds to the JSON schema field "lag_ms".
-	LagMs *int `json:"lag_ms,omitempty,omitzero"`
-
-	// N2SfGrade corresponds to the JSON schema field "n2sf_grade".
-	N2SfGrade *N2SFGrade `json:"n2sf_grade,omitempty,omitzero"`
-
-	// Outcome corresponds to the JSON schema field "outcome".
-	Outcome EventOutcome `json:"outcome"`
-
-	// ReasonCodes corresponds to the JSON schema field "reason_codes".
-	ReasonCodes []string `json:"reason_codes,omitempty,omitzero"`
-
-	// ReconnectedAt corresponds to the JSON schema field "reconnected_at".
-	ReconnectedAt *time.Time `json:"reconnected_at,omitempty,omitzero"`
-
-	// Severity corresponds to the JSON schema field "severity".
-	Severity EventSeverity `json:"severity"`
-
-	// Target resource.
-	Target *EntityRef `json:"target,omitempty,omitzero"`
-
-	// Tenant (same as tenantid).
-	TenantID string `json:"tenant_id"`
-}
-
-// Evidence summary (summary or hash, not the original).
-type ViolationEventDataEvidence map[string]interface{}
+const ValidationSeverityError ValidationSeverity = "error"
+const ValidationSeverityWarning ValidationSeverity = "warning"
 
 // kr.ztop.violation.v1 - policy violation, block or bypass attempt.
 // OCSF: Detection Finding (2004). [draft] type fields.
@@ -9130,3 +9057,87 @@ type ViolationEventData struct {
 	// Tenant (same as tenantid).
 	TenantID string `json:"tenant_id"`
 }
+
+// Evidence summary (summary or hash, not the original).
+type ViolationEventDataEvidence map[string]interface{}
+
+type VolumeUsage struct {
+	// GrowthBytesPerDay corresponds to the JSON schema field "growth_bytes_per_day".
+	GrowthBytesPerDay *int `json:"growth_bytes_per_day,omitempty,omitzero"`
+
+	// Name corresponds to the JSON schema field "name".
+	Name string `json:"name"`
+
+	// SizeBytes corresponds to the JSON schema field "size_bytes".
+	SizeBytes *int `json:"size_bytes,omitempty,omitzero"`
+
+	// UsedBytes corresponds to the JSON schema field "used_bytes".
+	UsedBytes *int `json:"used_bytes,omitempty,omitzero"`
+}
+
+// Event webhook. [draft] fields.
+type Webhook struct {
+	// APIVersion corresponds to the JSON schema field "apiVersion".
+	APIVersion string `json:"apiVersion"`
+
+	// Kind corresponds to the JSON schema field "kind".
+	Kind string `json:"kind"`
+
+	// Metadata corresponds to the JSON schema field "metadata".
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec corresponds to the JSON schema field "spec".
+	Spec WebhookSpec `json:"spec"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status *ResourceStatus `json:"status,omitempty,omitzero"`
+}
+
+type WebhookAuth string
+
+const WebhookAuthHMAC WebhookAuth = "hmac"
+const WebhookAuthMTLS WebhookAuth = "mtls"
+
+// Workload classes: service identity instead of loa (800-207A). [draft]
+type WorkloadRequirement struct {
+	// Identity proofs that are all required (mtls, workload_token); the PEP passes
+	// the presented ones in subject.properties.identity_proofs (KR-28 draft name).
+	Identity []WorkloadIdentity `json:"identity"`
+
+	// Allowed paths or network zones.
+	Paths []string `json:"paths,omitempty,omitzero"`
+
+	// Longest credential lifetime accepted in seconds (subject.properties.token_ttl,
+	// KR-28 draft name).
+	TokenTTLMax *int `json:"token_ttl_max,omitempty,omitzero"`
+}
+
+type PlatformDiagnosticResultAuditStorage_0 = AuditStorage
+
+type PlatformDiagnosticResultRecordings_0 = RecordingUsage
+
+type WebhookSpec struct {
+	// Enabled corresponds to the JSON schema field "enabled".
+	Enabled bool `json:"enabled,omitempty,omitzero"`
+
+	// EventTypes corresponds to the JSON schema field "event_types".
+	EventTypes []string `json:"event_types"`
+
+	// AIP-160 expression.
+	Filter *string `json:"filter,omitempty,omitzero"`
+
+	// Retry corresponds to the JSON schema field "retry".
+	Retry *RetryPolicy `json:"retry,omitempty,omitzero"`
+
+	// Signing secret reference.
+	SecretRef *string `json:"secret_ref,omitempty,omitzero"`
+
+	// HTTPS, inside the allow list; internal, loopback and metadata addresses
+	// refused.
+	URL string `json:"url"`
+}
+
+type WorkloadIdentity string
+
+const WorkloadIdentityMTLS WorkloadIdentity = "mtls"
+const WorkloadIdentityWorkloadToken WorkloadIdentity = "workload_token"

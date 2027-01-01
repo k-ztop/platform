@@ -280,7 +280,7 @@ type querier interface {
 // the change event in the stream order (created_at, id); an unknown cursor counts as before.
 // Stored cursors (text) are compared with the outbox id as uuid, NULL when not one, here and in
 // Advance: comparing id::text read the whole outbox on every commit while a change consumer was
-// registered, no index on id::text (2026-10-22 C4: ingest p50 4.6 s at 100 EPS on dev01).
+// registered, no index on id::text (measured: ingest p50 4.6 s at 100 events per second without it).
 func propagationOf(ctx context.Context, q querier, changeID string) (string, error) {
 	if changeID == "" {
 		return PropagationDelivered, nil

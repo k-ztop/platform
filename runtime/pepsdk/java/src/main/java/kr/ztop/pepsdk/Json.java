@@ -85,6 +85,8 @@ final class Json {
                 case '\n' -> b.append("\\n");
                 case '\r' -> b.append("\\r");
                 case '\t' -> b.append("\\t");
+                case '\b' -> b.append("\\b"); // as the server's canonical JSON (transfer_digest)
+                case '\f' -> b.append("\\f");
                 default -> {
                     if (c < 0x20) {
                         b.append(String.format("\\u%04x", (int) c));

@@ -1,3 +1,3 @@
-spec_commit: 4d0be6cd9c9a5feeb42c636812ead8b8785e9ff9
-synced: 2026-11-02T05:22:43Z
+spec_commit: 4990da999c9e862778d73860783abfdb87dc306c
+synced: 2027-01-01T13:09:58Z
 files: gen/go (go-jsonschema models, buf protobuf/gRPC)

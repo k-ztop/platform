@@ -128,3 +128,63 @@ func TestRiskStepUpBand(t *testing.T) {
 		t.Errorf("risk 10 below the band: %v", r.ReasonCodes)
 	}
 }
+
+// A LoaMapping with spec.idp applies to subject tokens that issuer entry verified;
+// the built-in one (idp empty) to the others, and to an IdP without a mapping of its own.
+func TestLoaMappingPerIdP(t *testing.T) {
+	c := fixtures.BundleContent()
+	c["loa_mappings"] = map[string]any{
+		"builtin": map[string]any{"rules": []any{
+			map[string]any{"amr_any": []any{"hwk"}, "loa": "loa3"},
+			map[string]any{"amr_any": []any{"pwd"}, "loa": "loa1"},
+		}},
+		"partner": map[string]any{"idp": "partner", "rules": []any{
+			map[string]any{"acr": "2", "amr_all": []any{"pwd", "otp"}, "loa": "loa3"},
+			map[string]any{"amr_any": []any{"pwd"}, "loa": "loa1"},
+		}},
+	}
+	raw, _ := json.Marshal(c)
+	b, err := policy.Load(context.Background(), fixtures.Revision, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide := func(idp, acr string, amr ...string) policy.Result {
+		req := fixtures.Request("carol", "secret", "read", true) // S page with min_acr loa3
+		a := []any{}
+		for _, x := range amr {
+			a = append(a, x)
+		}
+		r, err := b.Decide(context.Background(), policy.Input{Request: req, Attributes: map[string]any{
+			"risk.score": map[string]any{"score": 5.0}}, Contract: []string{"subject.properties.clearance", "subject.properties.groups"},
+			Verified: map[string]any{"acr": acr, "amr": a}, VerifiedIdP: idp})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := decide("partner", "2", "pwd", "otp", "mfa"); !r.Allow {
+		t.Errorf("partner acr 2 + otp should be loa3 by the partner mapping: %v", r.ReasonCodes)
+	}
+	if r := decide("", "2", "pwd", "otp", "mfa"); r.Allow {
+		t.Errorf("the built-in mapping has no otp rule: a realm token must not reach loa3: %v", r.ReasonCodes)
+	}
+	if r := decide("partner", "1", "pwd", "hwk"); r.Allow {
+		t.Errorf("the partner mapping replaces the built-in one (hwk is not loa3 there): %v", r.ReasonCodes)
+	}
+	if r := decide("", "1", "pwd", "hwk"); !r.Allow {
+		t.Errorf("built-in hwk = loa3 for realm tokens: %v", r.ReasonCodes)
+	}
+	if r := decide("corp", "1", "pwd", "hwk"); r.Allow {
+		t.Errorf("an external IdP without its own mapping must not use the realm's rules: %v", r.ReasonCodes)
+	}
+	// an acr spelled like a K-ZTOP level is not taken from an external issuer as it is
+	if r := decide("partner", "loa3", "pwd"); r.Allow {
+		t.Errorf("partner acr loa3 with pwd only must go through the partner rules (loa1): %v", r.ReasonCodes)
+	}
+	if r := decide("corp", "loa3", "pwd", "hwk"); r.Allow {
+		t.Errorf("corp acr loa3 without a corp mapping must be dropped: %v", r.ReasonCodes)
+	}
+	if r := decide("", "loa3"); !r.Allow {
+		t.Errorf("realm (or PEP) acr loa3 is kept as before: %v", r.ReasonCodes)
+	}
+}

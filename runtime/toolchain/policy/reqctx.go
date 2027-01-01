@@ -458,6 +458,7 @@ type CatalogEntry struct {
 var standardCatalog = map[string]CatalogEntry{
 	AttrRisk:              {Name: AttrRisk, EntityType: "user", AllowedEntityTypes: []string{"user", "service", "workload", "device"}, ValueType: "object"},
 	AttrPosture:           {Name: AttrPosture, EntityType: "device", ValueType: "object"},
+	"device.registration": {Name: "device.registration", EntityType: "device", ValueType: "object"},
 	AttrClearance:         {Name: AttrClearance, EntityType: "user", ValueType: "string"},
 	"hr.department":       {Name: "hr.department", EntityType: "user", ValueType: "string"},
 	"authn.last_login_ip": {Name: "authn.last_login_ip", EntityType: "user", ValueType: "string"},

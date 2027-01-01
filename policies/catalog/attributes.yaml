@@ -18,6 +18,8 @@ metadata:
 spec:
   name: risk.score
   entity_type: user
+  # 단말·서비스·워크로드 위험도 받는다(PDP reqctx 표준 카탈로그와 같음). 단말 위험을 직접 보고하는 PEP·CDS 용
+  allowed_entity_types: [user, service, workload, device]
   value_type: object
   sources: ["*"]
   merge: max
@@ -37,6 +39,21 @@ spec:
   merge: latest
   pii: false
   description: {ko: "기기 자세 (EDR·UEM·MDM)", en: "Device posture (EDR, UEM, MDM)"}
+---
+apiVersion: kr.ztop/v1
+kind: CatalogEntry
+metadata:
+  tenant_id: platform
+  name: device.registration
+spec:
+  name: device.registration
+  entity_type: device
+  value_type: object
+  # 정보원이 아니라 PCH 가 관리 서버 기기 원장(Device)에서 답한다. 정보원 보고는 받지 않는다.
+  sources: ["ztop-device-registry"]
+  merge: latest
+  pii: false
+  description: {ko: "기기 등록 상태 (기기 원장: registered·state·owner·ownership)", en: "Device registration (device registry: registered, state, owner, ownership)"}
 ---
 apiVersion: kr.ztop/v1
 kind: CatalogEntry

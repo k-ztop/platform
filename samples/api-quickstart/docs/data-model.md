@@ -36,7 +36,7 @@ API가 주고받는 데이터의 필드를 한곳에 모았습니다. 함수별 
 | 필드 | 타입 | 필수 | 제약 | 설명 |
 |---|---|---|---|---|
 | `tenant_id` | string | 예 | `^[a-z][a-z0-9-]{2,31}$` | 테넌트. 요청 호스트의 테넌트와 같아야 함(다르면 `403 tenant_mismatch`). 플랫폼 기본 리소스는 `platform` |
-| `name` | string | 예 | `^a-z0-9?$` | 종류 안에서 테넌트마다 유일한 이름 |
+| `name` | string | 예 | `^[a-z0-9]([a-z0-9._-]{0,251}[a-z0-9])?$` | 종류 안에서 테넌트마다 유일한 이름 |
 | `uid` | string(UUID) | 서버 | UUIDv7 | 서버가 붙이는 ID |
 | `version` | integer | 고칠 때 | 0 이상 | 판 번호(낙관적 잠금). 고칠 때 지금 판과 같아야 함(다르면 `409`) |
 | `labels` | object<string,string> | 아니오 | | 자유 라벨. 목록 필터에 씀(`metadata.labels.owner="hr"`) |
@@ -416,6 +416,7 @@ K-ZTOP 구성요소는 판단·집행·인증·변경을 **CloudEvents 1.0 구�
 | 정책·모델 거부 | `DENY_NO_POLICY` | 적용할 정책 없음 |
 | 정책·모델 거부 | `DENY_CELL` | 정책 매트릭스에서 이 주체 유형은 이 등급에 접근할 수 없어 거부 |
 | 정책·모델 거부 | `DENY_GRADE` | N2SF 등급 조건 불충족으로 거부 |
+| 정책·모델 거부 | `DENY_GRADE_DISCONNECTED` | 중앙과 단절된 PDP는 C·S 등급 자원을 판단하지 않아 거부 (O 등급은 갖고 있는 번들로 판단) |
 | 정책·모델 거부 | `DENY_DEVICE` | 기기 조건(등록·관리·준수) 미충족으로 거부. 추가 인증으로 풀리지 않음 |
 | 정책·모델 거부 | `DEVICE_NOT_MANAGED` | PEP가 본 기기 MAC이 관리 기기 목록(device.posture mac_addresses)에 없거나 두 기기에 있어 기기를 알 수 없음 (DENY_DEVICE와 함께) |
 | 정책·모델 거부 | `DEVICE_ID_WEAK` | MAC으로만 식별한 기기라 신뢰도가 낮아 C 자원의 기기 조건을 채우지 못함 (DENY_DEVICE와 함께) |

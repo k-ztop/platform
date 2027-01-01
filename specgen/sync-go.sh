@@ -27,12 +27,12 @@ module github.com/k-ztop/spec/gen/go
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 MOD
-# Lowest versions of indirect modules that govulncheck accepts (2026-10-22:
-# x/net GO-2026-6617·6612·6611·6610·6603 fixed in v0.60.0). tidy alone would
+# Lowest versions of indirect modules that govulncheck accepts (2026-12-26:
+# x/net GO-2026-7051 fixed in v0.64.0). tidy alone would
 # fall back to what grpc asks for.
-floors="golang.org/x/net@v0.60.0"
+floors="golang.org/x/net@v0.65.0"
 (cd "$out" && go get $floors >/dev/null 2>&1 && go mod tidy >/dev/null)
 {
   echo "spec_commit: $commit"

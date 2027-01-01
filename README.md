@@ -55,6 +55,12 @@ curl -s http://127.0.0.1:8181/access/v1/evaluation \
 
 자세한 절차와 주소는 데모 사이트 안내를 따릅니다.
 
+## 참여하기
+
+- 오류·제안: [Issues](https://github.com/k-ztop/platform/issues)
+- 코드·문서 수정: [CONTRIBUTING.md](CONTRIBUTING.md)
+- 변경 내용과 호환 영향: [CHANGELOG.md](CHANGELOG.md)
+
 ## 라이선스
 
 Apache License 2.0. [LICENSE](LICENSE)와 [NOTICE](NOTICE)를 보세요.

@@ -13,6 +13,7 @@
 
 - 쓰는 모듈은 `require github.com/k-ztop/spec/gen/go v0.0.0` + `replace github.com/k-ztop/spec/gen/go => ../../specgen/go`(상대 경로). replace는 전이되지 않으므로 그 모듈을 쓰는 모듈(예: toolchain을 쓰는 pdp·adapters/kisa)에도 같은 replace가 필요합니다.
 - import 경로는 공개 뒤 안 M(모듈 require)으로 옮겨도 그대로입니다(spec에 `gen/go/go.mod`를 두면 replace만 지움).
+- 공개판: `specgen/**`는 공개 목록에 있지만 `model/v1/models.go`는 내보낼 때 공개 코드가 쓰는 형만 남깁니다(`tools/public-export/trimmodels`). 그래서 개발판 전용 kind(신원 관리·SCIM 등)의 모델을 여기 받아도 공개판으로 나가지 않습니다.
 - `specgen/go`는 손으로 고치지 않습니다. CI(`devtool gomods`)는 이 모듈도 vet·시험·lint·tidy하지만 go.mod의 toolchain 줄은 검사하지 않습니다(생성물). 바뀌면 replace로 쓰는 모듈이 다시 시험됩니다.
 - 지금 생성 타입으로 바꾼 곳: 정책 번들의 `Policy.spec`·`LoaMapping.spec`·`TrustException.spec`·`Profile.spec`(`ProfileThresholds`·`GradeRule`, 엄격 디코딩으로 오타 키는 번들 거부, runtime/toolchain), 정책 도구 검증 입력, 결정 토큰 폐기 요청·응답(runtime/pdp), Source SPI·정책 엔진 SPI의 gRPC 형(protobuf).
 - 손으로 쓴 타입이 남은 곳과 이유: 정책 모델·사이트(`PolicyModelSpec`의 칸 병합·완화 비교·기본값 해석을 위해 판정용 형으로 받음 - 키 이름은 spec과 같음), 관리 API에서 읽는 RadiusClient·SiemTarget·ProvisioningTarget·Source(`secret_ref`·`ca_ref`를 로컬 파일 경로로 바꾼 구성요소 설정 형), RiskRule·대응 규칙(조건식이 spec에서 자유 객체 - 0.9 식 형태를 판정 형으로), F2 요청(필드별 RFC 9457 오류를 직접 만듦), 이벤트 `data`(맵으로 만들고 events가 스키마로 검사 - 형 전환은 이벤트별로), SIEM 대상(로컬 파일 경로 필드 추가), 결정 토큰 클레임(수신자는 모르는 클레임을 무시해야 함). 생성 모델에는 `UnmarshalJSON` 검증이 없으므로 스키마 검사는 지금처럼 JSON Schema(관리 서버 M5, events 검사기)로 합니다.
